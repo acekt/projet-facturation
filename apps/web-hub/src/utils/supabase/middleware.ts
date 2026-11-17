@@ -36,15 +36,16 @@ export async function updateSession(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
 
-  const isPublicAuthRoute =
-    pathname.startsWith("/login") ||
+  const isLoginRoute = pathname.startsWith("/login");
+  // Pages publiques qui ne nécessitent aucun statut (callback Auth, pages d'erreur).
+  const isStatusFreeRoute =
     pathname.startsWith("/auth") ||
     pathname === "/forbidden" ||
     pathname === "/unauthorized";
 
   // 1. Redirection si non authentifié et sur route protégée
   if (!user) {
-    if (!isPublicAuthRoute) {
+    if (!isLoginRoute && !isStatusFreeRoute) {
       const url = request.nextUrl.clone();
       url.pathname = "/login";
       return NextResponse.redirect(url);
@@ -52,68 +53,46 @@ export async function updateSession(request: NextRequest) {
     return supabaseResponse;
   }
 
-  // Si déjà connecté et tente d'aller sur /login, on redirige vers /
-  if (user && pathname === "/login") {
-    const url = request.nextUrl.clone();
-    url.pathname = "/";
-    return NextResponse.redirect(url);
+  // Les pages d'erreur restent accessibles sans interroger le statut : un compte
+  // refusé n'est jamais renvoyé en boucle.
+  if (isStatusFreeRoute) {
+    return supabaseResponse;
   }
 
-  // 2. Vérification stricte du rôle Super Admin (Hook JWT en priorité, repli sur profiles)
-  let userRole = (user.app_metadata?.user_role as string | undefined)?.toLowerCase();
+  // 2. Statut administrateur plateforme, évalué par la base (private.platform_admins,
+  //    profil actif, compte Auth valide). Ni profiles.role, ni la claim user_role, ni une
+  //    liste d'emails ne confèrent ce privilège. Toute erreur de la RPC ferme l'accès.
+  const { data: rawStatus, error: statusError } = await supabase.rpc("platform_admin_status");
+  const status = statusError ? null : (rawStatus as string | null);
+  const isPlatformAdmin = status === "active" || status === "mfa_required";
 
-  if (!userRole) {
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("role, is_active")
-      .eq("id", user.id)
-      .single();
-
-    if (!profile || profile.is_active === false) {
+  // /login : un administrateur plateforme déjà connecté repart vers l'accueil ;
+  // un autre compte peut s'y reconnecter (changement de compte depuis /forbidden).
+  if (isLoginRoute) {
+    if (isPlatformAdmin) {
       const url = request.nextUrl.clone();
-      url.pathname = "/login";
-      url.searchParams.set(
-        "message",
-        "Compte inactif ou profil introuvable."
-      );
+      url.pathname = "/";
+      url.search = "";
       return NextResponse.redirect(url);
     }
-
-    userRole = profile.role?.toLowerCase();
+    return supabaseResponse;
   }
 
-  const allowedSuperadminEmails = (process.env.SUPERADMIN_EMAILS || "admin@facturier.cloud")
-    .split(",")
-    .map((e) => e.trim().toLowerCase());
-
-  const isSuperadmin =
-    userRole === "superadmin" || 
-    userRole === "super_admin" ||
-    Boolean(user.email && allowedSuperadminEmails.includes(user.email.toLowerCase()));
-
-  if (!isSuperadmin) {
+  if (!isPlatformAdmin) {
     const url = request.nextUrl.clone();
-    url.pathname = "/login";
-    url.searchParams.set(
-      "message",
-      "Accès refusé : cet espace est strictement réservé aux Super Administrateurs."
-    );
+    url.pathname = "/forbidden";
+    url.search = "";
     return NextResponse.redirect(url);
   }
 
-  // 3. Vérification MFA (TOTP Assurance Level)
-  // Ne pas bloquer la navigation vers les pages de validation/enrôlement MFA
+  // 3. AAL2 obligatoire : seules les pages d'enrôlement / validation MFA restent accessibles
   if (!pathname.startsWith("/mfa")) {
     const { data: aalData } =
       await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
 
-    if (
-      aalData &&
-      aalData.nextLevel === "aal2" &&
-      aalData.currentLevel !== "aal2"
-    ) {
+    if (status === "mfa_required" || aalData?.currentLevel !== "aal2") {
       const url = request.nextUrl.clone();
-      url.pathname = "/mfa/verify";
+      url.pathname = aalData?.nextLevel === "aal2" ? "/mfa/verify" : "/mfa/enroll";
       return NextResponse.redirect(url);
     }
   }
