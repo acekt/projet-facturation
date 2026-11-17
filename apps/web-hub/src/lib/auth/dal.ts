@@ -22,12 +22,21 @@ export interface SuperadminSession {
   } | null;
 }
 
+/** Statut renvoyé par la RPC `public.platform_admin_status()` (migration 20261117120000). */
+export type PlatformAdminStatus = "none" | "mfa_required" | "active";
+
 /**
  * Data Access Layer (DAL) : Exige formellement une session Super Admin valide.
  * Mémoïsé par requête via React.cache() pour éliminer les requêtes d'authentification dupliquées.
- * Si l'utilisateur n'est pas connecté -> redirection /login.
- * Si le rôle n'est pas superadmin -> déclenche forbidden() (403 HTTP).
- * Si un second facteur TOTP est enrôlé mais non vérifié (aal1 -> aal2) -> redirection /mfa/verify.
+ *
+ * Source de vérité : `private.platform_admins`, lue côté base par `platform_admin_status()`.
+ * Ni `profiles.role`, ni la claim `user_role`, ni une liste d'emails ne confèrent ce privilège.
+ *
+ * - Utilisateur non connecté -> redirection /login.
+ * - Pas administrateur plateforme (ou statut illisible) -> forbidden() (403 HTTP).
+ * - Administrateur plateforme sans AAL2 -> /mfa/verify si un facteur est enrôlé, sinon /mfa/enroll.
+ *   L'AAL2 est OBLIGATOIRE : il n'existe plus de chemin d'accès en AAL1.
+ * - Profil désactivé -> forbidden().
  */
 export const requireSuperadmin = cache(async (): Promise<SuperadminSession> => {
   const supabase = await createClient();
@@ -41,43 +50,31 @@ export const requireSuperadmin = cache(async (): Promise<SuperadminSession> => {
     redirect("/login");
   }
 
-  // 1. Double vérification du rôle : profiles en base + claims JWT (défense en profondeur)
+  // 1. Statut administrateur plateforme, évalué par la base (JWT de l'utilisateur)
+  const { data: rawStatus, error: statusError } = await supabase.rpc("platform_admin_status");
+  const status = rawStatus as PlatformAdminStatus | null;
+
+  if (statusError || (status !== "active" && status !== "mfa_required")) {
+    forbidden();
+  }
+
+  // 2. AAL2 obligatoire
+  const { data: aalData } =
+    await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+
+  if (status === "mfa_required" || aalData?.currentLevel !== "aal2") {
+    redirect(aalData?.nextLevel === "aal2" ? "/mfa/verify" : "/mfa/enroll");
+  }
+
+  // 3. Profil (affichage et état du compte uniquement : il ne confère aucun privilège)
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("id, role, full_name, email, is_active, tenant_id")
     .eq("id", user.id)
     .single();
 
-  const rawRole = (
-    profile?.role ||
-    (user.app_metadata?.user_role as string) ||
-    ""
-  ).toLowerCase();
-
-  const allowedSuperadminEmails = (process.env.SUPERADMIN_EMAILS || "admin@facturier.cloud")
-    .split(",")
-    .map((e) => e.trim().toLowerCase());
-
-  const isSuperadmin =
-    rawRole === "superadmin" || 
-    rawRole === "super_admin" ||
-    Boolean(user.email && allowedSuperadminEmails.includes(user.email.toLowerCase()));
-
-  if (profileError || !isSuperadmin || profile?.is_active === false) {
-    // Interruption stricte 403
+  if (profileError || !profile || profile.is_active === false) {
     forbidden();
-  }
-
-  // 2. Vérification MFA (TOTP Assurance Level)
-  const { data: aalData } =
-    await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-
-  if (
-    aalData &&
-    aalData.nextLevel === "aal2" &&
-    aalData.currentLevel !== "aal2"
-  ) {
-    redirect("/mfa/verify");
   }
 
   return {
@@ -87,7 +84,7 @@ export const requireSuperadmin = cache(async (): Promise<SuperadminSession> => {
     },
     profile: {
       id: profile.id,
-      role: isSuperadmin ? "superadmin" : profile.role,
+      role: "superadmin",
       fullName: profile.full_name,
       email: profile.email,
       isActive: profile.is_active,

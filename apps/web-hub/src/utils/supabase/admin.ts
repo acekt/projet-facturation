@@ -4,14 +4,19 @@ import { createClient } from "@supabase/supabase-js";
  * Client Supabase avec droits Service Role (accès direct haute performance sans surcharge RLS).
  * Réservé exclusivement aux requêtes analytiques et d'agrégation du Hub Super Admin
  * protégées en amont par requireSuperadmin().
+ *
+ * Aucune valeur de repli : l'absence de configuration est une erreur (pas d'URL de
+ * projet codée en dur, pas de bascule silencieuse vers la clé anon).
  */
 export function createAdminClient() {
-  const supabaseUrl =
-    process.env.NEXT_PUBLIC_SUPABASE_URL || "https://nsthgydbjfbutinyvbey.supabase.co";
-  const serviceRoleKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    "dummy-service-role-key-for-test-environments";
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    throw new Error(
+      "[Hub] Configuration manquante : NEXT_PUBLIC_SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY sont requis pour le client d'administration."
+    );
+  }
 
   return createClient(supabaseUrl, serviceRoleKey, {
     auth: {
