@@ -9,6 +9,7 @@ import { Button } from "@workspace/ui/components/button"
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog"
@@ -27,6 +28,7 @@ import { Textarea } from "@workspace/ui/components/textarea"
 import { EditableSelect } from "@/components/features/common/EditableSelect"
 import { ledgerEntryCreateSchema, type LedgerEntryCreateRequest } from "@/lib/validations"
 import { createLedgerEntryAction } from "@/app/actions/ledger.actions"
+import { getLocalTodayIso, parseDateInputToIso } from "@/lib/utils"
 import type { LedgerEntry } from "@/lib/repositories/LedgerRepository"
 
 interface LedgerEntryDialogProps {
@@ -68,9 +70,10 @@ const PAYMENT_METHODS = [
 
 function generateLedgerReference(type: "IN" | "OUT", dateStr?: string): string {
   const prefix = type === "IN" ? "REC" : "DEP"
-  const cleanDate = (dateStr || new Date().toISOString().slice(0, 10))
-    .slice(0, 10)
-    .replace(/-/g, "")
+  const isoDate = parseDateInputToIso(dateStr) || getLocalTodayIso()
+  const [year, month, day] = isoDate.split("-")
+  const cleanDate =
+    year && month && day ? `${day}${month}${year}` : getLocalTodayIso().split("-").reverse().join("")
   const rand = String(Math.floor(1000 + Math.random() * 9000))
   return `${prefix}-${cleanDate}-${rand}`
 }
@@ -86,7 +89,7 @@ export function LedgerEntryDialog({
     resolver: zodResolver(ledgerEntryCreateSchema),
     defaultValues: {
       type: defaultType,
-      date: new Date().toISOString().split("T")[0],
+      date: getLocalTodayIso(),
       category: defaultType === "IN" ? "Ventes & Facturation" : "Fournitures & Matériel",
       description: "",
       amount: 0,
@@ -99,7 +102,7 @@ export function LedgerEntryDialog({
 
   React.useEffect(() => {
     if (isOpen) {
-      const today = new Date().toISOString().split("T")[0]
+      const today = getLocalTodayIso()
       form.reset({
         type: defaultType,
         date: today,
@@ -202,6 +205,11 @@ export function LedgerEntryDialog({
           <DialogTitle>
             {isIncome ? "Nouvelle Recette (Entrée)" : "Nouvelle Dépense (Sortie)"}
           </DialogTitle>
+          <DialogDescription className="sr-only">
+            {isIncome
+              ? "Formulaire d'enregistrement d'une recette de trésorerie"
+              : "Formulaire d'enregistrement d'une dépense de trésorerie"}
+          </DialogDescription>
         </DialogHeader>
 
         <Form {...form}>
@@ -274,7 +282,7 @@ export function LedgerEntryDialog({
                         type="number"
                         min={0}
                         step={1}
-                        placeholder="Ex: 50000"
+                        placeholder="Saisir le montant..."
                         {...field}
                         onChange={(e) => field.onChange(parseInt(e.target.value, 10) || 0)}
                       />
@@ -335,7 +343,7 @@ export function LedgerEntryDialog({
                   <FormLabel>Libellé / Motif</FormLabel>
                   <FormControl>
                     <Textarea
-                      placeholder="Décrivez l'opération (ex: Règlement facture client, achat ramettes papier, carburant...)"
+                      placeholder="Décrire l'opération..."
                       {...field}
                     />
                   </FormControl>
@@ -344,20 +352,33 @@ export function LedgerEntryDialog({
               )}
             />
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
               <FormField
                 control={form.control}
                 name="counterparty"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Tiers / Bénéficiaire (Optionnel)</FormLabel>
+                    <FormLabel>
+                      {isIncome
+                        ? "Client / Personne ayant réglé la prestation"
+                        : "Effectué par (Personne ayant fait la dépense)"}
+                    </FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="Ex: SEEG, M. Ndong, Entreprise ABC..."
+                        placeholder={
+                          isIncome
+                            ? "Saisir le nom du client ou du payeur..."
+                            : "Saisir le nom de la personne concernée..."
+                        }
                         {...field}
                         value={field.value || ""}
                       />
                     </FormControl>
+                    <p className="text-[11px] text-muted-foreground leading-snug">
+                      {isIncome
+                        ? "Nom du client ou de la personne venue payer le service"
+                        : "Nom de la personne physique (interne ou externe) qui a effectué la dépense pour l'entreprise"}
+                    </p>
                     <FormMessage />
                   </FormItem>
                 )}

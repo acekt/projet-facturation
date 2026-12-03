@@ -73,7 +73,7 @@ export function ServiceFormDialog({
 }: ServiceFormDialogProps) {
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-card border-border sm:max-w-[540px]" side="right">
+      <DialogContent className="bg-card border-border sm:max-w-[540px] overflow-x-hidden" side="right">
         <DialogHeader>
           <DialogTitle className="text-foreground">
             {isEdit ? "Modifier le service" : "Nouveau Service"}
@@ -95,14 +95,14 @@ export function ServiceFormDialog({
               id="service-name"
               value={formData.name}
               onChange={(e) => onChange({ ...formData, name: e.target.value })}
-              placeholder="Ex: Maintenance préventive, Installation réseau, Ramette A4..."
+              placeholder="Saisir la désignation du service..."
               className="bg-secondary border-border"
               required
               disabled={isSubmitting}
             />
           </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2 min-w-0">
               <Label htmlFor="service-category" className="text-muted-foreground">
                 Catégorie <span className="text-destructive">*</span>
               </Label>
@@ -117,7 +117,7 @@ export function ServiceFormDialog({
                 disabled={isSubmitting}
               />
             </div>
-            <div className="space-y-2">
+            <div className="space-y-2 min-w-0">
               <Label htmlFor="service-price" className="text-muted-foreground">
                 Prix Unitaire (XAF) <span className="text-destructive">*</span>
               </Label>
@@ -126,7 +126,7 @@ export function ServiceFormDialog({
                 type="number"
                 step="1"
                 min="0"
-                placeholder="Ex: 75000"
+                placeholder="Saisir le prix unitaire..."
                 value={formData.unitPrice}
                 onChange={(e) =>
                   onChange({
@@ -151,7 +151,7 @@ export function ServiceFormDialog({
               onChange={(e) =>
                 onChange({ ...formData, description: e.target.value })
               }
-              placeholder="Ex: Diagnostic complet sur site, pièces détachées et main d'œuvre..."
+              placeholder="Saisir une description..."
               className="bg-secondary border-border"
               disabled={isSubmitting}
             />
@@ -191,15 +191,15 @@ export function ServiceFormDialog({
                     }
                     disabled={isSubmitting}
                     className="bg-secondary border-border"
-                    placeholder="Entrez le nom de l'article en stock (ex: Extincteur ABC 1 KG)"
+                    placeholder="Saisir la désignation de l'article en stock..."
                   />
                   <p className="text-[11px] text-muted-foreground">
                     Permet d&apos;afficher le nom de l&apos;équipement physique dans la Gestion des Stocks (indépendamment de l&apos;intitulé commercial facturé).
                   </p>
                 </div>
 
-                <div className="grid grid-cols-3 gap-4">
-                  <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-2 min-w-0">
                     <Label htmlFor="stock-initial" className="text-muted-foreground">
                       Stock initial
                     </Label>
@@ -207,7 +207,7 @@ export function ServiceFormDialog({
                       id="stock-initial"
                       type="number"
                       min="0"
-                      placeholder="Ex: 50"
+                      placeholder="Saisir le stock initial..."
                       value={formData.stockQuantity ?? 0}
                       onChange={(e) =>
                         onChange({
@@ -219,7 +219,7 @@ export function ServiceFormDialog({
                       className="bg-secondary"
                     />
                   </div>
-                  <div className="space-y-2">
+                  <div className="space-y-2 min-w-0">
                     <Label htmlFor="stock-alert" className="text-muted-foreground">
                       Seuil d&apos;alerte
                     </Label>
@@ -227,7 +227,7 @@ export function ServiceFormDialog({
                       id="stock-alert"
                       type="number"
                       min="0"
-                      placeholder="Ex: 5"
+                      placeholder="Saisir le seuil d'alerte..."
                       value={formData.minStockAlert ?? 5}
                       onChange={(e) =>
                         onChange({
@@ -239,7 +239,7 @@ export function ServiceFormDialog({
                       className="bg-secondary"
                     />
                   </div>
-                  <div className="space-y-2">
+                  <div className="space-y-2 min-w-0">
                     <Label htmlFor="stock-unit" className="text-muted-foreground">
                       Unité
                     </Label>
@@ -251,6 +251,7 @@ export function ServiceFormDialog({
                       defaultOptions={[...PREDEFINED_STOCK_UNITS]}
                       placeholder="Unité"
                       addPlaceholder="Nouvelle unité..."
+                      align="right"
                       disabled={isSubmitting}
                     />
                   </div>

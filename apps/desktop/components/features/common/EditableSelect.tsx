@@ -67,6 +67,7 @@ interface EditableSelectProps {
   addPlaceholder?: string;
   className?: string;
   disabled?: boolean;
+  align?: "left" | "right" | "auto";
 }
 
 export function EditableSelect({
@@ -79,13 +80,32 @@ export function EditableSelect({
   addPlaceholder = "Nouvelle option...",
   className = "",
   disabled = false,
+  align = "auto",
 }: EditableSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [resolvedAlign, setResolvedAlign] = useState<"left" | "right">(
+    align === "right" ? "right" : "left"
+  );
   const [customOptions, setCustomOptions] = useState<SelectOptionItem[]>([]);
   const [hiddenValues, setHiddenValues] = useState<string[]>([]);
   const [newOptionText, setNewOptionText] = useState("");
   const [isAdding, setIsAdding] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (align === "left" || align === "right") {
+      setResolvedAlign(align);
+      return;
+    }
+    if (!isOpen || !containerRef.current) return;
+    const triggerRect = containerRef.current.getBoundingClientRect();
+    const boundaryEl = containerRef.current.closest('[data-slot="dialog-content"]');
+    const boundaryRight = boundaryEl
+      ? boundaryEl.getBoundingClientRect().right
+      : window.innerWidth;
+    const dropdownMinWidth = 240;
+    setResolvedAlign(triggerRect.left + dropdownMinWidth > boundaryRight - 8 ? "right" : "left");
+  }, [isOpen, align]);
 
   useEffect(() => {
     let active = true;
@@ -234,7 +254,11 @@ export function EditableSelect({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 z-50 mt-1 w-full min-w-[230px] overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg animate-in fade-in-0 zoom-in-95">
+        <div
+          className={`absolute ${
+            resolvedAlign === "right" ? "right-0" : "left-0"
+          } z-50 mt-1 w-full min-w-[230px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg animate-in fade-in-0 zoom-in-95`}
+        >
           <div className="max-h-52 overflow-y-auto p-1">
             {mergedOptions.length === 0 ? (
               <div className="px-3 py-2 text-xs text-muted-foreground">

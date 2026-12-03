@@ -330,7 +330,7 @@ export default function LoginClient() {
                     <h2 className="text-3xl font-bold text-primary-foreground mb-4 tracking-tight leading-tight">
                       {slides[currentSlide].title}
                     </h2>
-                    <p className="text-primary-foreground/80 text-[15px] leading-relaxed max-w-md font-medium">
+                    <p className="text-primary-foreground/80 text-sm leading-relaxed max-w-md font-medium">
                       {slides[currentSlide].text}
                     </p>
                   </div>
@@ -416,7 +416,7 @@ export default function LoginClient() {
                     autoComplete="username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="jean@facturier.ga"
+                    placeholder="Saisir votre adresse email..."
                     className="bg-secondary border-border text-foreground"
                     required
                     disabled={isSubmitting || isRedirecting}
@@ -468,7 +468,7 @@ export default function LoginClient() {
                       disabled={isSubmitting || isRedirecting}
                       className="w-4 h-4 rounded border-border text-primary focus:ring-primary cursor-pointer disabled:opacity-50"
                     />
-                    <span className="text-[13px] text-muted-foreground font-medium select-none group-hover:text-foreground transition-colors">
+                    <span className="text-xs text-muted-foreground font-medium select-none group-hover:text-foreground transition-colors">
                       Se souvenir de moi
                     </span>
                   </label>
@@ -476,7 +476,7 @@ export default function LoginClient() {
                     type="button"
                     onClick={() => setIsForgotPassword(true)}
                     disabled={isSubmitting || isRedirecting}
-                    className="text-[13px] font-bold text-primary hover:text-primary/80 transition-colors disabled:opacity-50"
+                    className="text-xs font-bold text-primary hover:text-primary/80 transition-colors disabled:opacity-50"
                   >
                     Mot de passe oublié ?
                   </button>

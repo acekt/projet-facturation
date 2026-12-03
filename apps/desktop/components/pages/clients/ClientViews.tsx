@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { motion } from "framer-motion";
-import { MoreVertical, Edit2, Trash2, Users, Mail, Phone, MapPin, Eye } from "lucide-react";
+import { MoreVertical, Edit2, Trash2, Users, Mail, Phone, MapPin, Eye, Power } from "lucide-react";
 import { Card, CardContent } from "@workspace/ui/components/card";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -35,6 +35,7 @@ interface ClientViewsProps {
   searchQuery: string;
   onViewDetails: (client: Client) => void;
   onEdit: (client: Client) => void;
+  onToggleStatus?: (client: Client) => void;
   onDelete: (clientId: string) => void;
   onOpenAdd: () => void;
 }
@@ -47,6 +48,7 @@ export function ClientViews({
   searchQuery,
   onViewDetails,
   onEdit,
+  onToggleStatus,
   onDelete,
   onOpenAdd,
 }: ClientViewsProps) {
@@ -122,6 +124,15 @@ export function ClientViews({
                         <DropdownMenuItem className="gap-2 cursor-pointer" onClick={() => setTimeout(() => { onEdit(client) }, 0)}>
                           <Edit2 className="w-4 h-4" /> Modifier
                         </DropdownMenuItem>
+                        {onToggleStatus && (
+                          <DropdownMenuItem
+                            className="gap-2 cursor-pointer"
+                            onClick={() => setTimeout(() => { onToggleStatus(client) }, 0)}
+                          >
+                            <Power className="w-4 h-4 text-amber-500" />
+                            {client.status === "inactive" ? "Activer le client" : "Passer en Inactif"}
+                          </DropdownMenuItem>
+                        )}
                       </>
                     )}
                     {canDelete && (
@@ -215,6 +226,15 @@ export function ClientViews({
                             <DropdownMenuItem className="gap-2 cursor-pointer" onClick={() => setTimeout(() => { onEdit(client) }, 0)}>
                               <Edit2 className="w-4 h-4" /> Modifier
                             </DropdownMenuItem>
+                            {onToggleStatus && (
+                              <DropdownMenuItem
+                                className="gap-2 cursor-pointer"
+                                onClick={() => setTimeout(() => { onToggleStatus(client) }, 0)}
+                              >
+                                <Power className="w-4 h-4 text-amber-500" />
+                                {client.status === "inactive" ? "Activer le client" : "Passer en Inactif"}
+                              </DropdownMenuItem>
+                            )}
                           </>
                         )}
                         {canDelete && (
@@ -304,6 +324,15 @@ export function ClientViews({
                             <DropdownMenuItem className="gap-2 cursor-pointer" onClick={() => setTimeout(() => { onEdit(client) }, 0)}>
                               <Edit2 className="w-4 h-4" /> Modifier
                             </DropdownMenuItem>
+                            {onToggleStatus && (
+                              <DropdownMenuItem
+                                className="gap-2 cursor-pointer"
+                                onClick={() => setTimeout(() => { onToggleStatus(client) }, 0)}
+                              >
+                                <Power className="w-4 h-4 text-amber-500" />
+                                {client.status === "inactive" ? "Activer le client" : "Passer en Inactif"}
+                              </DropdownMenuItem>
+                            )}
                           </>
                         )}
                         {canDelete && (
@@ -317,7 +346,7 @@ export function ClientViews({
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>
-                  <h3 className="font-semibold text-foreground text-sm mb-1 truncate uppercase tracking-tighter">
+                  <h3 className="font-semibold text-foreground text-sm mb-1 truncate">
                     {client.name}
                   </h3>
                   <div className="space-y-1.5 mt-3">

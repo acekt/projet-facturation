@@ -17,6 +17,7 @@ import {
   ChevronLeft,
   Loader2,
   Sparkles,
+  AtSign,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSetupWizard } from '../hooks/useSetupWizard';
@@ -30,7 +31,10 @@ export function StepAdmin({ wizard }: StepAdminProps) {
     companyName,
     legalForm,
     name,
-    setName,
+    handleAdminNameChange,
+    username,
+    setUsername,
+    setIsUsernameCustom,
     email,
     setEmail,
     password,
@@ -77,7 +81,7 @@ export function StepAdmin({ wizard }: StepAdminProps) {
             <CheckCircle2 className="w-4 h-4" />
           </div>
           <span className="text-xs font-bold text-foreground">
-            {companyName} <span className="text-muted-foreground font-normal">({legalForm})</span>
+            {companyName || 'Entreprise configurée'} <span className="text-muted-foreground font-normal">({legalForm})</span>
           </span>
         </div>
         <button
@@ -90,18 +94,42 @@ export function StepAdmin({ wizard }: StepAdminProps) {
       </div>
 
       <div className="space-y-4">
-        <div className="space-y-1.5">
-          <Label htmlFor="admin-name" className="text-xs font-bold">Nom et prénom complet *</Label>
-          <Input
-            id="admin-name"
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="ex: Jean-Paul MBOUMBA"
-            className="bg-secondary/50 border-border text-foreground text-xs h-10"
-            required
-            autoFocus
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="admin-name" className="text-xs font-bold">Nom et prénom complet *</Label>
+            <Input
+              id="admin-name"
+              type="text"
+              value={name}
+              onChange={(e) => handleAdminNameChange(e.target.value)}
+              placeholder="Nom et prénom de l'administrateur"
+              className="bg-secondary/50 border-border text-foreground text-xs h-10"
+              required
+              autoFocus
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="admin-username" className="text-xs font-bold flex items-center justify-between">
+              <span>Identifiant de connexion *</span>
+              <span className="text-[10px] text-muted-foreground">Username système</span>
+            </Label>
+            <div className="relative">
+              <AtSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input
+                id="admin-username"
+                type="text"
+                value={username}
+                onChange={(e) => {
+                  setIsUsernameCustom(true);
+                  setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ''));
+                }}
+                placeholder="Identifiant de connexion unique"
+                className="pl-10 bg-secondary/50 border-border text-foreground font-mono text-xs h-10"
+                required
+              />
+            </div>
+          </div>
         </div>
 
         <div className="space-y-1.5">
@@ -113,7 +141,7 @@ export function StepAdmin({ wizard }: StepAdminProps) {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="admin@votre-entreprise.ga"
+              placeholder="Adresse email professionnelle"
               className="pl-10 bg-secondary/50 border-border text-foreground text-xs font-medium h-10"
               required
             />
@@ -186,8 +214,8 @@ export function StepAdmin({ wizard }: StepAdminProps) {
               type="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="+241 07 00 00 00"
-              className="pl-10 bg-secondary/50 border-border text-foreground text-xs h-10"
+              placeholder="Numéro de téléphone mobile"
+              className="pl-10 bg-secondary/50 border-border text-foreground text-xs h-10 font-mono"
             />
           </div>
         </div>
@@ -214,7 +242,7 @@ export function StepAdmin({ wizard }: StepAdminProps) {
 
         <Button
           type="submit"
-          className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground gap-2 font-extrabold shadow-md hover:shadow-lg transition-all cursor-pointer text-sm h-11 rounded-xl"
+          className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground gap-2 font-bold shadow-md hover:shadow-lg transition-all cursor-pointer text-sm h-11 rounded-xl"
           disabled={loading}
         >
           {loading ? (

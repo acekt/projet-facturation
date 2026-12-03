@@ -21,6 +21,7 @@ import {
   DropdownMenuSeparator,
 } from "@workspace/ui/components/dropdown-menu"
 import { StatusBadge } from "@workspace/ui/components/status-badge"
+import { TableRow, TableCell } from "@workspace/ui/components/table"
 import { cn } from "@/lib/utils"
 import { UserResponse } from "@/lib/types/api"
 
@@ -79,14 +80,14 @@ export function UserTableRow({
   const isInactive = !isActive
 
   return (
-    <tr
+    <TableRow
       className={cn(
-        "group transition-colors",
-        user.id === currentUser?.id ? "bg-indigo-500/5" : "hover:bg-muted/30",
-        isInactive ? "opacity-60 grayscale" : ""
+        "group",
+        user.id === currentUser?.id && "bg-indigo-500/5",
+        isInactive && "opacity-60 grayscale"
       )}
     >
-      <td className="px-6 py-3">
+      <TableCell className="px-3.5 py-2.5">
         <div className="flex items-center gap-2.5">
           <Avatar className="h-8 w-8 ring-1 ring-border">
             <AvatarFallback className="bg-primary/10 text-primary font-semibold text-xs">
@@ -94,17 +95,17 @@ export function UserTableRow({
             </AvatarFallback>
           </Avatar>
           <div>
-            <p className="text-xs font-semibold text-foreground uppercase tracking-tight">
+            <p className="text-sm font-semibold text-foreground">
               {user.name}{" "}
               {user.id === currentUser?.id && (
                 <span className="text-[10px] text-primary font-bold">(MOI)</span>
               )}
             </p>
-            <p className="text-[11px] text-muted-foreground leading-none mt-0.5">{user.email}</p>
+            <p className="text-xs text-muted-foreground leading-none mt-0.5">{user.email}</p>
           </div>
         </div>
-      </td>
-      <td className="px-6 py-3">
+      </TableCell>
+      <TableCell className="px-3.5 py-2.5">
         <Badge
           className={cn(
             "text-[11px] px-2.5 py-0.5 h-6 font-semibold inline-flex items-center gap-1.5 border",
@@ -125,20 +126,20 @@ export function UserTableRow({
             </>
           )}
         </Badge>
-      </td>
-      <td className="px-6 py-3">
+      </TableCell>
+      <TableCell className="px-3.5 py-2.5">
         <StatusBadge
           variant={isActive ? "active" : "inactive"}
           label={isActive ? "ACTIF" : "INACTIF"}
         />
-      </td>
-      <td className="px-6 py-3 text-xs text-muted-foreground font-medium tabular-nums whitespace-nowrap">
+      </TableCell>
+      <TableCell className="px-3.5 py-2.5 text-xs text-muted-foreground font-mono font-medium tabular-nums whitespace-nowrap">
         {formatCreatedDateFr(user.created_at)}
-      </td>
-      <td className="px-6 py-3 text-xs text-muted-foreground font-medium tabular-nums whitespace-nowrap">
+      </TableCell>
+      <TableCell className="px-3.5 py-2.5 text-xs text-muted-foreground font-mono font-medium tabular-nums whitespace-nowrap">
         {formatLastLoginFr(user.last_login_at)}
-      </td>
-      <td className="px-6 py-3 text-right">
+      </TableCell>
+      <TableCell className="px-3.5 py-2.5 text-right whitespace-nowrap">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -161,14 +162,18 @@ export function UserTableRow({
                 <Key className="w-4 h-4" /> Réinitialiser MDP
               </DropdownMenuItem>
             )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => setTimeout(() => { onOpenStatusModal(user) }, 0)}
-              className={cn("gap-2", !isInactive ? "text-amber-500" : "text-emerald-500")}
-            >
-              {!isInactive ? <UserX className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
-              {!isInactive ? "Désactiver" : "Réactiver"}
-            </DropdownMenuItem>
+            {user.id !== currentUser?.id && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => setTimeout(() => { onOpenStatusModal(user) }, 0)}
+                  className={cn("gap-2", !isInactive ? "text-amber-500" : "text-emerald-500")}
+                >
+                  {!isInactive ? <UserX className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
+                  {!isInactive ? "Désactiver" : "Réactiver"}
+                </DropdownMenuItem>
+              </>
+            )}
             {user.id !== currentUser?.id && !isInactive && (
               <DropdownMenuItem
                 onClick={() => setTimeout(() => { onOpenDeleteModal(user) }, 0)}
@@ -179,7 +184,7 @@ export function UserTableRow({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   )
 }

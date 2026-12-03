@@ -15,6 +15,7 @@ import { createPayment, getPayments } from "@/app/actions/payment.actions"
 import { FullScreenDocumentViewer } from "@/components/fullscreen-document-viewer"
 import { Pagination } from "@workspace/ui/components/pagination-custom"
 import { PageHeader } from "@/components/features/common/PageHeader"
+import { sortDocumentsByOption } from "@/components/features/common/SortSelect"
 import { InvoiceFilterBar } from "./invoices/InvoiceFilterBar"
 import { InvoiceDetailsDialog } from "./invoices/InvoiceDetailsDialog"
 import { PaymentDialog } from "./invoices/PaymentDialog"
@@ -43,9 +44,13 @@ export function InvoicesPage({ onCreateInvoice, onEditInvoice }: InvoicesPagePro
 
   const [searchQuery, setSearchQuery] = React.useState("")
   const debouncedSearch = useDebouncedValue(searchQuery, 200)
-  useCommandFilter("invoices", setSearchQuery)
+  const [statusFilter, setStatusFilter] = React.useState<string>("all")
+  const [yearFilter, setYearFilter] = React.useState<string>("all")
+  const [sortBy, setSortBy] = React.useState<string>("recent")
+  useCommandFilter("invoices", setSearchQuery, setStatusFilter)
   const [currentPage, setCurrentPage] = React.useState(1)
-  const itemsPerPage = 9 // Harmonisation Grille 3x3 pour éviter les cartes orphelines et trous visuels (10 % 3 = 1)
+  const currentFormat = viewFormat.invoices || "table"
+  const itemsPerPage = 9
   const [selectedInvoice, setSelectedInvoice] = React.useState<Invoice | null>(null)
   const [invoiceForDetails, setInvoiceForDetails] = React.useState<Invoice | null>(null)
   const [invoiceForCreditNote, setInvoiceForCreditNote] = React.useState<Invoice | null>(null)
@@ -63,51 +68,69 @@ export function InvoicesPage({ onCreateInvoice, onEditInvoice }: InvoicesPagePro
   const [invoiceToCancel, setInvoiceToCancel] = React.useState<Invoice | null>(null)
   const [deleteAssociatedQuote, setDeleteAssociatedQuote] = React.useState(false)
   const [isDeleting, setIsDeleting] = React.useState(false), [isCancelling, setIsCancelling] = React.useState(false)
-  const [statusFilter, setStatusFilter] = React.useState<string>("all")
+
+  const isInvoiceOverdue = React.useCallback((inv: Invoice) => {
+    if (inv.deletedAt) return false
+    const st = (inv.status || "").toUpperCase()
+    if (["DRAFT", "BROUILLON", "CANCELLED", "ANNULEE", "PAID", "PAYEE"].includes(st)) return false
+    if (!isInvoicePendingPayment(inv, creditNotes)) return false
+    if (st === "OVERDUE") return true
+    const todayStr = new Date().toISOString().split("T")[0]
+    return Boolean(inv.dueDate && inv.dueDate < todayStr)
+  }, [creditNotes])
+
+  const yearFilteredInvoices = React.useMemo(() => {
+    return invoices.filter((inv) => {
+      if (inv.deletedAt) return false
+      if (yearFilter === "all") return true
+      return (inv.date && inv.date.startsWith(yearFilter)) || (inv.number && inv.number.endsWith(`/${yearFilter}`))
+    })
+  }, [invoices, yearFilter])
 
   const invoiceCounts = React.useMemo(() => {
     let draft = 0, unpaid = 0, paid = 0, overdue = 0, cancelled = 0
-    const now = Date.now()
-    for (const inv of invoices) {
-      if (inv.deletedAt) continue
+    for (const inv of yearFilteredInvoices) {
       const st = (inv.status || "").toUpperCase()
       if (st === "DRAFT" || st === "BROUILLON") draft++
       else if (st === "CANCELLED" || st === "ANNULEE") cancelled++
       else if (st === "PAID" || st === "PAYEE") paid++
       else {
-        const isPastDue = inv.dueDate ? new Date(inv.dueDate).getTime() < now : false
-        if (st === "OVERDUE" || isPastDue) overdue++
+        if (isInvoiceOverdue(inv)) overdue++
         if (isInvoicePendingPayment(inv, creditNotes)) unpaid++
       }
     }
     return { draft, unpaid, paid, overdue, cancelled }
-  }, [invoices, creditNotes])
+  }, [yearFilteredInvoices, creditNotes, isInvoiceOverdue])
 
   const filteredInvoices = React.useMemo(() => {
     const q = debouncedSearch.toLowerCase()
-    return invoices.filter((invoice) => {
-      if (invoice.deletedAt) return false
+    const matching = yearFilteredInvoices.filter((invoice) => {
       const matchesSearch =
         (invoice.number || "").toLowerCase().includes(q) ||
         (invoice.clientName || "").toLowerCase().includes(q) ||
         (invoice.clientEmail || "").toLowerCase().includes(q)
-      if (statusFilter === "all") return matchesSearch
+      if (!matchesSearch) return false
+      if (statusFilter === "all") return true
+      const st = (invoice.status || "").toUpperCase()
       if (statusFilter === "draft") {
-        return matchesSearch && (invoice.status === "draft" || (invoice.status as string) === "BROUILLON")
+        return st === "DRAFT" || st === "BROUILLON"
       }
       if (statusFilter === "unpaid_any") {
-        return matchesSearch && isInvoicePendingPayment(invoice, creditNotes)
+        return isInvoicePendingPayment(invoice, creditNotes)
+      }
+      if (statusFilter === "PAID") {
+        return st === "PAID" || st === "PAYEE"
       }
       if (statusFilter === "overdue") {
-        const isPastDue = invoice.dueDate ? new Date(invoice.dueDate).getTime() < Date.now() : false
-        return matchesSearch && (invoice.status === "overdue" || (isPastDue && invoice.status !== "PAID" && (invoice.status as string) !== "cancelled" && (invoice.status as string) !== "CANCELLED"))
+        return isInvoiceOverdue(invoice)
       }
       if (statusFilter === "cancelled") {
-        return matchesSearch && ((invoice.status as string)?.toUpperCase() === "CANCELLED" || (invoice.status as string)?.toUpperCase() === "ANNULEE")
+        return st === "CANCELLED" || st === "ANNULEE"
       }
-      return matchesSearch && invoice.status === statusFilter
+      return invoice.status === statusFilter
     })
-  }, [invoices, debouncedSearch, statusFilter, creditNotes])
+    return sortDocumentsByOption(matching, sortBy)
+  }, [yearFilteredInvoices, debouncedSearch, statusFilter, creditNotes, isInvoiceOverdue, sortBy])
 
   const totalPages = Math.ceil(filteredInvoices.length / itemsPerPage) || 1
   const safePage = Math.min(currentPage, Math.max(1, totalPages))
@@ -124,7 +147,7 @@ export function InvoicesPage({ onCreateInvoice, onEditInvoice }: InvoicesPagePro
 
   React.useEffect(() => {
     setCurrentPage(1)
-  }, [searchQuery, statusFilter])
+  }, [searchQuery, statusFilter, yearFilter])
 
   const handleDelete = async (id: string) => {
     if (isDeleting) return
@@ -280,8 +303,8 @@ export function InvoicesPage({ onCreateInvoice, onEditInvoice }: InvoicesPagePro
   }
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="shrink-0 pb-4 border-b border-border bg-background z-10 space-y-4">
+    <div className="flex flex-col h-full overflow-hidden gap-4">
+      <div className="shrink-0 bg-background z-10">
         <PageHeader
           title="Factures"
           description="Gérez vos factures et suivez vos paiements"
@@ -306,47 +329,70 @@ export function InvoicesPage({ onCreateInvoice, onEditInvoice }: InvoicesPagePro
             </>
           }
         />
-
-        <InvoiceFilterBar
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          statusFilter={statusFilter}
-          onStatusFilterChange={setStatusFilter}
-          totalCount={invoices.filter((i) => !i.deletedAt).length}
-          draftCount={invoiceCounts.draft}
-          unpaidCount={invoiceCounts.unpaid}
-          paidCount={invoiceCounts.paid}
-          overdueCount={invoiceCounts.overdue}
-          cancelledCount={invoiceCounts.cancelled}
-        />
       </div>
 
-      <div className="flex-1 overflow-y-auto min-h-0 pt-4 pr-1 space-y-4">
-        <InvoiceViews
-          invoices={paginatedInvoices}
-          creditNotes={creditNotes}
-          viewFormat={viewFormat.invoices || "table"}
-          user={user}
-          searchQuery={searchQuery}
-          isDownloading={isDownloading}
-          onViewDetails={(inv) => setInvoiceForDetails(inv)}
-          onPreview={(inv) => setSelectedInvoice(inv)}
-          onDownloadPDF={handleDownloadPDF}
-          onEdit={(id) => onEditInvoice(id)}
-          onRecordPayment={handleOpenPayment}
-          onEmitCreditNote={(inv) => setInvoiceForCreditNote(inv)}
-          onCancel={(inv) => { setInvoiceToCancel(inv); setDeleteAssociatedQuote(false); }}
-          onDelete={(id) => setInvoiceToDeleteId(id)}
-          onCreateInvoice={onCreateInvoice}
-        />
-      </div>
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden pb-1">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="p-3.5 sm:p-4 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
+            <InvoiceFilterBar
+              searchQuery={searchQuery}
+              onSearchChange={(val) => {
+                setSearchQuery(val)
+                setCurrentPage(1)
+              }}
+              statusFilter={statusFilter}
+              onStatusFilterChange={(val) => {
+                setStatusFilter(val)
+                setCurrentPage(1)
+              }}
+              yearFilter={yearFilter}
+              onYearFilterChange={(val) => {
+                setYearFilter(val)
+                setCurrentPage(1)
+              }}
+              sortBy={sortBy}
+              onSortChange={(val) => {
+                setSortBy(val)
+                setCurrentPage(1)
+              }}
+              filteredCount={filteredInvoices.length}
+              totalCount={yearFilteredInvoices.length}
+              draftCount={invoiceCounts.draft}
+              unpaidCount={invoiceCounts.unpaid}
+              paidCount={invoiceCounts.paid}
+              overdueCount={invoiceCounts.overdue}
+              cancelledCount={invoiceCounts.cancelled}
+            />
+          </div>
 
-      <div className="shrink-0 pt-3 border-t border-border bg-background">
-        <Pagination
-          currentPage={safePage}
-          totalPages={totalPages}
-          onPageChange={setCurrentPage}
-        />
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <InvoiceViews
+              invoices={paginatedInvoices}
+              creditNotes={creditNotes}
+              viewFormat={viewFormat.invoices || "table"}
+              user={user}
+              searchQuery={searchQuery}
+              isDownloading={isDownloading}
+              onViewDetails={(inv) => setInvoiceForDetails(inv)}
+              onPreview={(inv) => setSelectedInvoice(inv)}
+              onDownloadPDF={handleDownloadPDF}
+              onEdit={(id) => onEditInvoice(id)}
+              onRecordPayment={handleOpenPayment}
+              onEmitCreditNote={(inv) => setInvoiceForCreditNote(inv)}
+              onCancel={(inv) => { setInvoiceToCancel(inv); setDeleteAssociatedQuote(false); }}
+              onDelete={(id) => setInvoiceToDeleteId(id)}
+              onCreateInvoice={onCreateInvoice}
+            />
+          </div>
+
+          <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40 shrink-0 flex items-center justify-between">
+            <Pagination
+              currentPage={safePage}
+              totalPages={totalPages}
+              onPageChange={setCurrentPage}
+            />
+          </div>
+        </div>
       </div>
 
       <InvoiceDetailsDialog

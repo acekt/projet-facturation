@@ -34,18 +34,20 @@ export function ServiceDetailsDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-card border-border sm:max-w-md">
-        <DialogHeader>
-          <div className="flex items-center gap-3 mb-1">
-            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary flex-shrink-0">
-              <Briefcase className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <DialogTitle className="text-foreground text-base font-bold truncate">
-                {service.name}
-              </DialogTitle>
-              <div className="mt-1">
-                <StatusBadge variant="neutral" label={service.category || "Non classé"} />
+      <DialogContent className="bg-card border-border sm:max-w-[520px] p-6 overflow-hidden">
+        <DialogHeader className="p-0">
+          <div className="flex items-start justify-between gap-4 pr-6">
+            <div className="flex items-start gap-3 min-w-0 flex-1">
+              <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0 mt-0.5">
+                <Briefcase className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <DialogTitle className="break-words leading-snug text-base font-bold text-slate-900 dark:text-slate-100 min-w-0 flex-1">
+                  {service.name}
+                </DialogTitle>
+                <div className="mt-1.5">
+                  <StatusBadge variant="neutral" label={service.category || "Non classé"} />
+                </div>
               </div>
             </div>
           </div>
@@ -60,7 +62,7 @@ export function ServiceDetailsDialog({
               <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Tarif standard appliqué
               </div>
-              <div className="text-2xl font-extrabold text-foreground mt-0.5">
+              <div className="text-2xl font-bold font-sans tabular-nums text-foreground mt-0.5">
                 {formatCurrency(service.unitPrice)}
               </div>
             </div>

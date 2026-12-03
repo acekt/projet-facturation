@@ -84,9 +84,17 @@ function QuoteActionDropdown({
   canModify,
   canDelete,
 }: QuoteActionDropdownProps) {
-  const isConverted = quote.status === "CONVERTI";
-  const isExpired = quote.status === "EXPIRED" || quote.status === "EXPIRE";
+  const stUpper = String(quote.status || "").toUpperCase();
+  const isConverted = stUpper === "CONVERTI";
+  const todayStr = new Date().toISOString().split("T")[0];
+  const isExpiredOrRefused =
+    stUpper === "EXPIRED" ||
+    stUpper === "EXPIRE" ||
+    stUpper === "REFUSE" ||
+    Boolean(quote.validUntil && quote.validUntil < todayStr);
+  const isDraft = stUpper === "DRAFT" || stUpper === "BROUILLON";
   const hasBusinessActions = !isConverted && canModify;
+  const canConvertQuote = !isConverted && !isExpiredOrRefused && !isDraft;
   const canDeleteQuote = !isConverted && canDelete;
 
   return (
@@ -124,7 +132,7 @@ function QuoteActionDropdown({
             <DropdownMenuItem className="gap-2.5 cursor-pointer" onClick={() => setTimeout(() => { onEdit(quote.id) }, 0)}>
               <Edit2 className="w-4 h-4 text-muted-foreground" /> Modifier le devis
             </DropdownMenuItem>
-            {!isExpired && (
+            {canConvertQuote && (
               <DropdownMenuItem
                 className="gap-2.5 cursor-pointer font-medium"
                 onClick={() => setTimeout(() => { onConvertToInvoice(quote.id) }, 0)}
@@ -192,7 +200,7 @@ export function QuoteViews({
   if (viewFormat === "table") {
     return (
       <>
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto min-h-0 pr-1">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto min-h-0 pr-1 pb-2">
         <DataTable>
           <DataTableHead>
             <DataTableRow>
@@ -243,15 +251,15 @@ export function QuoteViews({
               </DataTableRow>
             ))}
             {quotes.length === 0 && (
-              <DataTableRow>
-                <DataTableCell colSpan={6} className="h-64 text-center">
+              <DataTableRow className="hover:bg-transparent">
+                <DataTableCell colSpan={6} className="py-10 text-center">
                   <EmptyState
                     icon={FileText}
-                    title={searchQuery ? "Aucun devis trouvé" : "Aucun devis"}
+                    title="Aucun devis trouvé"
                     description={
                       searchQuery
                         ? "Aucun devis ne correspond à votre recherche."
-                        : "Créez votre premier devis pour commencer."
+                        : "Aucun devis enregistré dans cette vue. Créez votre premier devis pour commencer."
                     }
                     actionLabel={!searchQuery && isOperatorOrAdmin ? "Nouveau devis" : undefined}
                     onAction={!searchQuery && isOperatorOrAdmin ? onCreateQuote : undefined}
@@ -278,7 +286,7 @@ export function QuoteViews({
   if (viewFormat === "horizontal") {
     return (
       <>
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto min-h-0 pr-1">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto min-h-0 pr-1 pb-2">
         <div className="space-y-2">
           {quotes.map((quote, index) => (
             <motion.div
@@ -329,11 +337,11 @@ export function QuoteViews({
           {quotes.length === 0 && (
             <EmptyState
               icon={FileText}
-              title={searchQuery ? "Aucun devis trouvé" : "Aucun devis"}
+              title="Aucun devis trouvé"
               description={
                 searchQuery
                   ? "Aucun devis ne correspond à votre recherche."
-                  : "Créez votre premier devis pour commencer."
+                  : "Aucun devis enregistré dans cette vue. Créez votre premier devis pour commencer."
               }
               actionLabel={!searchQuery && isOperatorOrAdmin ? "Nouveau devis" : undefined}
               onAction={!searchQuery && isOperatorOrAdmin ? onCreateQuote : undefined}
@@ -408,11 +416,11 @@ export function QuoteViews({
           <div className="col-span-full">
             <EmptyState
               icon={FileText}
-              title={searchQuery ? "Aucun devis trouvé" : "Aucun devis"}
+              title="Aucun devis trouvé"
               description={
                 searchQuery
                   ? "Aucun devis ne correspond à votre recherche."
-                  : "Créez votre premier devis pour commencer."
+                  : "Aucun devis enregistré dans cette vue. Créez votre premier devis pour commencer."
               }
               actionLabel={!searchQuery && isOperatorOrAdmin ? "Nouveau devis" : undefined}
               onAction={!searchQuery && isOperatorOrAdmin ? onCreateQuote : undefined}

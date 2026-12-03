@@ -17,14 +17,16 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@workspace/ui/componen
 import { Pagination } from "@workspace/ui/components/pagination-custom";
 import { getClientPaymentHistory } from "@/app/actions/payment.actions";
 import { toast } from "sonner";
-import { formatCurrency, getInitials, cn } from "@/lib/utils";
-import type { Client, Invoice, User } from "@/lib/store";
+import { formatCurrency, formatDate, getInitials, cn } from "@/lib/utils";
+import type { Client, Invoice, Payment, CreditNote, User } from "@/lib/store";
 
 interface ClientDetailsDialogProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   client: Client | null;
   invoices: Invoice[];
+  payments?: Payment[];
+  creditNotes?: CreditNote[];
   user: User | null;
   onEdit: (client: Client) => void;
 }
@@ -34,6 +36,8 @@ export function ClientDetailsDialog({
   onOpenChange,
   client,
   invoices,
+  payments = [],
+  creditNotes = [],
   user,
   onEdit,
 }: ClientDetailsDialogProps) {
@@ -62,13 +66,55 @@ export function ClientDetailsDialog({
 
   if (!client) return null;
 
-  const clientPaidTotal =
-    invoices
-      ?.filter((inv) => inv.clientId === client.id && inv.status === "PAID")
-      .reduce((sum, inv) => sum + (Number(inv.total) || 0), 0) || 0;
+  const validClientInvoices = (invoices || []).filter((inv) => {
+    if (inv.clientId !== client.id || inv.deletedAt) return false;
+    const st = (inv.status || "").toUpperCase();
+    return st !== "DRAFT" && st !== "BROUILLON" && st !== "CANCELLED" && st !== "ANNULEE";
+  });
 
-  const clientInvoicesCount =
-    invoices?.filter((inv) => inv.clientId === client.id).length || 0;
+  const validInvoiceIds = new Set(validClientInvoices.map((inv) => inv.id));
+
+  const clientInvoicedTotal = validClientInvoices.reduce(
+    (sum, inv) => sum + Math.round(Number(inv.total) || 0),
+    0
+  );
+
+  const clientPaidTotal =
+    payments.length > 0
+      ? payments
+          .filter((p) => !p.deletedAt && validInvoiceIds.has(p.invoiceId))
+          .reduce((sum, p) => sum + Math.round(Number(p.amount) || 0), 0)
+      : validClientInvoices
+          .filter((inv) => (inv.status || "").toUpperCase() === "PAID" || (inv.status || "").toUpperCase() === "PAYEE")
+          .reduce((sum, inv) => sum + Math.round(Number(inv.total) || 0), 0);
+
+  const clientCreditedTotal = (creditNotes || [])
+    .filter(
+      (cn) =>
+        !cn.deletedAt &&
+        (cn.status || "").toLowerCase() !== "cancelled" &&
+        validInvoiceIds.has(cn.invoiceId)
+    )
+    .reduce((sum, cn) => sum + Math.round(Number(cn.total) || 0), 0);
+
+  const clientRemainingDue = validClientInvoices.reduce((sum, inv) => {
+    const st = (inv.status || "").toUpperCase();
+    if (st === "PAID" || st === "PAYEE") return sum;
+    const invPaid = payments
+      .filter((p) => !p.deletedAt && p.invoiceId === inv.id)
+      .reduce((acc, p) => acc + Math.round(Number(p.amount) || 0), 0);
+    const invCredited = (creditNotes || [])
+      .filter(
+        (cn) =>
+          !cn.deletedAt &&
+          (cn.status || "").toLowerCase() !== "cancelled" &&
+          cn.invoiceId === inv.id
+      )
+      .reduce((acc, cn) => acc + Math.round(Number(cn.total) || 0), 0);
+    return sum + Math.max(0, Math.round(Number(inv.total) || 0) - invPaid - invCredited);
+  }, 0);
+
+  const clientInvoicesCount = validClientInvoices.length;
 
   const totalPages = Math.ceil(paymentHistory.length / itemsPerPage) || 1;
   const paginatedPayments = paymentHistory.slice(
@@ -188,18 +234,48 @@ export function ClientDetailsDialog({
               </div>
             </div>
 
-            {/* Synthèse Facturation */}
-            <div className="p-3.5 rounded-lg bg-secondary/30 border border-border/50 flex items-center justify-between">
-              <div>
+            {/* Synthèse Facturation 360° (Hors Brouillons & Annulées, Avoirs déduits) */}
+            <div className="p-3.5 rounded-lg bg-secondary/30 border border-border/50 space-y-3">
+              <div className="flex items-center justify-between">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Volume d&apos;Affaires Encaissé
+                  Synthèse Financière Client (360° OHADA)
                 </div>
-                <div className="text-lg font-bold text-foreground mt-0.5">
-                  {formatCurrency(clientPaidTotal)}
-                </div>
+                <span className="text-[11px] text-muted-foreground">
+                  <span className="font-semibold text-foreground">{clientInvoicesCount}</span> facture(s) validée(s)
+                </span>
               </div>
-              <div className="text-right text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">{clientInvoicesCount}</span> facture(s) émise(s)
+              <div className="grid grid-cols-3 gap-2.5 pt-1 border-t border-border/40">
+                <div>
+                  <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">
+                    Total Facturé
+                  </div>
+                  <div className="text-sm font-bold text-foreground tabular-nums mt-0.5">
+                    {formatCurrency(Math.max(0, clientInvoicedTotal - clientCreditedTotal))}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase tracking-wider text-emerald-600 dark:text-emerald-400 font-medium">
+                    Total Réglé
+                  </div>
+                  <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
+                    {formatCurrency(clientPaidTotal)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase tracking-wider text-amber-600 dark:text-amber-400 font-medium">
+                    Solde Restant Dû
+                  </div>
+                  <div
+                    className={cn(
+                      "text-sm font-bold tabular-nums mt-0.5",
+                      clientRemainingDue > 0
+                        ? "text-amber-600 dark:text-amber-400"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    {formatCurrency(clientRemainingDue)}
+                  </div>
+                </div>
               </div>
             </div>
           </TabsContent>
@@ -223,7 +299,7 @@ export function ClientDetailsDialog({
                       <div className="text-xs text-muted-foreground flex items-center gap-1.5 mt-1">
                         <CreditCard className="w-3 h-3" /> {p.paymentMethod || "Non spécifié"}
                         <span className="mx-1">•</span>
-                        {p.date}
+                        {formatDate(p.date)}
                         {p.invoiceNumber && (
                           <>
                             <span className="mx-1">•</span> Facture {p.invoiceNumber}

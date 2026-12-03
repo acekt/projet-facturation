@@ -22,13 +22,14 @@ import {
 } from "@workspace/ui/components/select";
 import { DatePicker } from "@workspace/ui/components/date-picker";
 import { EditableSelect } from "@/components/features/common/EditableSelect";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, formatDate, getLocalTodayIso, parseDateInputToIso } from "@/lib/utils";
 import type { Invoice } from "@/lib/store";
 
 export function generateAutoPaymentReference(dateStr?: string): string {
-  const cleanDate = (dateStr || new Date().toISOString().slice(0, 10))
-    .slice(0, 10)
-    .replace(/-/g, "");
+  const isoDate = parseDateInputToIso(dateStr) || getLocalTodayIso();
+  const [year, month, day] = isoDate.split("-");
+  const cleanDate =
+    year && month && day ? `${day}${month}${year}` : getLocalTodayIso().split("-").reverse().join("");
   const rand = String(Math.floor(1000 + Math.random() * 9000));
   return `REG-${cleanDate}-${rand}`;
 }
@@ -135,7 +136,7 @@ export function PaymentDialog({
                   {invoice.payments.map((p, i) => (
                     <div key={i} className="flex justify-between text-xs">
                       <span>
-                        {p.date} ({p.paymentMethod})
+                        {formatDate(p.date)} ({p.paymentMethod})
                       </span>
                       <span className="font-semibold">{formatCurrency(p.amount)}</span>
                     </div>
@@ -190,7 +191,7 @@ export function PaymentDialog({
               <Input
                 id="payment-reference"
                 type="text"
-                placeholder="Ex: REG-20261105-4821 ou N° Chèque..."
+                placeholder="Saisir le numéro de référence..."
                 value={paymentReference}
                 onChange={(e) => onPaymentReferenceChange(e.target.value)}
                 className="bg-secondary border-border h-11 font-mono text-sm"

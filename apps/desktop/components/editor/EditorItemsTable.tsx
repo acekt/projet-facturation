@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Trash2, Search, ChevronDown } from "lucide-react";
+import { Plus, Trash2, Search, ChevronDown, AlertTriangle, PackageCheck } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
@@ -21,18 +21,18 @@ import { useStore } from "@/lib/store";
 interface ServicePickerProps {
   item: DraftItem;
   services: Service[];
-  onSelect: (service: Service) => void;
+  occupiedServicesMap: Map<string, number>;
+  onSelect: (service: Service, occupiedLine?: number) => void;
   onOpenCreate: () => void;
-  onDescriptionChange: (text: string) => void;
   disabled?: boolean;
 }
 
 function ServicePicker({
   item,
   services,
+  occupiedServicesMap,
   onSelect,
   onOpenCreate,
-  onDescriptionChange,
   disabled,
 }: ServicePickerProps) {
   const [open, setOpen] = React.useState(false);
@@ -49,26 +49,24 @@ function ServicePicker({
   }, [services, search]);
 
   return (
-    <div className="relative flex items-center w-full">
-      <Input
-        value={item.description || ""}
-        onChange={(e) => onDescriptionChange(e.target.value)}
-        placeholder="Sélectionner ou saisir une prestation..."
-        className="pr-9 text-sm bg-card border-input"
-        disabled={disabled}
-      />
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            disabled={disabled}
-            className="absolute right-2 p-1 text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
-            title="Catalogue de prestations et produits"
-          >
-            <ChevronDown className="w-4 h-4" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent className="w-[380px] p-0 bg-card border-border shadow-xl z-50" align="start">
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          role="combobox"
+          aria-expanded={open}
+          aria-label="Sélectionner une prestation"
+          disabled={disabled}
+          title="Catalogue de prestations et produits"
+          className="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 py-1 text-left text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+        >
+          <span className={item.description ? "truncate text-foreground" : "truncate text-muted-foreground"}>
+            {item.description || "Sélectionner une prestation..."}
+          </span>
+          <ChevronDown className="w-4 h-4 shrink-0 text-muted-foreground" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[380px] p-0 bg-card border-border shadow-xl z-50" align="start">
           <div className="p-2 border-b border-border flex items-center gap-2 bg-muted/20">
             <Search className="w-4 h-4 text-muted-foreground shrink-0 ml-1" />
             <input
@@ -90,24 +88,38 @@ function ServicePicker({
                 const qty = Number(s.stockQuantity ?? 0);
                 const minAlert = Number(s.minStockAlert ?? 5);
 
+                const occupiedLine =
+                  occupiedServicesMap.get(s.id.toLowerCase()) ||
+                  (s.name ? occupiedServicesMap.get(s.name.trim().toLowerCase()) : undefined);
+
                 return (
                   <button
                     key={s.id}
                     type="button"
                     onClick={() => {
-                      onSelect(s);
+                      onSelect(s, occupiedLine);
                       setOpen(false);
                       setSearch("");
                     }}
-                    className="w-full text-left p-2.5 hover:bg-muted/50 rounded-md transition-colors space-y-1.5 cursor-pointer block"
+                    className={`w-full text-left p-2.5 rounded-md transition-colors space-y-1.5 cursor-pointer block ${
+                      occupiedLine
+                        ? "bg-amber-500/5 hover:bg-amber-500/10 border-l-2 border-amber-500"
+                        : "hover:bg-muted/50"
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-sm text-foreground truncate">
+                      <span className={`font-semibold text-sm truncate ${occupiedLine ? "text-amber-900 dark:text-amber-200" : "text-foreground"}`}>
                         {s.name}
                       </span>
-                      <Badge variant="outline" className="text-[10px] shrink-0 font-medium">
-                        {s.category || "Prestation"}
-                      </Badge>
+                      {occupiedLine ? (
+                        <Badge variant="outline" className="text-[10px] shrink-0 font-medium bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-400/40">
+                          Déjà sélectionné (Ligne {occupiedLine})
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-[10px] shrink-0 font-medium">
+                          {s.category || "Prestation"}
+                        </Badge>
+                      )}
                     </div>
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <div>
@@ -157,7 +169,6 @@ function ServicePicker({
           </div>
         </PopoverContent>
       </Popover>
-    </div>
   );
 }
 
@@ -259,72 +270,144 @@ export function EditorItemsTable({
             <div className="col-span-1" />
           </div>
 
-          {items.map((item) => (
-            <div
-              key={item.id}
-              className="grid grid-cols-12 gap-2 md:gap-4 items-start p-3 rounded-xl bg-muted/30"
-            >
-              <div className="col-span-12 md:col-span-5">
-                <ServicePicker
-                  item={item}
-                  services={services}
-                  onSelect={(s) => {
-                    onUpdateItem(item.id as string, "serviceId", s.id);
-                    onUpdateItem(item.id as string, "description", s.name);
-                    onUpdateItem(item.id as string, "unitPrice", s.unitPrice);
-                  }}
-                  onOpenCreate={() => {
-                    setTargetItemId(item.id as string);
-                    setIsServiceFormOpen(true);
-                  }}
-                  onDescriptionChange={(text) =>
-                    onUpdateItem(item.id as string, "description", text)
-                  }
-                  disabled={isSubmitting}
-                />
+          {items.map((item, itemIdx) => {
+            const matchedService = services.find(
+              (s) =>
+                (item.serviceId && s.id === item.serviceId) ||
+                (item.description && s.name.toLowerCase() === item.description.trim().toLowerCase())
+            );
+            const isTrackedStock = Boolean(matchedService?.trackStock);
+            const availableStock = Number(matchedService?.stockQuantity ?? 0);
+            const requestedQty = Number(item.quantity ?? 0);
+            const isStockExceeded = isTrackedStock && requestedQty > availableStock;
+
+            const occupiedServicesMap = new Map<string, number>();
+            items.forEach((it, idx) => {
+              if (it.id === item.id) return;
+              const lineNum = idx + 1;
+              if (it.serviceId) occupiedServicesMap.set(String(it.serviceId).toLowerCase(), lineNum);
+              if (it.description?.trim()) occupiedServicesMap.set(it.description.trim().toLowerCase(), lineNum);
+            });
+
+            return (
+              <div
+                key={item.id}
+                className={`grid grid-cols-12 gap-2 md:gap-4 items-start p-3 rounded-xl border transition-colors ${
+                  isStockExceeded
+                    ? "bg-amber-500/5 border-amber-500/40"
+                    : "bg-muted/30 border-transparent"
+                }`}
+              >
+                <div className="col-span-12 md:col-span-5 space-y-1.5">
+                  <ServicePicker
+                    item={item}
+                    services={services}
+                    occupiedServicesMap={occupiedServicesMap}
+                    onSelect={(s, occupiedLine) => {
+                      if (occupiedLine) {
+                        const existingItem = items[occupiedLine - 1];
+                        if (existingItem) {
+                          const addQty = Number(item.quantity) || 1;
+                          const currentQty = Number(existingItem.quantity) || 1;
+                          const targetQty = currentQty + addQty;
+                          const sStock = Number(s.stockQuantity ?? 0);
+                          const isTrk = Boolean(s.trackStock);
+
+                          let finalQty = targetQty;
+                          if (isTrk && targetQty > sStock) {
+                            finalQty = Math.max(currentQty, sStock);
+                            toast.warning(
+                              `Cet article figure déjà sur le document (Ligne ${occupiedLine}) : quantité cumulée plafonnée au stock disponible (${sStock}). Veuillez ajuster sa quantité sur la ligne existante.`
+                            );
+                          } else {
+                            toast.warning(
+                              `Cet article figure déjà sur le document : sa quantité a été cumulée sur la Ligne ${occupiedLine} (${finalQty} au total).`
+                            );
+                          }
+
+                          onUpdateItem(existingItem.id as string, "quantity", finalQty);
+                          if (items.length > 1) {
+                            onRemoveItem(item.id as string);
+                          } else {
+                            onUpdateItem(item.id as string, "serviceId", s.id);
+                            onUpdateItem(item.id as string, "description", s.name);
+                            onUpdateItem(item.id as string, "unitPrice", s.unitPrice);
+                          }
+                          return;
+                        }
+                      }
+
+                      onUpdateItem(item.id as string, "serviceId", s.id);
+                      onUpdateItem(item.id as string, "description", s.name);
+                      onUpdateItem(item.id as string, "unitPrice", s.unitPrice);
+                    }}
+                    onOpenCreate={() => {
+                      setTargetItemId(item.id as string);
+                      setIsServiceFormOpen(true);
+                    }}
+                    disabled={isSubmitting}
+                  />
+                  {isTrackedStock && matchedService && (
+                    <div className="flex items-center gap-1.5 px-1">
+                      {isStockExceeded ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                          Stock insuffisant : {requestedQty} demandé(s) / {availableStock} en stock (bloqué en facture ferme, autorisé en devis/brouillon)
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                          <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+                          Stock disponible : {availableStock} unité(s)
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div className="col-span-4 md:col-span-2">
+                  <Input
+                    type="number"
+                    min="0.01"
+                    step="any"
+                    value={item.quantity ?? 1}
+                    onChange={(e) =>
+                      onUpdateItem(item.id as string, "quantity", parseFloat(e.target.value) || 0)
+                    }
+                    className={`text-right tabular-nums bg-card ${
+                      isStockExceeded ? "border-amber-500 focus-visible:ring-amber-500" : ""
+                    }`}
+                    disabled={isSubmitting}
+                  />
+                </div>
+                <div className="col-span-4 md:col-span-2">
+                  <Input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={item.unitPrice ?? 0}
+                    onChange={(e) =>
+                      onUpdateItem(item.id as string, "unitPrice", Math.round(parseFloat(e.target.value) || 0))
+                    }
+                    className="text-right tabular-nums bg-card"
+                    disabled={isSubmitting}
+                  />
+                </div>
+                <div className="col-span-3 md:col-span-2 text-right pt-2 font-semibold tabular-nums whitespace-nowrap">
+                  {formatCurrency(item.total)}
+                </div>
+                <div className="col-span-1 md:col-span-1 text-right">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onRemoveItem(item.id as string)}
+                    className="text-muted-foreground hover:text-destructive cursor-pointer"
+                    disabled={items.length === 1 || isSubmitting}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </div>
               </div>
-              <div className="col-span-4 md:col-span-2">
-                <Input
-                  type="number"
-                  min="0.01"
-                  step="any"
-                  value={item.quantity ?? 1}
-                  onChange={(e) =>
-                    onUpdateItem(item.id as string, "quantity", parseFloat(e.target.value) || 0)
-                  }
-                  className="text-right tabular-nums bg-card"
-                  disabled={isSubmitting}
-                />
-              </div>
-              <div className="col-span-4 md:col-span-2">
-                <Input
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={item.unitPrice ?? 0}
-                  onChange={(e) =>
-                    onUpdateItem(item.id as string, "unitPrice", Math.round(parseFloat(e.target.value) || 0))
-                  }
-                  className="text-right tabular-nums bg-card"
-                  disabled={isSubmitting}
-                />
-              </div>
-              <div className="col-span-3 md:col-span-2 text-right pt-2 font-semibold tabular-nums whitespace-nowrap">
-                {formatCurrency(item.total)}
-              </div>
-              <div className="col-span-1 md:col-span-1 text-right">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onRemoveItem(item.id as string)}
-                  className="text-muted-foreground hover:text-destructive cursor-pointer"
-                  disabled={items.length === 1 || isSubmitting}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </CardContent>
       <ServiceFormDialog

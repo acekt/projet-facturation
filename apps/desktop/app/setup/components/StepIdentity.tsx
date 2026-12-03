@@ -5,6 +5,13 @@ import { motion } from 'framer-motion';
 import { Input } from '@workspace/ui/components/input';
 import { Label } from '@workspace/ui/components/label';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@workspace/ui/components/select';
+import {
   Building2,
   FileText,
   MapPin,
@@ -12,10 +19,9 @@ import {
   Mail,
   Upload,
   Sparkles,
-  CheckCircle2,
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { POPULAR_LEGAL_FORMS, useSetupWizard } from '../hooks/useSetupWizard';
+import { OHADA_LEGAL_FORMS, GABON_CITIES } from '@/lib/constants/company';
+import { useSetupWizard } from '../hooks/useSetupWizard';
 
 interface StepIdentityProps {
   wizard: ReturnType<typeof useSetupWizard>;
@@ -27,6 +33,8 @@ export function StepIdentity({ wizard }: StepIdentityProps) {
     legalForm,
     isCustomLegalForm,
     setLegalForm,
+    city,
+    handleSelectCity,
     nif,
     setNif,
     rccm,
@@ -54,7 +62,7 @@ export function StepIdentity({ wizard }: StepIdentityProps) {
       <div className="bg-primary/5 border border-primary/15 rounded-xl p-3 flex items-start gap-2.5">
         <Sparkles className="w-4 h-4 text-primary shrink-0 mt-0.5" />
         <p className="text-xs text-foreground/85 leading-relaxed font-medium">
-          <strong>Démarrage express :</strong> Seul le <em>nom commercial</em> est requis pour commencer. Les taux fiscaux (TVA 18%, CSS 1%) et préfixes sont déjà configurés selon les règles CEMAC.
+          <strong>Démarrage express :</strong> Seul le <em>nom commercial</em> est requis pour commencer. Les taux par défaut (TVA 18 %, CSS 1 %) et préfixes sont déjà configurés.
         </p>
       </div>
 
@@ -124,7 +132,7 @@ export function StepIdentity({ wizard }: StepIdentityProps) {
                 type="text"
                 value={companyName}
                 onChange={(e) => handleCompanyNameChange(e.target.value)}
-                placeholder="ex: Global Maintenance, Kori Tech..."
+                placeholder="Raison sociale officielle de l'entreprise"
                 className="pl-10 bg-secondary/60 border-border text-foreground font-semibold text-sm h-11"
                 required
                 autoFocus
@@ -135,46 +143,28 @@ export function StepIdentity({ wizard }: StepIdentityProps) {
             </span>
           </div>
 
-          {/* Forme Juridique */}
+          {/* Forme Juridique Standardisée */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <Label className="text-xs font-bold">Forme Juridique *</Label>
-              <span className="text-[10px] text-muted-foreground">Sélectionnez votre structure</span>
+              <Label className="text-xs font-bold">Forme juridique *</Label>
+              <span className="text-[10px] text-muted-foreground">Structure légale</span>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
-              {POPULAR_LEGAL_FORMS.map((form) => (
-                <button
-                  key={form}
-                  type="button"
-                  onClick={() => handleSelectLegalForm(form)}
-                  className={cn(
-                    'px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer border flex items-center gap-1',
-                    legalForm === form && !isCustomLegalForm
-                      ? 'bg-primary text-primary-foreground border-primary shadow-xs scale-102'
-                      : 'bg-secondary/50 text-muted-foreground border-border hover:text-foreground hover:bg-secondary'
-                  )}
-                >
-                  {legalForm === form && !isCustomLegalForm && (
-                    <CheckCircle2 className="w-3 h-3 text-primary-foreground shrink-0" />
-                  )}
-                  <span>{form}</span>
-                </button>
-              ))}
-
-              <button
-                type="button"
-                onClick={() => handleSelectLegalForm('Autre')}
-                className={cn(
-                  'px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer border',
-                  isCustomLegalForm
-                    ? 'bg-primary text-primary-foreground border-primary shadow-xs'
-                    : 'bg-secondary/50 text-muted-foreground border-border hover:text-foreground'
-                )}
-              >
-                Autre...
-              </button>
-            </div>
+            <Select
+              value={isCustomLegalForm ? 'Autre' : legalForm}
+              onValueChange={(val) => handleSelectLegalForm(val)}
+            >
+              <SelectTrigger className="bg-secondary/60 border-border text-xs h-10 w-full">
+                <SelectValue placeholder="Sélectionnez votre structure juridique..." />
+              </SelectTrigger>
+              <SelectContent className="bg-card border-border">
+                {OHADA_LEGAL_FORMS.map((form) => (
+                  <SelectItem key={form.value} value={form.value} className="text-xs">
+                    {form.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
             {isCustomLegalForm && (
               <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}>
@@ -182,11 +172,11 @@ export function StepIdentity({ wizard }: StepIdentityProps) {
                   type="text"
                   value={customLegalFormValue}
                   onChange={(e) => {
-                    setCustomLegalFormValue(e.target.value)
-                    setLegalForm(e.target.value)
+                    setCustomLegalFormValue(e.target.value);
+                    setLegalForm(e.target.value);
                   }}
-                  placeholder="Précisez votre forme juridique (ex: GIE, Association, SASU...)"
-                  className="bg-secondary/50 border-border text-foreground text-xs mt-2"
+                  placeholder="Préciser la forme juridique..."
+                  className="bg-secondary/50 border-border text-foreground text-xs mt-2 h-10"
                   required
                   autoFocus
                 />
@@ -211,8 +201,8 @@ export function StepIdentity({ wizard }: StepIdentityProps) {
                 type="text"
                 value={nif}
                 onChange={(e) => setNif(e.target.value)}
-                placeholder="ex: 123456 A"
-                className="pl-10 bg-secondary/50 border-border text-foreground font-mono text-xs"
+                placeholder="Numéro d'Identification Fiscale (NIF)"
+                className="pl-10 bg-secondary/50 border-border text-foreground font-mono text-xs h-10"
               />
             </div>
           </div>
@@ -226,8 +216,8 @@ export function StepIdentity({ wizard }: StepIdentityProps) {
                 type="text"
                 value={rccm}
                 onChange={(e) => setRccm(e.target.value)}
-                placeholder="ex: GA-LBV-2026-B12"
-                className="pl-10 bg-secondary/50 border-border text-foreground font-mono text-xs"
+                placeholder="Numéro RCCM d'immatriculation"
+                className="pl-10 bg-secondary/50 border-border text-foreground font-mono text-xs h-10"
               />
             </div>
           </div>
@@ -240,22 +230,40 @@ export function StepIdentity({ wizard }: StepIdentityProps) {
           Coordonnées & Siège <span className="font-normal text-muted-foreground text-[10px]">(Optionnels)</span>
         </span>
 
-        <div className="space-y-1">
-          <Label htmlFor="company-address" className="text-xs font-medium">Adresse physique & Siège social</Label>
-          <div className="relative">
-            <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input
-              id="company-address"
-              type="text"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="ex: Centre-ville, Boulevard Triomphal, Libreville, Gabon"
-              className="pl-10 bg-secondary/50 border-border text-foreground text-xs"
-            />
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <div className="space-y-1">
+            <Label className="text-xs font-medium">Ville / Siège</Label>
+            <Select value={city} onValueChange={(val) => handleSelectCity(val)}>
+              <SelectTrigger className="bg-secondary/50 border-border text-xs h-10">
+                <SelectValue placeholder="Choisir la ville..." />
+              </SelectTrigger>
+              <SelectContent className="bg-card border-border">
+                {GABON_CITIES.map((c) => (
+                  <SelectItem key={c} value={c} className="text-xs">
+                    {c}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="sm:col-span-2 space-y-1">
+            <Label htmlFor="company-address" className="text-xs font-medium">Adresse physique & Siège social</Label>
+            <div className="relative">
+              <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input
+                id="company-address"
+                type="text"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Adresse complète du siège social"
+                className="pl-10 bg-secondary/50 border-border text-foreground text-xs h-10"
+              />
+            </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
           <div className="space-y-1">
             <Label htmlFor="company-phone" className="text-xs font-medium">Téléphone entreprise</Label>
             <div className="relative">
@@ -265,8 +273,8 @@ export function StepIdentity({ wizard }: StepIdentityProps) {
                 type="text"
                 value={companyPhone}
                 onChange={(e) => setCompanyPhone(e.target.value)}
-                placeholder="+241 01 23 45 67"
-                className="pl-10 bg-secondary/50 border-border text-foreground text-xs"
+                placeholder="Numéro de téléphone standard"
+                className="pl-10 bg-secondary/50 border-border text-foreground text-xs h-10 font-mono"
               />
             </div>
           </div>
@@ -280,8 +288,8 @@ export function StepIdentity({ wizard }: StepIdentityProps) {
                 type="email"
                 value={companyEmail}
                 onChange={(e) => setCompanyEmail(e.target.value)}
-                placeholder="contact@votre-entreprise.ga"
-                className="pl-10 bg-secondary/50 border-border text-foreground text-xs"
+                placeholder="Adresse email de contact"
+                className="pl-10 bg-secondary/50 border-border text-foreground text-xs h-10"
               />
             </div>
           </div>

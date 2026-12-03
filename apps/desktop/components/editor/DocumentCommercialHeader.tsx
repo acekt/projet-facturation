@@ -17,6 +17,7 @@ import {
 } from "@workspace/ui/components/dialog";
 import { VisuallyHidden } from "@workspace/ui/components/visually-hidden";
 import { Avatar, AvatarFallback } from "@workspace/ui/components/avatar";
+import { Badge } from "@workspace/ui/components/badge";
 import { getInitials } from "@/lib/utils";
 import type { Client } from "@/lib/store";
 import { ClientFormDialog, type ClientFormData } from "@/components/pages/clients/ClientFormDialog";
@@ -148,7 +149,14 @@ export function DocumentCommercialHeader({
                   </AvatarFallback>
                 </Avatar>
                 <div className="min-w-0 flex-1">
-                  <p className="text-foreground font-semibold text-sm truncate">{client.name}</p>
+                  <div className="flex items-center gap-2">
+                    <p className="text-foreground font-semibold text-sm truncate">{client.name}</p>
+                    {(client.status === "inactive" || client.status === "Inactif" || (client as any).isActive === false) && (
+                      <Badge variant="outline" className="text-[10px] py-0 px-1.5 bg-amber-500/15 text-amber-600 border-amber-500/30 shrink-0">
+                        Inactif
+                      </Badge>
+                    )}
+                  </div>
                   <p className="text-muted-foreground text-xs truncate">
                     {client.email || client.phone || "Aucun contact renseigné"}
                   </p>
@@ -194,29 +202,59 @@ export function DocumentCommercialHeader({
                     </div>
                     <div className="max-h-[260px] overflow-y-auto space-y-1 pr-1">
                       {filteredClients.length > 0 ? (
-                        filteredClients.map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onClick={() => {
-                              onSelectClient(c);
-                              setClientSearchOpen(false);
-                            }}
-                            className="w-full p-2.5 rounded-lg hover:bg-secondary/80 flex items-center gap-3 text-left transition-colors cursor-pointer"
-                          >
-                            <Avatar className="w-8 h-8">
-                              <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
-                                {getInitials(c.name)}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div className="min-w-0 flex-1">
-                              <p className="text-foreground font-medium text-xs truncate">{c.name}</p>
-                              <p className="text-muted-foreground text-[11px] truncate">
-                                {c.email || c.phone || "—"}
-                              </p>
-                            </div>
-                          </button>
-                        ))
+                        filteredClients.map((c) => {
+                          const isInactive =
+                            c.status === "inactive" ||
+                            c.status === "Inactif" ||
+                            (c as any).isActive === false;
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              disabled={isInactive}
+                              onClick={() => {
+                                if (isInactive) {
+                                  toast.error("Ce client est inactif et ne peut pas être facturé.");
+                                  return;
+                                }
+                                onSelectClient(c);
+                                setClientSearchOpen(false);
+                              }}
+                              className={`w-full p-2.5 rounded-lg flex items-center gap-3 text-left transition-colors ${
+                                isInactive
+                                  ? "opacity-60 bg-muted/40 cursor-not-allowed"
+                                  : "hover:bg-secondary/80 cursor-pointer"
+                              }`}
+                              title={
+                                isInactive
+                                  ? "Client inactif — Réactivez-le dans le référentiel Clients avant d'émettre un document"
+                                  : undefined
+                              }
+                            >
+                              <Avatar className="w-8 h-8">
+                                <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
+                                  {getInitials(c.name)}
+                                </AvatarFallback>
+                              </Avatar>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className="text-foreground font-medium text-xs truncate">{c.name}</p>
+                                  {isInactive && (
+                                    <Badge
+                                      variant="outline"
+                                      className="text-[10px] py-0 px-1.5 bg-amber-500/15 text-amber-600 border-amber-500/30 shrink-0"
+                                    >
+                                      Inactif
+                                    </Badge>
+                                  )}
+                                </div>
+                                <p className="text-muted-foreground text-[11px] truncate">
+                                  {c.email || c.phone || "—"}
+                                </p>
+                              </div>
+                            </button>
+                          );
+                        })
                       ) : (
                         <div className="py-6 text-center text-xs text-muted-foreground">
                           Aucun client trouvé pour « {clientSearch} »
@@ -258,8 +296,8 @@ export function DocumentCommercialHeader({
                 onChange={(e) => onSubjectChange(e.target.value)}
                 placeholder={
                   type === "devis"
-                    ? "Ex: Prestation de conseil ou maintenance réseau..."
-                    : "Ex: Facturation mensuelle de prestations ou livraison matériel..."
+                    ? "Saisir l'objet du devis..."
+                    : "Saisir l'objet de la facture..."
                 }
                 className="bg-secondary/60 border-border text-foreground text-xs h-9"
                 disabled={disabled}

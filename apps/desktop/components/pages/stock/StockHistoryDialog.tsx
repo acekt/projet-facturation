@@ -19,6 +19,14 @@ import {
 } from "@workspace/ui/components/select";
 import { getStockMovements } from "@/app/actions/stock.actions";
 import { Pagination } from "@workspace/ui/components/pagination-custom";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@workspace/ui/components/table";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
@@ -67,7 +75,7 @@ export function StockHistoryDialog({
   const [typeFilter, setTypeFilter] = React.useState<string>("ALL");
   const [sortOrder, setSortOrder] = React.useState<"desc" | "asc">("desc");
   const [currentPage, setCurrentPage] = React.useState(1);
-  const itemsPerPage = 10;
+  const itemsPerPage = 6;
 
   React.useEffect(() => {
     async function load() {
@@ -124,7 +132,7 @@ export function StockHistoryDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-card border-border sm:max-w-[780px] max-h-[85vh] flex flex-col overflow-hidden [&>button]:focus:ring-0 [&>button]:focus-visible:ring-1 [&>button]:focus:outline-none">
+      <DialogContent className="bg-card border-border sm:max-w-[940px] w-[95vw] max-h-[85vh] flex flex-col overflow-hidden [&>button]:focus:ring-0 [&>button]:focus-visible:ring-1 [&>button]:focus:outline-none">
         <DialogHeader className="pb-2 border-b border-border/60">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center text-primary shrink-0">
@@ -165,19 +173,28 @@ export function StockHistoryDialog({
               <SelectItem value="ADJUSTMENT">Ajustement</SelectItem>
             </SelectContent>
           </Select>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setSortOrder((prev) => (prev === "desc" ? "asc" : "desc"))}
-            className="h-9 text-xs gap-1.5 shrink-0"
-          >
-            <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground" />
-            {sortOrder === "desc" ? "Plus récents d'abord" : "Plus anciens d'abord"}
-          </Button>
+          <Select value={sortOrder} onValueChange={(v) => setSortOrder(v as "desc" | "asc")}>
+            <SelectTrigger
+              aria-label="Trier les mouvements"
+              className="w-full sm:w-[195px] h-9 text-xs bg-secondary/50 border-border"
+            >
+              <div className="flex items-center gap-1.5 truncate">
+                <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                <SelectValue placeholder="Trier par..." />
+              </div>
+            </SelectTrigger>
+            <SelectContent className="bg-card border-border">
+              <SelectItem value="desc" className="text-xs font-medium">
+                Plus récents d&apos;abord
+              </SelectItem>
+              <SelectItem value="asc" className="text-xs">
+                Plus anciens d&apos;abord
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </div>
 
-        <div className="flex-1 overflow-auto mt-1 rounded-lg border border-border">
+        <div className="flex-1 min-h-0 flex flex-col mt-1 rounded-lg border border-border overflow-hidden">
           {loading ? (
             <div className="flex items-center justify-center p-10">
               <Loader2 className="w-6 h-6 animate-spin text-primary" />
@@ -189,29 +206,43 @@ export function StockHistoryDialog({
                 : "Aucun mouvement ne correspond à vos critères de recherche."}
             </div>
           ) : (
-            <table className="w-full text-xs text-left border-collapse">
-              <thead className="bg-muted/80 text-muted-foreground sticky top-0 z-10 border-b border-border">
-                <tr>
-                  <th className="p-2.5 font-semibold whitespace-nowrap">Date &amp; Heure</th>
-                  <th className="p-2.5 font-semibold whitespace-nowrap">Type</th>
-                  <th className="p-2.5 font-semibold text-right whitespace-nowrap">Quantité</th>
-                  <th className="p-2.5 font-semibold text-right whitespace-nowrap">Stock Avant</th>
-                  <th className="p-2.5 font-semibold text-right whitespace-nowrap">Stock Après</th>
-                  <th className="p-2.5 font-semibold whitespace-nowrap">Réf. Document</th>
-                  <th className="p-2.5 font-semibold">Notes / Motif</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
+            <Table className="text-xs">
+              <TableHeader className="bg-slate-50 dark:bg-slate-900 sticky top-0 z-10">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="w-[135px] whitespace-nowrap p-2.5 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    DATE &amp; HEURE
+                  </TableHead>
+                  <TableHead className="w-[120px] whitespace-nowrap p-2.5 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    TYPE
+                  </TableHead>
+                  <TableHead className="w-[70px] text-right whitespace-nowrap p-2.5 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    QTÉ
+                  </TableHead>
+                  <TableHead className="w-[75px] text-right whitespace-nowrap p-2.5 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    AVANT
+                  </TableHead>
+                  <TableHead className="w-[75px] text-right whitespace-nowrap p-2.5 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    APRÈS
+                  </TableHead>
+                  <TableHead className="w-[155px] whitespace-nowrap p-2.5 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    RÉF. DOCUMENT
+                  </TableHead>
+                  <TableHead className="min-w-[220px] flex-1 p-2.5 pr-4 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                    NOTES / MOTIF
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {paginatedMovements.map((mov) => {
                   const { label: typeLabel, isEntry } = getMovementBadge(mov.type);
                   return (
-                    <tr key={mov.id} className="hover:bg-muted/30 transition-colors">
-                      <td className="p-2.5 whitespace-nowrap text-muted-foreground tabular-nums">
+                    <TableRow key={mov.id}>
+                      <TableCell className="w-[135px] whitespace-nowrap p-2.5 font-mono text-xs text-muted-foreground tabular-nums">
                         {format(new Date(mov.createdAt), "dd/MM/yyyy à HH:mm", { locale: fr })}
-                      </td>
-                      <td className="p-2.5 whitespace-nowrap">
+                      </TableCell>
+                      <TableCell className="w-[120px] whitespace-nowrap p-2.5">
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap ${
                             isEntry
                               ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
                               : "bg-destructive/10 text-destructive"
@@ -219,39 +250,39 @@ export function StockHistoryDialog({
                         >
                           {typeLabel}
                         </span>
-                      </td>
-                      <td
-                        className={`p-2.5 text-right font-bold tabular-nums whitespace-nowrap ${
+                      </TableCell>
+                      <TableCell
+                        className={`w-[70px] p-2.5 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
                           isEntry ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"
                         }`}
                       >
                         {isEntry ? "+" : "-"}
                         {mov.quantity}
-                      </td>
-                      <td className="p-2.5 text-right text-muted-foreground tabular-nums whitespace-nowrap">
+                      </TableCell>
+                      <TableCell className="w-[75px] p-2.5 text-right font-mono text-muted-foreground tabular-nums whitespace-nowrap">
                         {mov.previousStock}
-                      </td>
-                      <td className="p-2.5 text-right font-bold text-foreground tabular-nums whitespace-nowrap">
+                      </TableCell>
+                      <TableCell className="w-[75px] p-2.5 text-right font-mono font-bold text-foreground tabular-nums whitespace-nowrap">
                         {mov.newStock}
-                      </td>
-                      <td className="p-2.5 whitespace-nowrap">
+                      </TableCell>
+                      <TableCell className="w-[155px] p-2.5 whitespace-nowrap">
                         {mov.referenceDoc ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-secondary text-foreground font-mono text-[11px]">
-                            <FileText className="w-3 h-3 text-primary" />
+                            <FileText className="w-3 h-3 text-primary shrink-0" />
                             {mov.referenceDoc}
                           </span>
                         ) : (
                           <span className="text-muted-foreground/50">—</span>
                         )}
-                      </td>
-                      <td className="p-2.5 text-foreground/90 break-words min-w-[160px] max-w-[260px]">
+                      </TableCell>
+                      <TableCell className="min-w-[220px] flex-1 p-2.5 pr-4 text-xs text-slate-600 dark:text-slate-300 leading-snug break-words">
                         {mov.notes || <span className="text-muted-foreground/50">—</span>}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           )}
         </div>
 

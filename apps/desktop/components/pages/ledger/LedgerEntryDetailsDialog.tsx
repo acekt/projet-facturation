@@ -25,6 +25,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { getLedgerProofImageAction } from "@/app/actions/ledger.actions";
+import { formatDate } from "@/lib/utils";
 import type { LedgerEntry } from "@/lib/repositories/LedgerRepository";
 
 interface LedgerEntryDetailsDialogProps {
@@ -114,7 +115,7 @@ export function LedgerEntryDetailsDialog({
                     {isIncome ? "Recette (Entrée)" : "Dépense (Sortie)"}
                   </Badge>
                   <span className="text-xs text-muted-foreground tabular-nums">
-                    {entry.date}
+                    {formatDate(entry.date)}
                   </span>
                 </div>
               </div>
@@ -135,7 +136,7 @@ export function LedgerEntryDetailsDialog({
                 Montant de l'opération
               </div>
               <div
-                className={`text-2xl font-extrabold tabular-nums mt-0.5 ${
+                className={`text-2xl font-bold font-sans tabular-nums mt-0.5 ${
                   isIncome
                     ? "text-emerald-600 dark:text-emerald-400"
                     : "text-rose-600 dark:text-rose-400"
@@ -156,7 +157,8 @@ export function LedgerEntryDetailsDialog({
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div className="p-3 rounded-lg bg-secondary/20 border border-border/50 space-y-1">
               <div className="flex items-center gap-1.5 text-muted-foreground font-medium">
-                <User className="w-3.5 h-3.5" /> Tiers / Bénéficiaire
+                <User className="w-3.5 h-3.5" />{" "}
+                {isIncome ? "Payé par (Client / Payeur)" : "Effectué par (Intervenant)"}
               </div>
               <p className="text-foreground font-semibold text-sm truncate" title={entry.counterparty || ""}>
                 {entry.counterparty || "—"}
@@ -186,7 +188,7 @@ export function LedgerEntryDetailsDialog({
                 <Calendar className="w-3.5 h-3.5" /> Date d'effet
               </div>
               <p className="text-foreground font-semibold text-sm tabular-nums">
-                {entry.date}
+                {formatDate(entry.date)}
               </p>
             </div>
           </div>

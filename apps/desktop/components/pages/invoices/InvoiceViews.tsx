@@ -162,11 +162,13 @@ export function InvoiceViews({
 
   const renderActionsMenu = (invoice: Invoice) => {
     const isProtected = isInvoiceProtected(invoice, creditNotes);
-    const isDraft = invoice.status === "draft" || (invoice.status as string) === "BROUILLON" || (invoice.status as string) === "DRAFT";
-    const isCancelled = invoice.status === INVOICE_STATUS.CANCELLED || (invoice.status as string) === "ANNULEE" || (invoice.status as string) === "cancelled";
+    const stUpper = String(invoice.status || "").toUpperCase();
+    const isDraft = stUpper === "DRAFT" || stUpper === "BROUILLON";
+    const isCancelled = stUpper === "CANCELLED" || stUpper === "ANNULEE";
+    const ps = getPaymentStatus(invoice, creditNotes);
 
     const canEditDraft = canModify(invoice) && isDraft && !isCancelled;
-    const canPay = invoice.status !== "PAID" && !isCancelled && !isDraft && canModify(invoice);
+    const canPay = stUpper !== "PAID" && stUpper !== "PAYEE" && ps.remaining > 0 && !isCancelled && !isDraft && canModify(invoice);
     const canCredit = canModify(invoice) && !isCancelled && !isDraft && Boolean(onEmitCreditNote);
     const hasBusinessActions = canEditDraft || canPay || canCredit;
 
@@ -292,17 +294,17 @@ export function InvoiceViews({
             </DataTableRow>
           ))}
           {invoices.length === 0 && (
-            <DataTableRow>
-              <DataTableCell colSpan={6} className="py-8 text-center">
+            <DataTableRow className="hover:bg-transparent">
+              <DataTableCell colSpan={6} className="py-10 text-center">
                 <EmptyState
                   icon={FileText}
-                  title={searchQuery ? "Aucun résultat" : "Aucune facture"}
+                  title="Aucune facture trouvée"
                   description={
                     searchQuery
                       ? "Aucune facture ne correspond aux critères de recherche saisis."
                       : "Aucune facture enregistrée dans cette vue. Vous pouvez créer une facture directement ou convertir un devis validé."
                   }
-                  actionLabel={!searchQuery && isOperatorOrAdmin ? "Nouvelle Facture" : undefined}
+                  actionLabel={!searchQuery && isOperatorOrAdmin ? "Nouvelle facture" : undefined}
                   onAction={!searchQuery && isOperatorOrAdmin ? onCreateInvoice : undefined}
                 />
               </DataTableCell>
@@ -359,13 +361,13 @@ export function InvoiceViews({
           {invoices.length === 0 && (
             <EmptyState
               icon={FileText}
-              title={searchQuery ? "Aucun résultat" : "Aucune facture"}
+              title="Aucune facture trouvée"
               description={
                 searchQuery
                   ? "Aucune facture ne correspond à votre recherche."
-                  : "Les factures sont générées automatiquement après la conversion d'un devis accepté."
+                  : "Aucune facture enregistrée dans cette vue. Vous pouvez créer une facture directement ou convertir un devis validé."
               }
-              actionLabel={!searchQuery && isOperatorOrAdmin ? "Nouvelle Facture" : undefined}
+              actionLabel={!searchQuery && isOperatorOrAdmin ? "Nouvelle facture" : undefined}
               onAction={!searchQuery && isOperatorOrAdmin ? onCreateInvoice : undefined}
             />
           )}
@@ -435,13 +437,13 @@ export function InvoiceViews({
           <div className="col-span-full">
             <EmptyState
               icon={FileText}
-              title={searchQuery ? "Aucun résultat" : "Aucune facture"}
+              title="Aucune facture trouvée"
               description={
                 searchQuery
                   ? "Aucune facture ne correspond à votre recherche."
-                  : "Les factures sont générées automatiquement après la conversion d'un devis accepté."
+                  : "Aucune facture enregistrée dans cette vue. Vous pouvez créer une facture directement ou convertir un devis validé."
               }
-              actionLabel={!searchQuery && isOperatorOrAdmin ? "Nouvelle Facture" : undefined}
+              actionLabel={!searchQuery && isOperatorOrAdmin ? "Nouvelle facture" : undefined}
               onAction={!searchQuery && isOperatorOrAdmin ? onCreateInvoice : undefined}
             />
           </div>

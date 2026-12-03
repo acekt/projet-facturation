@@ -1,12 +1,21 @@
 "use client"
 
 import * as React from "react"
-import { Plus, DownloadCloud, ShieldAlert } from "lucide-react"
+import { Plus, DownloadCloud, ShieldAlert, Tag, ArrowUpDown, RotateCcw, Layers, Search } from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
+import { Input } from "@workspace/ui/components/input"
+import { ViewFormatSelector } from "@workspace/ui/components/view-format-selector"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui/components/select"
 import { useStore, type Service } from "@/lib/store"
 import { useShallow } from "zustand/react/shallow"
 import { toast } from "sonner"
-import { formatCurrency } from "@/lib/utils"
+import { formatCurrency, cn } from "@/lib/utils"
 import { DataExportModal } from "@/components/features/export/DataExportModal"
 import { Pagination } from "@workspace/ui/components/pagination-custom"
 import { createService, updateService as updateServiceAction, deleteService } from "@/app/actions/service.actions"
@@ -20,6 +29,9 @@ import { ServiceViews } from "./services/ServiceViews"
 import { CreationSuccessModal } from "@/components/features/common/CreationSuccessModal"
 import { useCommandFilter } from "@/lib/command-navigation"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
+
+type ServiceTypeFilter = "all" | "physical" | "intellectual"
+type ServiceSortOption = "default" | "alpha_asc" | "alpha_desc" | "price_desc" | "price_asc"
 
 const INITIAL_SERVICE_FORM: ServiceFormData = {
   name: "",
@@ -57,8 +69,12 @@ export function ServicesPage() {
   const [searchQuery, setSearchQuery] = React.useState("")
   const debouncedSearch = useDebouncedValue(searchQuery, 200)
   useCommandFilter("services", setSearchQuery)
+  const [typeFilter, setTypeFilter] = React.useState<ServiceTypeFilter>("all")
+  const [categoryFilter, setCategoryFilter] = React.useState<string>("all")
+  const [sortBy, setSortBy] = React.useState<ServiceSortOption>("default")
   const [currentPage, setCurrentPage] = React.useState(1)
-  const itemsPerPage = 9 // Grid 3x3
+  const currentFormat = viewFormat.services || "table"
+  const itemsPerPage = 9
 
   const [isDialogOpen, setIsDialogOpen] = React.useState(false)
   const [editingService, setEditingService] = React.useState<Service | null>(null)
@@ -72,15 +88,95 @@ export function ServicesPage() {
   const [successModalOpen, setSuccessModalOpen] = React.useState(false)
   const [formData, setFormData] = React.useState<ServiceFormData>(INITIAL_SERVICE_FORM)
 
-  const filteredServices = React.useMemo(() => {
-    const q = debouncedSearch.toLowerCase()
-    return services.filter(
-      (s) =>
-        !(s as any).deletedAt &&
-        (s.name.toLowerCase().includes(q) ||
-        (s.category ?? "").toLowerCase().includes(q))
+  const serviceCounts = React.useMemo(() => {
+    let total = 0
+    let physical = 0
+    let intellectual = 0
+    const allCategoriesMap = new Map<string, number>()
+    const physicalCategoriesMap = new Map<string, number>()
+    const intellectualCategoriesMap = new Map<string, number>()
+
+    for (const s of services) {
+      if ((s as any).deletedAt) continue
+      total++
+      const isPhysical = Number(s.trackStock) === 1
+      if (isPhysical) physical++
+      else intellectual++
+
+      const cat = (s.category || "Non classé").trim()
+      allCategoriesMap.set(cat, (allCategoriesMap.get(cat) || 0) + 1)
+      if (isPhysical) {
+        physicalCategoriesMap.set(cat, (physicalCategoriesMap.get(cat) || 0) + 1)
+      } else {
+        intellectualCategoriesMap.set(cat, (intellectualCategoriesMap.get(cat) || 0) + 1)
+      }
+    }
+
+    const sortedCategoryNames = Array.from(allCategoriesMap.keys()).sort((a, b) =>
+      a.localeCompare(b, "fr", { sensitivity: "base" })
     )
-  }, [services, debouncedSearch])
+
+    return {
+      total,
+      physical,
+      intellectual,
+      sortedCategoryNames,
+      allCategoriesMap,
+      physicalCategoriesMap,
+      intellectualCategoriesMap,
+    }
+  }, [services])
+
+  const typeMatchedCount =
+    typeFilter === "physical"
+      ? serviceCounts.physical
+      : typeFilter === "intellectual"
+      ? serviceCounts.intellectual
+      : serviceCounts.total
+
+  const availableCategories = React.useMemo(() => {
+    const activeMap =
+      typeFilter === "physical"
+        ? serviceCounts.physicalCategoriesMap
+        : typeFilter === "intellectual"
+        ? serviceCounts.intellectualCategoriesMap
+        : serviceCounts.allCategoriesMap
+
+    return serviceCounts.sortedCategoryNames.map((catName) => [
+      catName,
+      activeMap.get(catName) || 0,
+    ] as const)
+  }, [serviceCounts, typeFilter])
+
+  const filteredServices = React.useMemo(() => {
+    const q = debouncedSearch.toLowerCase().trim()
+    const filtered = services.filter((s) => {
+      if ((s as any).deletedAt) return false
+      if (typeFilter === "physical" && Number(s.trackStock) !== 1) return false
+      if (typeFilter === "intellectual" && Number(s.trackStock) === 1) return false
+      if (categoryFilter !== "all" && (s.category || "Non classé").trim() !== categoryFilter) {
+        return false
+      }
+      if (!q) return true
+      return (
+        s.name.toLowerCase().includes(q) ||
+        (s.category ?? "").toLowerCase().includes(q) ||
+        (s.description ?? "").toLowerCase().includes(q) ||
+        (s.stockItemName ?? "").toLowerCase().includes(q)
+      )
+    })
+
+    if (sortBy === "default") return filtered
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === "price_desc") return (Number(b.unitPrice) || 0) - (Number(a.unitPrice) || 0)
+      if (sortBy === "price_asc") return (Number(a.unitPrice) || 0) - (Number(b.unitPrice) || 0)
+      if (sortBy === "alpha_desc") {
+        return (b.name || "").localeCompare(a.name || "", "fr", { sensitivity: "base" })
+      }
+      return (a.name || "").localeCompare(b.name || "", "fr", { sensitivity: "base" })
+    })
+  }, [services, debouncedSearch, typeFilter, categoryFilter, sortBy])
 
   const totalPages = Math.ceil(filteredServices.length / itemsPerPage) || 1
   const safePage = Math.min(currentPage, Math.max(1, totalPages))
@@ -108,15 +204,15 @@ export function ServicesPage() {
   const handleOpenEdit = (service: Service) => {
     setEditingService(service)
     setFormData({
-      name: service.name,
+      name: service.name || "",
       description: service.description || "",
-      category: service.category || "Prestation de services",
-      unitPrice: service.unitPrice,
+      category: (service.category && service.category.trim()) || "Prestation de services",
+      unitPrice: Number.isFinite(Number(service.unitPrice)) ? Math.round(Number(service.unitPrice)) : 0,
       trackStock: Boolean(service.trackStock) ? 1 : 0,
       stockItemName: service.stockItemName || "",
-      stockQuantity: service.stockQuantity ?? 0,
-      minStockAlert: service.minStockAlert ?? 5,
-      unit: service.unit || "Unité",
+      stockQuantity: Number.isFinite(Number(service.stockQuantity)) ? Number(service.stockQuantity) : 0,
+      minStockAlert: Number.isFinite(Number(service.minStockAlert)) ? Number(service.minStockAlert) : 5,
+      unit: (service.unit && service.unit.trim()) || "Unité",
     })
     setIsDialogOpen(true)
   }
@@ -135,7 +231,7 @@ export function ServicesPage() {
       return
     }
 
-    const price = Number(formData.unitPrice)
+    const price = Math.round(Number(formData.unitPrice))
     if (!Number.isFinite(price) || price < 0) {
       toast.error("Le prix unitaire doit être un nombre positif ou nul.")
       return
@@ -158,8 +254,15 @@ export function ServicesPage() {
           throw new Error(response.error)
         }
 
-        updateService(editingService.id, response.data)
-        void useStore.getState().refreshStockData(true)
+        const normalizedUpdated: Service = {
+          ...(response.data as any),
+          trackStock: Boolean(response.data.trackStock) ? 1 : 0,
+        }
+        updateService(editingService.id, normalizedUpdated)
+        if (selectedService?.id === editingService.id) {
+          setSelectedService(normalizedUpdated)
+        }
+        void useStore.getState?.()?.refreshStockData?.(true)
         setIsDialogOpen(false)
         setEditingService(null)
         toast.success("Service mis à jour")
@@ -198,7 +301,7 @@ export function ServicesPage() {
         }
 
         addService(response.data as Service)
-        void useStore.getState().refreshStockData(true)
+        void useStore.getState?.()?.refreshStockData?.(true)
         setIsDialogOpen(false)
         setFormData(INITIAL_SERVICE_FORM)
         setSuccessModalData(response.data as Service)
@@ -232,6 +335,7 @@ export function ServicesPage() {
         }
         throw new Error(response.error)
       }
+      void useStore.getState?.()?.refreshStockData?.(true)
     } catch (error) {
       if (serviceToRestore) addService(serviceToRestore)
       const msg = error instanceof Error ? error.message : "Erreur inconnue"
@@ -251,8 +355,8 @@ export function ServicesPage() {
           </div>
         </div>
       ) : (
-        <div className="flex flex-col h-full overflow-hidden">
-          <div className="shrink-0 pb-4 border-b border-border bg-background z-10 space-y-4">
+        <div className="flex flex-col h-full overflow-hidden gap-4">
+          <div className="shrink-0 bg-background z-10 space-y-3">
             {user?.role !== "admin" && (
               <Alert
                 variant="default"
@@ -286,39 +390,176 @@ export function ServicesPage() {
                 </>
               }
             />
-
-            <SearchBar
-              placeholder="Rechercher un service ou catégorie..."
-              value={searchQuery}
-              onChange={setSearchQuery}
-              viewFormatKey="services"
-            />
           </div>
 
-          <div className="flex-1 overflow-y-auto min-h-0 pt-4 pr-1 space-y-4">
-            <ServiceViews
-              services={paginatedServices}
-              viewFormat={viewFormat.services || "table"}
-              user={user}
-              searchQuery={searchQuery}
-              onViewDetails={handleOpenDetails}
-              onEdit={handleOpenEdit}
-              onDelete={(id) => setServiceToDeleteId(id)}
-              onOpenCreate={handleOpenCreate}
-            />
-          </div>
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden pb-1">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="p-3.5 sm:p-4 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
+                <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 w-full">
+                  <div className="relative flex-1 min-w-[240px]">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <Input
+                      placeholder="Rechercher un service, équipement, catégorie..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="pl-9 bg-slate-50/70 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-700 focus:bg-white dark:focus:bg-slate-900 text-foreground h-10 rounded-xl"
+                    />
+                  </div>
 
-          <div className="shrink-0 pt-3 border-t border-border bg-background">
-            <Pagination
-              currentPage={safePage}
-              totalPages={totalPages}
-              onPageChange={setCurrentPage}
-            />
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <Select
+                      value={typeFilter}
+                      onValueChange={(value) => {
+                        setTypeFilter(value as ServiceTypeFilter)
+                        setCurrentPage(1)
+                      }}
+                    >
+                      <SelectTrigger
+                        aria-label="Filtrer par nature"
+                        className="w-full sm:w-[210px] h-10 rounded-xl bg-card border-border text-xs font-medium"
+                      >
+                        <div className="flex items-center gap-2 truncate">
+                          <Layers className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                          <SelectValue placeholder="Tous les types" />
+                        </div>
+                      </SelectTrigger>
+                      <SelectContent className="bg-card border-border">
+                        <SelectItem value="all" className="text-xs font-medium">
+                          Tous les types ({serviceCounts.total})
+                        </SelectItem>
+                        <SelectItem value="physical" className="text-xs">
+                          Équipements en stock ({serviceCounts.physical})
+                        </SelectItem>
+                        <SelectItem value="intellectual" className="text-xs">
+                          Prestations &amp; Forfaits ({serviceCounts.intellectual})
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+
+                    <Select
+                      value={categoryFilter}
+                      onValueChange={(value) => {
+                        setCategoryFilter(value)
+                        setCurrentPage(1)
+                      }}
+                    >
+                      <SelectTrigger
+                        aria-label="Filtrer par catégorie"
+                        className="w-full sm:w-[220px] h-10 rounded-xl bg-card border-border text-xs font-medium"
+                      >
+                        <div className="flex items-center gap-2 truncate">
+                          <Tag className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                          <SelectValue placeholder="Toutes les catégories" />
+                        </div>
+                      </SelectTrigger>
+                      <SelectContent className="bg-card border-border max-h-[280px]">
+                        <SelectItem value="all" className="text-xs font-medium">
+                          Toutes les catégories ({typeMatchedCount})
+                        </SelectItem>
+                        {availableCategories.map(([catName, count]) => (
+                          <SelectItem key={catName} value={catName} className="text-xs">
+                            {catName} ({count})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+
+                    <Select
+                      value={sortBy}
+                      onValueChange={(value) => {
+                        setSortBy(value as ServiceSortOption)
+                        setCurrentPage(1)
+                      }}
+                    >
+                      <SelectTrigger
+                        aria-label="Trier les services"
+                        className="w-full sm:w-[170px] h-10 rounded-xl bg-card border-border text-xs font-medium"
+                      >
+                        <div className="flex items-center gap-2 truncate">
+                          <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                          <SelectValue placeholder="Trier par..." />
+                        </div>
+                      </SelectTrigger>
+                      <SelectContent className="bg-card border-border">
+                        <SelectItem value="default" className="text-xs font-medium">
+                          Ordre par défaut
+                        </SelectItem>
+                        <SelectItem value="alpha_asc" className="text-xs">
+                          Alphabétique (A-Z)
+                        </SelectItem>
+                        <SelectItem value="alpha_desc" className="text-xs">
+                          Alphabétique (Z-A)
+                        </SelectItem>
+                        <SelectItem value="price_desc" className="text-xs">
+                          Prix décroissant
+                        </SelectItem>
+                        <SelectItem value="price_asc" className="text-xs">
+                          Prix croissant
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+
+                    {(searchQuery || typeFilter !== "all" || categoryFilter !== "all" || sortBy !== "default") && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setSearchQuery("")
+                          setTypeFilter("all")
+                          setCategoryFilter("all")
+                          setSortBy("default")
+                          setCurrentPage(1)
+                        }}
+                        className="h-10 px-2.5 text-xs text-muted-foreground hover:text-foreground gap-1.5 cursor-pointer rounded-xl"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Réinitialiser
+                      </Button>
+                    )}
+
+                    <div className="text-xs text-muted-foreground whitespace-nowrap font-medium hidden lg:block">
+                      {filteredServices.length} service(s)
+                    </div>
+
+                    <ViewFormatSelector
+                      currentFormat={viewFormat.services || "table"}
+                      onFormatChange={(format) => useStore.getState().setViewFormat("services", format)}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <ServiceViews
+                  services={paginatedServices}
+                  viewFormat={viewFormat.services || "table"}
+                  user={user}
+                  searchQuery={searchQuery}
+                  onViewDetails={handleOpenDetails}
+                  onEdit={handleOpenEdit}
+                  onDelete={(id) => setServiceToDeleteId(id)}
+                  onOpenCreate={handleOpenCreate}
+                />
+              </div>
+
+              <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40 shrink-0 flex items-center justify-between">
+                <Pagination
+                  currentPage={safePage}
+                  totalPages={totalPages}
+                  onPageChange={setCurrentPage}
+                />
+              </div>
+            </div>
           </div>
 
           <ServiceFormDialog
+            key={isDialogOpen ? (editingService?.id || "new-service") : "closed-service"}
             isOpen={isDialogOpen}
-            onOpenChange={setIsDialogOpen}
+            onOpenChange={(open) => {
+              setIsDialogOpen(open)
+              if (!open) setEditingService(null)
+            }}
             isEdit={editingService !== null}
             formData={formData}
             onChange={setFormData}
@@ -338,7 +579,10 @@ export function ServicesPage() {
             onOpenChange={setIsDetailsDialogOpen}
             service={selectedService}
             user={user}
-            onEdit={handleOpenEdit}
+            onEdit={(service) => {
+              setIsDetailsDialogOpen(false)
+              handleOpenEdit(service)
+            }}
           />
 
           <CreationSuccessModal

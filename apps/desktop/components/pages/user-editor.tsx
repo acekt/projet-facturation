@@ -27,14 +27,29 @@ interface UserEditorProps {
 export function UserEditor({ onBack, editingId }: UserEditorProps) {
   const currentUser = useStore((s) => s.user);
   const setUsers = useStore((s) => s.setUsers);
-  const [isLoading, setIsLoading] = React.useState(!!editingId);
+  const initialUserSnapshot = React.useMemo(() => {
+    if (!editingId) return null;
+    const cached = useStore.getState().users.find((u) => u.id === editingId);
+    if (!cached) return null;
+    return {
+      name: cached.name || "",
+      email: cached.email || "",
+      phone: cached.phone || "",
+      role: (cached.role === "admin" ? "admin" : "user") as "admin" | "user",
+      password: "",
+      force_password_change: Boolean(cached.force_password_change),
+      is_active: cached.is_active === 1 || Boolean((cached as any).is_active),
+    };
+  }, [editingId]);
+
+  const [isLoading, setIsLoading] = React.useState(Boolean(editingId && !initialUserSnapshot));
   const [isSubmitting, startSubmitTransition] = React.useTransition();
   const submitLockRef = React.useRef(false);
   const [successModalData, setSuccessModalData] = React.useState<any>(null);
   const [showPassword, setShowPassword] = React.useState(false);
   const formRef = React.useRef<HTMLFormElement>(null);
 
-  const [formData, setFormData] = React.useState({
+  const blankUserForm = {
     name: "",
     email: "",
     phone: "",
@@ -42,50 +57,90 @@ export function UserEditor({ onBack, editingId }: UserEditorProps) {
     password: "",
     force_password_change: true,
     is_active: true,
-  });
+  };
+
+  const baselineRef = React.useRef(initialUserSnapshot || blankUserForm);
+
+  const [formData, setFormData] = React.useState(() => initialUserSnapshot || blankUserForm);
 
   const [errors, setErrors] = React.useState<Record<string, string>>({});
 
-  const fetchUser = React.useCallback(async () => {
-    try {
-      const res = await getUsers();
-      if (res.success && res.data) {
-        const user = res.data.find((u) => u.id === editingId);
-        if (user) {
-          setFormData({
-            name: user.name,
-            email: user.email,
-            phone: user.phone || "",
-            role: user.role,
-            password: "",
-            force_password_change: Boolean(user.force_password_change),
-            is_active: user.is_active === 1,
-          });
-        }
-      } else {
-        toast.error(res.error || "Erreur lors du chargement de l'utilisateur");
-        onBack();
-      }
-    } catch {
-      toast.error("Erreur lors du chargement de l'utilisateur");
-      onBack();
-    } finally {
-      setIsLoading(false);
-    }
-  }, [editingId, onBack]);
+  const onBackRef = React.useRef(onBack);
+  onBackRef.current = onBack;
+  const loadedUserIdRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
-    if (editingId) {
-      fetchUser();
+    if (!editingId) {
+      loadedUserIdRef.current = null;
+      return;
     }
-  }, [editingId, fetchUser]);
+    if (loadedUserIdRef.current === editingId) return;
+
+    let isMounted = true;
+    const fetchUser = async () => {
+      try {
+        const res = await getUsers();
+        if (!isMounted) return;
+        if (res.success && res.data) {
+          loadedUserIdRef.current = editingId;
+          const user = res.data.find((u) => u.id === editingId);
+          if (user) {
+            const loadedSnapshot = {
+              name: user.name || "",
+              email: user.email || "",
+              phone: user.phone || "",
+              role: (user.role === "admin" ? "admin" : "user") as "admin" | "user",
+              password: "",
+              force_password_change: Boolean(user.force_password_change),
+              is_active: user.is_active === 1,
+            };
+            setFormData((prev) => {
+              if (prev === baselineRef.current) {
+                baselineRef.current = loadedSnapshot;
+                return loadedSnapshot;
+              }
+              baselineRef.current = loadedSnapshot;
+              return prev;
+            });
+          }
+        } else if (!initialUserSnapshot) {
+          toast.error(res.error || "Erreur lors du chargement de l'utilisateur");
+          onBackRef.current();
+        }
+      } catch {
+        if (isMounted && !initialUserSnapshot) {
+          toast.error("Erreur lors du chargement de l'utilisateur");
+          onBackRef.current();
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    fetchUser();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [editingId, initialUserSnapshot]);
 
   const isDirty = React.useMemo(() => {
     if (editingId) {
-      return !!(formData.name || formData.phone || formData.password);
+      const b = baselineRef.current;
+      return (
+        formData.name !== b.name ||
+        formData.email !== b.email ||
+        formData.phone !== b.phone ||
+        formData.role !== b.role ||
+        formData.is_active !== b.is_active ||
+        formData.force_password_change !== b.force_password_change ||
+        Boolean(formData.password)
+      );
     }
     return !!(formData.name || formData.email || formData.password);
-  }, [editingId, formData.name, formData.email, formData.phone, formData.password]);
+  }, [editingId, formData]);
 
   const { guardNavigation } = useUnsavedChangesGuard({ isDirty });
 
@@ -242,7 +297,7 @@ export function UserEditor({ onBack, editingId }: UserEditorProps) {
                     id="name"
                     value={formData.name || ""}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    placeholder="Ex: Jean Paul Ndong"
+                    placeholder="Saisir le nom complet..."
                     className="bg-secondary/60 border-border text-foreground text-sm h-10"
                   />
                   {errors.name && <p className="text-destructive text-xs font-medium">{errors.name}</p>}
@@ -258,7 +313,7 @@ export function UserEditor({ onBack, editingId }: UserEditorProps) {
                       type="email"
                       value={formData.email || ""}
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      placeholder="jean.ndong@entreprise.ga"
+                      placeholder="Saisir l'adresse email..."
                       className="bg-secondary/60 border-border text-foreground text-sm h-10"
                       disabled={!!editingId}
                     />
@@ -277,7 +332,7 @@ export function UserEditor({ onBack, editingId }: UserEditorProps) {
                       type="tel"
                       value={formData.phone || ""}
                       onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      placeholder="+241 74 00 00 00"
+                      placeholder="Saisir le numéro de téléphone..."
                       className="bg-secondary/60 border-border text-foreground text-sm h-10"
                     />
                     {errors.phone && <p className="text-destructive text-xs font-medium">{errors.phone}</p>}
@@ -332,7 +387,7 @@ export function UserEditor({ onBack, editingId }: UserEditorProps) {
                       type={showPassword ? "text" : "password"}
                       value={formData.password || ""}
                       onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                      placeholder={editingId ? "Conserver le mot de passe actuel" : "Ex: Passw0rd2026!"}
+                      placeholder={editingId ? "Conserver le mot de passe actuel" : "Saisir le mot de passe..."}
                       className="bg-secondary/60 border-border text-foreground pr-10 text-sm h-10"
                     />
                     <Button

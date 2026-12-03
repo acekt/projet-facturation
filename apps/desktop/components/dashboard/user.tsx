@@ -24,16 +24,17 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts'
 import { type Invoice } from "@/lib/store"
-import { DashboardMetricsResponse } from "@/lib/types/api"
+import { DashboardMetricsResponse, type PaymentMethodDistribution } from "@/lib/types/api"
 
 interface DashboardUserProps {
   onNavigate: (page: string) => void
 }
 
-interface UserDashboardState extends Omit<Partial<DashboardMetricsResponse>, 'userPerformance' | 'revenueData'> {
+interface UserDashboardState extends Omit<Partial<DashboardMetricsResponse>, 'userPerformance' | 'revenueData' | 'paymentMethodData'> {
   metrics?: DashboardMetricsResponse;
   revenueData?: Array<{ label?: string; value?: number; date: string; revenue: number }>;
-  paymentMethodData?: Array<{ method: string; amount: number }>;
+  paymentMethodData?: PaymentMethodDistribution[];
+  paymentMethods?: PaymentMethodDistribution[];
   recentInvoices?: Invoice[];
   activityTimeline?: Array<{ id: string; action: string; client: string; time: string }>;
   userPerformance?: Array<{ name: string; docsCount: number; totalRevenue: number }>;

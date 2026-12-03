@@ -7,10 +7,11 @@ import { Button } from "@workspace/ui/components/button";
 interface QuoteEditorHeaderProps {
   editingId?: string | null;
   status: string;
+  docNumber?: string;
   onBackSafe: () => void;
 }
 
-export function QuoteEditorHeader({ editingId, status, onBackSafe }: QuoteEditorHeaderProps) {
+export function QuoteEditorHeader({ editingId, status, docNumber, onBackSafe }: QuoteEditorHeaderProps) {
   return (
     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
       <div className="flex items-center gap-4">
@@ -19,9 +20,16 @@ export function QuoteEditorHeader({ editingId, status, onBackSafe }: QuoteEditor
           Retour
         </Button>
         <div>
-          <h1 className="text-2xl font-bold text-foreground tracking-tight">
-            {editingId ? "Modifier le Devis" : "Nouveau Devis"}
-          </h1>
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="text-2xl font-bold text-foreground tracking-tight">
+              {editingId ? "Modifier le Devis" : "Nouveau Devis"}
+            </h1>
+            {docNumber && (
+              <span className="px-2.5 py-0.5 rounded-md bg-primary/10 border border-primary/20 text-primary font-mono text-xs font-bold">
+                {editingId ? `N° ${docNumber}` : `N° prévisionnel : ${docNumber}`}
+              </span>
+            )}
+          </div>
           <p className="text-muted-foreground mt-1">Créez une proposition commerciale professionnelle conforme OHADA</p>
         </div>
       </div>

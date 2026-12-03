@@ -12,6 +12,14 @@ import { VisuallyHidden } from "@workspace/ui/components/visually-hidden";
 import { Button } from "@workspace/ui/components/button";
 import { Badge } from "@workspace/ui/components/badge";
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@workspace/ui/components/table";
+import {
   FileText,
   User,
   Calendar,
@@ -97,7 +105,7 @@ export function InvoiceDetailsDialog({
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Total TTC
                 </span>
-                <p className="text-base font-extrabold text-foreground tabular-nums mt-0.5">
+                <p className="text-base font-bold text-foreground tabular-nums mt-0.5">
                   {formatCurrency(invoice.total)}
                 </p>
               </div>
@@ -105,7 +113,7 @@ export function InvoiceDetailsDialog({
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
                   Encaissé
                 </span>
-                <p className="text-base font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
+                <p className="text-base font-bold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
                   {formatCurrency(totalPaid)}
                 </p>
               </div>
@@ -113,7 +121,7 @@ export function InvoiceDetailsDialog({
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-orange-600 dark:text-orange-400">
                   Avoirs déduits
                 </span>
-                <p className="text-base font-extrabold text-orange-600 dark:text-orange-400 tabular-nums mt-0.5">
+                <p className="text-base font-bold text-orange-600 dark:text-orange-400 tabular-nums mt-0.5">
                   {formatCurrency(totalCredited)}
                 </p>
               </div>
@@ -122,7 +130,7 @@ export function InvoiceDetailsDialog({
                   Reste à payer
                 </span>
                 <p
-                  className={`text-base font-extrabold tabular-nums mt-0.5 ${
+                  className={`text-base font-bold tabular-nums mt-0.5 ${
                     remaining === 0
                       ? "text-emerald-600 dark:text-emerald-400"
                       : isOverdue
@@ -231,28 +239,32 @@ export function InvoiceDetailsDialog({
 
             {payments.length > 0 ? (
               <div className="rounded-lg border border-border overflow-hidden">
-                <table className="w-full text-xs">
-                  <thead className="bg-muted/50 text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2 text-left font-medium">Date</th>
-                      <th className="px-3 py-2 text-left font-medium">Mode</th>
-                      <th className="px-3 py-2 text-left font-medium">Référence</th>
-                      <th className="px-3 py-2 text-right font-medium">Montant</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
+                <Table className="text-xs">
+                  <TableHeader className="bg-slate-50 sticky top-0">
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="px-3 py-2 h-8">Date</TableHead>
+                      <TableHead className="px-3 py-2 h-8">Mode</TableHead>
+                      <TableHead className="px-3 py-2 h-8">Référence</TableHead>
+                      <TableHead className="px-3 py-2 h-8 text-right">Montant</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {payments.map((p) => (
-                      <tr key={p.id} className="hover:bg-muted/20">
-                        <td className="px-3 py-2 tabular-nums">{p.date ? formatDate(p.date) : "—"}</td>
-                        <td className="px-3 py-2">{p.paymentMethod}</td>
-                        <td className="px-3 py-2 font-mono text-muted-foreground">{p.reference || "—"}</td>
-                        <td className="px-3 py-2 text-right font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      <TableRow key={p.id}>
+                        <TableCell className="px-3 py-2 font-mono text-xs tabular-nums whitespace-nowrap">
+                          {p.date ? formatDate(p.date) : "—"}
+                        </TableCell>
+                        <TableCell className="px-3 py-2 whitespace-nowrap">{p.paymentMethod}</TableCell>
+                        <TableCell className="px-3 py-2 font-mono text-xs text-muted-foreground whitespace-nowrap">
+                          {p.reference || "—"}
+                        </TableCell>
+                        <TableCell className="px-3 py-2 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
                           +{formatCurrency(p.amount)}
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             ) : (
               <div className="p-3 text-center rounded-lg bg-secondary/20 border border-border/50 text-xs text-muted-foreground">
@@ -268,26 +280,30 @@ export function InvoiceDetailsDialog({
                 <RotateCcw className="w-3.5 h-3.5 text-orange-600" /> Avoirs et remboursements imputés ({invoiceCreditNotes.length})
               </div>
               <div className="rounded-lg border border-border overflow-hidden">
-                <table className="w-full text-xs">
-                  <thead className="bg-muted/50 text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2 text-left font-medium">Avoir N°</th>
-                      <th className="px-3 py-2 text-left font-medium">Date</th>
-                      <th className="px-3 py-2 text-right font-medium">Montant imputé</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
+                <Table className="text-xs">
+                  <TableHeader className="bg-slate-50 sticky top-0">
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="px-3 py-2 h-8">Avoir N°</TableHead>
+                      <TableHead className="px-3 py-2 h-8">Date</TableHead>
+                      <TableHead className="px-3 py-2 h-8 text-right">Montant imputé</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {invoiceCreditNotes.map((cn) => (
-                      <tr key={cn.id} className="hover:bg-muted/20">
-                        <td className="px-3 py-2 font-mono font-medium">{cn.number}</td>
-                        <td className="px-3 py-2 tabular-nums">{cn.date ? formatDate(cn.date) : "—"}</td>
-                        <td className="px-3 py-2 text-right font-bold text-orange-600 dark:text-orange-400 tabular-nums">
+                      <TableRow key={cn.id}>
+                        <TableCell className="px-3 py-2 font-mono text-xs font-medium whitespace-nowrap">
+                          {cn.number}
+                        </TableCell>
+                        <TableCell className="px-3 py-2 font-mono text-xs tabular-nums whitespace-nowrap">
+                          {cn.date ? formatDate(cn.date) : "—"}
+                        </TableCell>
+                        <TableCell className="px-3 py-2 text-right font-mono font-bold text-orange-600 dark:text-orange-400 tabular-nums whitespace-nowrap">
                           -{formatCurrency(cn.total)}
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             </div>
           )}
@@ -298,26 +314,34 @@ export function InvoiceDetailsDialog({
               <FileText className="w-3.5 h-3.5 text-primary" /> Lignes de facturation ({items.length})
             </div>
             <div className="rounded-lg border border-border overflow-hidden max-h-48 overflow-y-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-muted/50 text-muted-foreground sticky top-0">
-                  <tr>
-                    <th className="px-3 py-2 text-left font-medium">Désignation</th>
-                    <th className="px-3 py-2 text-center font-medium w-16">Qté</th>
-                    <th className="px-3 py-2 text-right font-medium w-28">P.U HT</th>
-                    <th className="px-3 py-2 text-right font-medium w-28">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
+              <Table className="text-xs">
+                <TableHeader className="bg-slate-50 sticky top-0">
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="px-3 py-2 h-8">Désignation</TableHead>
+                    <TableHead className="px-3 py-2 h-8 text-center w-16">Qté</TableHead>
+                    <TableHead className="px-3 py-2 h-8 text-right w-28">P.U HT</TableHead>
+                    <TableHead className="px-3 py-2 h-8 text-right w-28">Total</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {items.map((item, idx) => (
-                    <tr key={item.id || idx} className="hover:bg-muted/20">
-                      <td className="px-3 py-2 font-medium">{item.description}</td>
-                      <td className="px-3 py-2 text-center tabular-nums">{item.quantity}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(item.unitPrice)}</td>
-                      <td className="px-3 py-2 text-right font-semibold tabular-nums">{formatCurrency(item.total)}</td>
-                    </tr>
+                    <TableRow key={item.id || idx}>
+                      <TableCell className="px-3 py-2 font-medium break-words">
+                        {item.description}
+                      </TableCell>
+                      <TableCell className="px-3 py-2 text-center font-mono tabular-nums whitespace-nowrap">
+                        {item.quantity}
+                      </TableCell>
+                      <TableCell className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                        {formatCurrency(item.unitPrice)}
+                      </TableCell>
+                      <TableCell className="px-3 py-2 text-right font-mono font-semibold tabular-nums whitespace-nowrap">
+                        {formatCurrency(item.total)}
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </div>
         </div>

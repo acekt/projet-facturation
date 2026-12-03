@@ -11,6 +11,14 @@ import {
 import { VisuallyHidden } from "@workspace/ui/components/visually-hidden";
 import { Button } from "@workspace/ui/components/button";
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@workspace/ui/components/table";
+import {
   FileText,
   User,
   Calendar,
@@ -20,6 +28,7 @@ import {
   AlertCircle,
   Tag,
   Receipt,
+  Pencil,
 } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import {
@@ -34,6 +43,7 @@ interface QuoteDetailsDialogProps {
   quote: Quote | null;
   onOpenPreview: (quote: Quote) => void;
   onConvertToInvoice?: (quoteId: string) => void;
+  onEdit?: (quoteId: string) => void;
 }
 
 export function QuoteDetailsDialog({
@@ -42,6 +52,7 @@ export function QuoteDetailsDialog({
   quote,
   onOpenPreview,
   onConvertToInvoice,
+  onEdit,
 }: QuoteDetailsDialogProps) {
   if (!quote) return null;
 
@@ -84,7 +95,7 @@ export function QuoteDetailsDialog({
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Sous-total Brut HT
                 </span>
-                <p className="text-base font-extrabold text-foreground tabular-nums mt-0.5">
+                <p className="text-base font-bold text-foreground tabular-nums mt-0.5">
                   {formatCurrency(quote.subtotal || quote.taxBase || 0)}
                 </p>
               </div>
@@ -92,7 +103,7 @@ export function QuoteDetailsDialog({
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Remise
                 </span>
-                <p className="text-base font-extrabold text-muted-foreground tabular-nums mt-0.5">
+                <p className="text-base font-bold text-muted-foreground tabular-nums mt-0.5">
                   {quote.discount ? `-${formatCurrency(quote.discount)}` : "0 FCFA"}
                 </p>
               </div>
@@ -100,7 +111,7 @@ export function QuoteDetailsDialog({
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Net HT
                 </span>
-                <p className="text-base font-extrabold text-foreground tabular-nums mt-0.5">
+                <p className="text-base font-bold text-foreground tabular-nums mt-0.5">
                   {formatCurrency(Math.max(0, (quote.subtotal || quote.taxBase || 0) - (quote.discount || 0)))}
                 </p>
               </div>
@@ -108,7 +119,7 @@ export function QuoteDetailsDialog({
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-primary">
                   Total TTC
                 </span>
-                <p className="text-base font-extrabold text-primary tabular-nums mt-0.5">
+                <p className="text-base font-bold text-primary tabular-nums mt-0.5">
                   {formatCurrency(quote.total)}
                 </p>
               </div>
@@ -203,26 +214,34 @@ export function QuoteDetailsDialog({
               <FileText className="w-3.5 h-3.5 text-primary" /> Lignes de devis ({items.length})
             </div>
             <div className="rounded-lg border border-border overflow-hidden max-h-48 overflow-y-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-muted/50 text-muted-foreground sticky top-0">
-                  <tr>
-                    <th className="px-3 py-2 text-left font-medium">Désignation</th>
-                    <th className="px-3 py-2 text-center font-medium w-16">Qté</th>
-                    <th className="px-3 py-2 text-right font-medium w-28">P.U HT</th>
-                    <th className="px-3 py-2 text-right font-medium w-28">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
+              <Table className="text-xs">
+                <TableHeader className="bg-slate-50 sticky top-0">
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="px-3 py-2 h-8">Désignation</TableHead>
+                    <TableHead className="px-3 py-2 h-8 text-center w-16">Qté</TableHead>
+                    <TableHead className="px-3 py-2 h-8 text-right w-28">P.U HT</TableHead>
+                    <TableHead className="px-3 py-2 h-8 text-right w-28">Total</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {items.map((item, idx) => (
-                    <tr key={item.id || idx} className="hover:bg-muted/20">
-                      <td className="px-3 py-2 font-medium">{item.description}</td>
-                      <td className="px-3 py-2 text-center tabular-nums">{item.quantity}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(item.unitPrice)}</td>
-                      <td className="px-3 py-2 text-right font-semibold tabular-nums">{formatCurrency(item.total)}</td>
-                    </tr>
+                    <TableRow key={item.id || idx}>
+                      <TableCell className="px-3 py-2 font-medium break-words">
+                        {item.description}
+                      </TableCell>
+                      <TableCell className="px-3 py-2 text-center font-mono tabular-nums whitespace-nowrap">
+                        {item.quantity}
+                      </TableCell>
+                      <TableCell className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                        {formatCurrency(item.unitPrice)}
+                      </TableCell>
+                      <TableCell className="px-3 py-2 text-right font-mono font-semibold tabular-nums whitespace-nowrap">
+                        {formatCurrency(item.total)}
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </div>
         </div>
@@ -242,6 +261,21 @@ export function QuoteDetailsDialog({
               <Eye className="w-4 h-4" />
               Ouvrir l'aperçu A4 (Imprimer / PDF)
             </Button>
+
+            {!isConverted && onEdit && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 cursor-pointer"
+                onClick={() => {
+                  onOpenChange(false);
+                  onEdit(quote.id);
+                }}
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                Modifier
+              </Button>
+            )}
 
             {!isConverted && !isExpired && onConvertToInvoice && (
               <Button

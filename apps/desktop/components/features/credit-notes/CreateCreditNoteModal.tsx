@@ -17,7 +17,7 @@ import { useStore, type Invoice, type CreditNote } from "@/lib/store"
 import { INVOICE_STATUS } from "@/lib/constants"
 import { formatCurrency } from "@/lib/utils"
 import { toast } from "sonner"
-import { CreationSuccessModal } from "@/components/features/common/CreationSuccessModal"
+import { DocumentSuccessModal } from "@/components/features/common/DocumentSuccessModal"
 import { CreditNoteFormBody, type CreditLineDraft } from "./CreditNoteFormBody"
 
 interface CreateCreditNoteModalProps {
@@ -305,6 +305,17 @@ export function CreateCreditNoteModal({
       return
     }
 
+    const seenSvc = new Set<string>();
+    for (let i = 0; i < validItems.length; i++) {
+      const it = validItems[i];
+      const key = it.serviceId ? String(it.serviceId).trim() : it.description.trim().toLowerCase();
+      if (seenSvc.has(key)) {
+        toast.error(`Un même service ne peut pas être ajouté plusieurs fois sur l'avoir (Ligne ${i + 1}). Veuillez regrouper la quantité sur une seule ligne.`);
+        return;
+      }
+      seenSvc.add(key);
+    }
+
     if (computedTotals.total <= 0) {
       toast.error("Le montant total de l'avoir doit être supérieur à zéro")
       return
@@ -435,7 +446,7 @@ export function CreateCreditNoteModal({
         </DialogContent>
       </Dialog>
 
-      <CreationSuccessModal
+      <DocumentSuccessModal
         isOpen={Boolean(createdSummary)}
         onOpenChange={(isOpenState) => {
           if (!isOpenState) handleClose()

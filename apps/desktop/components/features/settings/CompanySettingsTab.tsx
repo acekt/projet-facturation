@@ -1,16 +1,21 @@
 "use client"
 
 import * as React from "react"
-import { Building2, CloudUpload, X, Mail, CheckCircle2, Loader2 } from "lucide-react"
+import { Building2, CloudUpload, X } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@workspace/ui/components/card"
 import { Input } from "@workspace/ui/components/input"
 import { Label } from "@workspace/ui/components/label"
-import { Button } from "@workspace/ui/components/button"
-import { Checkbox } from "@workspace/ui/components/checkbox"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui/components/select"
+import { OHADA_LEGAL_FORMS, GABON_CITIES } from "@/lib/constants/company"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import type { Settings } from "@/lib/store"
-import { testSmtpConnectionAction } from "@/app/actions/share.actions"
 
 interface CompanySettingsTabProps {
   formData: Settings
@@ -28,42 +33,13 @@ export function CompanySettingsTab({
   isAdmin,
 }: CompanySettingsTabProps) {
   const [isDragging, setIsDragging] = React.useState(false)
-  const [isTestingSmtp, setIsTestingSmtp] = React.useState(false)
+  const [isCustomLegalForm, setIsCustomLegalForm] = React.useState(
+    !OHADA_LEGAL_FORMS.some((f) => f.value === formData.legalForm && f.value !== 'Autre')
+  )
   const fileInputRef = React.useRef<HTMLInputElement>(null)
 
   const effectiveLogo = formData.logo || "/logo.png"
-
-  const handleTestSmtp = async () => {
-    if (!formData.smtpHost?.trim() || !formData.smtpUser?.trim() || !formData.smtpPass?.trim()) {
-      toast.error("Veuillez renseigner l'hôte, l'identifiant et le mot de passe SMTP avant de tester.")
-      return
-    }
-    setIsTestingSmtp(true)
-    try {
-      const res = await testSmtpConnectionAction({
-        smtpHost: formData.smtpHost.trim(),
-        smtpPort: Number(formData.smtpPort || 587),
-        smtpUser: formData.smtpUser.trim(),
-        smtpPass: formData.smtpPass,
-        smtpSecure: Boolean(formData.smtpSecure),
-      })
-      if (res.success) {
-        toast.success("Connexion SMTP vérifiée avec succès", {
-          description: "Le serveur d'envoi d'emails est opérationnel.",
-        })
-      } else {
-        toast.error("Échec du test SMTP", {
-          description: res.error || "Vérifiez vos paramètres de serveur et d'authentification.",
-        })
-      }
-    } catch (err) {
-      toast.error("Erreur lors du test SMTP", {
-        description: err instanceof Error ? err.message : "Erreur inconnue",
-      })
-    } finally {
-      setIsTestingSmtp(false)
-    }
-  }
+  const isSmtpConfigured = Boolean(formData.smtpHost?.trim() && formData.smtpUser?.trim());
 
   const validateAndUpload = (file: File) => {
     if (file.size > 2 * 1024 * 1024) {
@@ -106,20 +82,52 @@ export function CompanySettingsTab({
   }
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-      {/* 1. Identité de l'entreprise */}
-      <Card className="xl:col-span-7 bg-card border-border shadow-sm">
-        <CardHeader>
-          <div className="flex items-center gap-2">
-            <Building2 className="w-5 h-5 text-primary" />
-            <CardTitle className="text-lg">Identité de l'entreprise</CardTitle>
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start w-full">
+      {/* 1. Identité de l'entreprise — Pleine Largeur (12 colonnes, aucune troncature) */}
+      <Card className="col-span-1 xl:col-span-12 w-full bg-card border-border shadow-sm">
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-border/50">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Building2 className="w-5 h-5 text-primary" />
+              <CardTitle className="text-lg font-semibold">Identité de l'entreprise</CardTitle>
+            </div>
+            <CardDescription>
+              Informations légales, coordonnées commerciales et logo officiel pour les devis et factures
+            </CardDescription>
           </div>
-          <CardDescription>Informations légales et logo pour les devis et factures</CardDescription>
+
+          {/* Badge DevSecOps : Statut de l'infrastructure SMTP serveur */}
+          <div
+            data-testid="smtp-env-status-badge"
+            className={cn(
+              "inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border shrink-0 transition-colors",
+              isSmtpConfigured
+                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
+                : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30"
+            )}
+          >
+            {isSmtpConfigured ? (
+              <>
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                </span>
+                <span>🟢 Service d'envoi de courriels transactionnels actif</span>
+              </>
+            ) : (
+              <>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
+                <span>🟡 Service d'envoi de courriels transactionnels à configurer</span>
+              </>
+            )}
+          </div>
         </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="flex flex-col sm:flex-row gap-6 items-start">
-            <div className="space-y-3 w-full sm:w-56 shrink-0">
-              <Label>Logo de l'entreprise</Label>
+
+        <CardContent className="space-y-8 pt-6">
+          <div className="flex flex-col lg:flex-row gap-8 items-start">
+            {/* Logo de l'entreprise */}
+            <div className="space-y-3 w-full lg:w-64 shrink-0">
+              <Label className="text-sm font-medium">Logo officiel de l'entreprise</Label>
               <div
                 onClick={() => isAdmin && fileInputRef.current?.click()}
                 onDragOver={onDragOver}
@@ -147,54 +155,51 @@ export function CompanySettingsTab({
                     <img
                       src={effectiveLogo}
                       alt="Logo preview"
-                      className="max-w-full max-h-[140px] object-contain"
-                      onError={(e) => {
-                        (e.target as HTMLElement).style.display = "none"
-                      }}
+                      className="max-h-full max-w-full object-contain drop-shadow-sm"
                     />
-                    {!formData.logo && (
-                      <span className="text-[10px] text-muted-foreground font-medium bg-secondary/80 px-2 py-0.5 rounded">
-                        Logo par défaut
-                      </span>
-                    )}
                     {isAdmin && (
-                      <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-white gap-2 rounded-xl">
-                        <CloudUpload className="w-7 h-7" />
-                        <span className="text-xs font-semibold px-2.5 py-1 rounded bg-white/20 backdrop-blur-sm">
-                          {formData.logo ? "Remplacer le logo" : "Modifier le logo"}
-                        </span>
+                      <div className="absolute inset-0 bg-black/50 text-white rounded-xl opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1 text-xs backdrop-blur-xs font-medium">
+                        <CloudUpload className="w-5 h-5 mb-1" />
+                        <span>{formData.logo ? "Remplacer le logo" : "Modifier le logo"}</span>
                       </div>
                     )}
                   </div>
                 ) : (
-                  <div className="flex flex-col items-center gap-3">
-                    <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">
-                      <CloudUpload className={cn("w-6 h-6", isDragging ? "text-primary" : "text-muted-foreground")} />
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">
-                        {isDragging ? "Déposez ici" : "Cliquez pour uploader"}
-                      </p>
-                      <p className="text-[10px] text-muted-foreground mt-1 px-4">PNG, JPG, SVG jusqu'à 2 Mo</p>
+                  <div className="flex flex-col items-center gap-2 text-muted-foreground p-2">
+                    <CloudUpload className="w-8 h-8 stroke-1" />
+                    <div className="text-xs space-y-1">
+                      <p className="font-medium text-foreground">Cliquez pour importer</p>
+                      <p className="text-[10px]">ou glissez-déposez votre logo</p>
+                      <p className="text-[9px] text-muted-foreground/70">PNG, JPG, SVG (Max 2 Mo)</p>
                     </div>
                   </div>
                 )}
               </div>
-              {formData.logo && isAdmin && (
+
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground px-1">
+                <span>{formData.logo ? "Logo personnalisé" : "Logo par défaut"}</span>
+                {effectiveLogo && (
+                  <span className="font-mono text-[10px] text-primary/70">A4 Conforme</span>
+                )}
+              </div>
+
+              {isAdmin && formData.logo && (
                 <button
                   type="button"
                   onClick={() => setFormData((prev) => ({ ...prev, logo: "" }))}
-                  className="text-[10px] text-muted-foreground hover:text-destructive flex items-center gap-1 mx-auto transition-colors font-bold uppercase tracking-tighter cursor-pointer"
+                  className="text-xs text-destructive hover:underline flex items-center gap-1.5 cursor-pointer mt-1"
                 >
-                  <X className="w-3 h-3" /> Supprimer le logo
+                  <X className="w-3.5 h-3.5" /> Supprimer le logo
                 </button>
               )}
             </div>
 
-            <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
-              <div className="space-y-2">
-                <Label htmlFor="company-name" className={errors.companyName ? "text-destructive" : ""}>
-                  Nom Commercial <span className="text-destructive">*</span>
+            {/* Formulaire complet en grille équilibrée 2/3 colonnes — Pleine largeur sans troncature */}
+            <div className="flex-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 w-full">
+              {/* Nom Commercial */}
+              <div className="space-y-2 md:col-span-2 lg:col-span-2">
+                <Label htmlFor="company-name" className={cn("text-xs font-medium", errors.companyName && "text-destructive")}>
+                  Nom Commercial & Raison Sociale <span className="text-destructive">*</span>
                 </Label>
                 <Input
                   id="company-name"
@@ -203,187 +208,156 @@ export function CompanySettingsTab({
                     setFormData((prev) => ({ ...prev, companyName: e.target.value }))
                     setErrors((prev) => ({ ...prev, companyName: [] }))
                   }}
-                  className={cn("bg-secondary/50 border-border", errors.companyName && "border-destructive focus-visible:ring-destructive")}
+                  placeholder="Nom officiel de l'entreprise (ex: Global Maintenance SARL)"
+                  className={cn("bg-secondary/50 border-border text-sm", errors.companyName && "border-destructive focus-visible:ring-destructive")}
                   disabled={!isAdmin}
                 />
                 {errors.companyName && <p className="text-[10px] text-destructive mt-1 font-medium">{errors.companyName[0]}</p>}
               </div>
+
+              {/* Forme Juridique */}
               <div className="space-y-2">
-                <Label htmlFor="legal-form" className={errors.legalForm ? "text-destructive" : ""}>
-                  Forme Juridique <span className="text-destructive">*</span>
+                <Label htmlFor="legal-form" className={cn("text-xs font-medium", errors.legalForm && "text-destructive")}>
+                  Forme juridique <span className="text-destructive">*</span>
                 </Label>
-                <Input
-                  id="legal-form"
-                  value={formData.legalForm || ""}
-                  onChange={(e) => {
-                    setFormData((prev) => ({ ...prev, legalForm: e.target.value }))
-                    setErrors((prev) => ({ ...prev, legalForm: [] }))
+                <Select
+                  value={OHADA_LEGAL_FORMS.some((f) => f.value === formData.legalForm && f.value !== 'Autre') ? formData.legalForm : 'Autre'}
+                  onValueChange={(val) => {
+                    if (val === 'Autre') {
+                      setIsCustomLegalForm(true)
+                    } else {
+                      setIsCustomLegalForm(false)
+                      setFormData((prev) => ({ ...prev, legalForm: val }))
+                      setErrors((prev) => ({ ...prev, legalForm: [] }))
+                    }
                   }}
-                  className={cn("bg-secondary/50 border-border", errors.legalForm && "border-destructive focus-visible:ring-destructive")}
-                  placeholder="Ex: SARL, SA..."
                   disabled={!isAdmin}
-                />
+                >
+                  <SelectTrigger id="legal-form" className={cn("bg-secondary/50 border-border text-xs", errors.legalForm && "border-destructive focus-visible:ring-destructive")}>
+                    <SelectValue placeholder="Sélectionner la forme juridique..." />
+                  </SelectTrigger>
+                  <SelectContent className="bg-card border-border">
+                    {OHADA_LEGAL_FORMS.map((form) => (
+                      <SelectItem key={form.value} value={form.value} className="text-xs">
+                        {form.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {isCustomLegalForm && (
+                  <Input
+                    value={formData.legalForm || ""}
+                    onChange={(e) => {
+                      setFormData((prev) => ({ ...prev, legalForm: e.target.value }))
+                      setErrors((prev) => ({ ...prev, legalForm: [] }))
+                    }}
+                    className={cn("bg-secondary/50 border-border mt-2 text-xs", errors.legalForm && "border-destructive focus-visible:ring-destructive")}
+                    placeholder="Préciser la forme juridique..."
+                    disabled={!isAdmin}
+                  />
+                )}
                 {errors.legalForm && <p className="text-[10px] text-destructive mt-1 font-medium">{errors.legalForm[0]}</p>}
               </div>
+
+              {/* Email commercial (spacieuse pleine largeur sans troncature) */}
               <div className="space-y-2">
-                <Label className={errors.email ? "text-destructive" : ""}>Email contact</Label>
+                <Label htmlFor="company-email" className={cn("text-xs font-medium", errors.email && "text-destructive")}>
+                  Email commercial officiel (affiché sur devis/factures)
+                </Label>
                 <Input
+                  id="company-email"
+                  type="email"
                   value={formData.email || ""}
+                  placeholder="contact@global-maintenance.ga"
                   onChange={(e) => {
                     setFormData((prev) => ({ ...prev, email: e.target.value }))
                     setErrors((prev) => ({ ...prev, email: [] }))
                   }}
-                  className={cn("bg-secondary/50 border-border", errors.email && "border-destructive focus-visible:ring-destructive")}
+                  className={cn("bg-secondary/50 border-border text-sm", errors.email && "border-destructive focus-visible:ring-destructive")}
                   disabled={!isAdmin}
                 />
                 {errors.email && <p className="text-[10px] text-destructive mt-1 font-medium">{errors.email[0]}</p>}
               </div>
+
+              {/* Téléphone */}
               <div className="space-y-2">
-                <Label>Téléphone</Label>
+                <Label htmlFor="company-phone" className="text-xs font-medium">Téléphone professionnel</Label>
                 <Input
+                  id="company-phone"
                   value={formData.phone || ""}
+                  placeholder="+241 01 76 54 32"
                   onChange={(e) => setFormData((prev) => ({ ...prev, phone: e.target.value }))}
-                  className="bg-secondary/50 border-border"
+                  className="bg-secondary/50 border-border text-sm"
                   disabled={!isAdmin}
                 />
               </div>
+
+              {/* NIF */}
               <div className="space-y-2">
-                <Label>NIF</Label>
+                <Label htmlFor="company-nif" className="text-xs font-medium">NIF (Numéro d'Identification Fiscale)</Label>
                 <Input
+                  id="company-nif"
                   value={formData.nif || ""}
+                  placeholder="0789456-M"
                   onChange={(e) => setFormData((prev) => ({ ...prev, nif: e.target.value }))}
-                  className="bg-secondary/50 border-border"
+                  className="bg-secondary/50 border-border text-sm"
                   disabled={!isAdmin}
                 />
               </div>
+
+              {/* RCCM */}
               <div className="space-y-2">
-                <Label>RCCM</Label>
+                <Label htmlFor="company-rccm" className="text-xs font-medium">RCCM (Registre du Commerce)</Label>
                 <Input
+                  id="company-rccm"
                   value={formData.rccm || ""}
+                  placeholder="GA-LBV-2018-B-1425"
                   onChange={(e) => setFormData((prev) => ({ ...prev, rccm: e.target.value }))}
-                  className="bg-secondary/50 border-border"
+                  className="bg-secondary/50 border-border text-sm"
                   disabled={!isAdmin}
                 />
               </div>
-              <div className="col-span-full space-y-2">
-                <Label htmlFor="company-address">Adresse complète</Label>
+
+              {/* Ville / Siège */}
+              <div className="space-y-2">
+                <Label className="text-xs font-medium">Ville / Siège social</Label>
+                <Select
+                  value={GABON_CITIES.find((c) => (formData.address || '').includes(c)) || ''}
+                  onValueChange={(city) => {
+                    if (!formData.address?.trim() || GABON_CITIES.some((c) => formData.address?.trim() === c)) {
+                      setFormData((prev) => ({ ...prev, address: `${city}, Gabon` }))
+                    } else if (!formData.address.includes(city)) {
+                      setFormData((prev) => ({ ...prev, address: `${formData.address}, ${city}` }))
+                    }
+                  }}
+                  disabled={!isAdmin}
+                >
+                  <SelectTrigger className="bg-secondary/50 border-border text-xs">
+                    <SelectValue placeholder="Choisir la ville..." />
+                  </SelectTrigger>
+                  <SelectContent className="bg-card border-border">
+                    {GABON_CITIES.map((c) => (
+                      <SelectItem key={c} value={c} className="text-xs">
+                        {c}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Adresse complète & Quartier (largeur confortable sans troncature) */}
+              <div className="space-y-2 md:col-span-2 lg:col-span-1">
+                <Label htmlFor="company-address" className="text-xs font-medium">Adresse complète & Quartier</Label>
                 <Input
                   id="company-address"
                   value={formData.address || ""}
                   onChange={(e) => setFormData((prev) => ({ ...prev, address: e.target.value }))}
-                  className="bg-secondary/50 border-border"
+                  placeholder="Boulevard Triomphal, Libreville, Gabon"
+                  className="bg-secondary/50 border-border text-xs"
                   disabled={!isAdmin}
                 />
               </div>
             </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* 2. Configuration d'envoi Email (SMTP) */}
-      <Card className="xl:col-span-5 bg-card border-border shadow-sm">
-        <CardHeader className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Mail className="w-5 h-5 text-primary" />
-              <CardTitle className="text-lg">Configuration d'envoi Email (SMTP)</CardTitle>
-            </div>
-            {isAdmin && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleTestSmtp}
-                disabled={isTestingSmtp}
-                className="gap-2 shrink-0 cursor-pointer"
-              >
-                {isTestingSmtp ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4" />
-                )}
-                Tester la connexion
-              </Button>
-            )}
-          </div>
-          <CardDescription>
-            Envoyez vos devis, factures et avoirs (avec PDF A4 joint automatiquement) directement depuis l'application
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="smtp-host">Hôte SMTP</Label>
-              <Input
-                id="smtp-host"
-                placeholder="Entrez l'hôte du serveur SMTP"
-                value={formData.smtpHost || ""}
-                onChange={(e) => setFormData((prev) => ({ ...prev, smtpHost: e.target.value }))}
-                className="bg-secondary/50 border-border"
-                disabled={!isAdmin}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="smtp-port">Port SMTP</Label>
-              <Input
-                id="smtp-port"
-                type="number"
-                min={1}
-                max={65535}
-                placeholder="Entrez le port SMTP"
-                value={formData.smtpPort ?? 587}
-                onChange={(e) => {
-                  const port = Number(e.target.value) || 587
-                  setFormData((prev) => ({
-                    ...prev,
-                    smtpPort: port,
-                    smtpSecure: port === 465 ? true : prev.smtpSecure,
-                  }))
-                }}
-                className="bg-secondary/50 border-border"
-                disabled={!isAdmin}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="smtp-user">Identifiant / Adresse Email d'expédition</Label>
-              <Input
-                id="smtp-user"
-                placeholder="Entrez l'adresse email d'expédition"
-                value={formData.smtpUser || ""}
-                onChange={(e) => setFormData((prev) => ({ ...prev, smtpUser: e.target.value }))}
-                className="bg-secondary/50 border-border"
-                disabled={!isAdmin}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="smtp-pass">Mot de passe SMTP / Mot de passe d'application</Label>
-              <Input
-                id="smtp-pass"
-                type="password"
-                placeholder="••••••••••••••••"
-                value={formData.smtpPass || ""}
-                onChange={(e) => setFormData((prev) => ({ ...prev, smtpPass: e.target.value }))}
-                className="bg-secondary/50 border-border"
-                disabled={!isAdmin}
-              />
-            </div>
-          </div>
-          <div className="flex items-center space-x-2 pt-1">
-            <Checkbox
-              id="smtp-secure"
-              checked={Boolean(formData.smtpSecure)}
-              onCheckedChange={(checked) =>
-                setFormData((prev) => ({
-                  ...prev,
-                  smtpSecure: Boolean(checked),
-                  smtpPort: Boolean(checked) && prev.smtpPort === 587 ? 465 : prev.smtpPort,
-                }))
-              }
-              disabled={!isAdmin}
-            />
-            <Label htmlFor="smtp-secure" className="text-xs text-muted-foreground font-normal cursor-pointer leading-tight">
-              Connexion SSL/TLS directe (Port 465 recommandé pour SSL implicite, décochez pour STARTTLS sur le port 587)
-            </Label>
           </div>
         </CardContent>
       </Card>

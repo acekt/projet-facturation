@@ -6,11 +6,11 @@ import { motion, AnimatePresence } from "framer-motion"
 import { Loader2 } from "lucide-react"
 import { Sidebar, TopBar } from "@/components/layout/navigation"
 import { CommandMenu } from "@/components/layout/command-menu"
+import { FacturierCopilotDrawer } from "@/components/ai/FacturierCopilotDrawer"
 import { ForcePasswordChangeDialog } from "@/components/auth/force-password-change-dialog"
 import { Dashboard } from "@/components/pages/dashboard"
 import { useStore } from "@/lib/store"
 import { DataSync } from "@/components/data-sync"
-import { CloudSyncRunner } from "@/components/cloud-sync-runner"
 import { AnnouncementBanner } from "@/components/layout/announcement-banner"
 import type { UserResponse } from "@/lib/types/api"
 
@@ -21,19 +21,39 @@ const PageLoadingFallback = () => (
   </div>
 )
 
-const InvoicesPage = dynamic(() => import("@/components/pages/invoices").then((m) => m.InvoicesPage), { loading: () => <PageLoadingFallback />, ssr: false })
-const QuotesPage = dynamic(() => import("@/components/pages/quotes").then((m) => m.QuotesPage), { loading: () => <PageLoadingFallback />, ssr: false })
-const QuoteEditor = dynamic(() => import("@/components/pages/quote-editor").then((m) => m.QuoteEditor), { loading: () => <PageLoadingFallback />, ssr: false })
-const InvoiceEditor = dynamic(() => import("@/components/pages/invoice-editor").then((m) => m.InvoiceEditor), { loading: () => <PageLoadingFallback />, ssr: false })
-const ClientsPage = dynamic(() => import("@/components/pages/clients").then((m) => m.ClientsPage), { loading: () => <PageLoadingFallback />, ssr: false })
-const ServicesPage = dynamic(() => import("@/components/pages/services").then((m) => m.ServicesPage), { loading: () => <PageLoadingFallback />, ssr: false })
-const SettingsPage = dynamic(() => import("@/components/pages/settings").then((m) => m.SettingsPage), { loading: () => <PageLoadingFallback />, ssr: false })
-const CreditNotesPage = dynamic(() => import("@/components/pages/credit-notes").then((m) => m.CreditNotesPage), { loading: () => <PageLoadingFallback />, ssr: false })
-const AuditLogsPage = dynamic(() => import("@/components/pages/audit-logs").then((m) => m.AuditLogsPage), { loading: () => <PageLoadingFallback />, ssr: false })
-const StockPage = dynamic(() => import("@/components/pages/stock").then((m) => m.StockPage), { loading: () => <PageLoadingFallback />, ssr: false })
-const UsersPage = dynamic(() => import("@/components/pages/users").then((m) => m.UsersPage), { loading: () => <PageLoadingFallback />, ssr: false })
-const LedgerPage = dynamic(() => import("@/components/pages/ledger").then((m) => m.LedgerPage), { loading: () => <PageLoadingFallback />, ssr: false })
-const UserEditor = dynamic(() => import("@/components/pages/user-editor").then((m) => m.UserEditor), { loading: () => <PageLoadingFallback />, ssr: false })
+async function retryDynamicImport<T>(
+  loader: () => Promise<T>,
+  retries = 3,
+  delayMs = 1500
+): Promise<T> {
+  let lastError: unknown
+  for (let attempt = 0; attempt < retries; attempt++) {
+    try {
+      return await loader()
+    } catch (error) {
+      lastError = error
+      if (attempt < retries - 1) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs))
+      }
+    }
+  }
+  throw lastError
+}
+
+const InvoicesPage = dynamic(() => retryDynamicImport(() => import("@/components/pages/invoices").then((m) => m.InvoicesPage)), { loading: () => <PageLoadingFallback />, ssr: false })
+const QuotesPage = dynamic(() => retryDynamicImport(() => import("@/components/pages/quotes").then((m) => m.QuotesPage)), { loading: () => <PageLoadingFallback />, ssr: false })
+const QuoteEditor = dynamic(() => retryDynamicImport(() => import("@/components/pages/quote-editor").then((m) => m.QuoteEditor)), { loading: () => <PageLoadingFallback />, ssr: false })
+const InvoiceEditor = dynamic(() => retryDynamicImport(() => import("@/components/pages/invoice-editor").then((m) => m.InvoiceEditor)), { loading: () => <PageLoadingFallback />, ssr: false })
+const ClientsPage = dynamic(() => retryDynamicImport(() => import("@/components/pages/clients").then((m) => m.ClientsPage)), { loading: () => <PageLoadingFallback />, ssr: false })
+const ServicesPage = dynamic(() => retryDynamicImport(() => import("@/components/pages/services").then((m) => m.ServicesPage)), { loading: () => <PageLoadingFallback />, ssr: false })
+const SettingsPage = dynamic(() => retryDynamicImport(() => import("@/components/pages/settings").then((m) => m.SettingsPage)), { loading: () => <PageLoadingFallback />, ssr: false })
+const CreditNotesPage = dynamic(() => retryDynamicImport(() => import("@/components/pages/credit-notes").then((m) => m.CreditNotesPage)), { loading: () => <PageLoadingFallback />, ssr: false })
+const AuditLogsPage = dynamic(() => retryDynamicImport(() => import("@/components/pages/audit-logs").then((m) => m.AuditLogsPage)), { loading: () => <PageLoadingFallback />, ssr: false })
+const StockPage = dynamic(() => retryDynamicImport(() => import("@/components/pages/stock").then((m) => m.StockPage)), { loading: () => <PageLoadingFallback />, ssr: false })
+const UsersPage = dynamic(() => retryDynamicImport(() => import("@/components/pages/users").then((m) => m.UsersPage)), { loading: () => <PageLoadingFallback />, ssr: false })
+const LedgerPage = dynamic(() => retryDynamicImport(() => import("@/components/pages/ledger").then((m) => m.LedgerPage)), { loading: () => <PageLoadingFallback />, ssr: false })
+const UserEditor = dynamic(() => retryDynamicImport(() => import("@/components/pages/user-editor").then((m) => m.UserEditor)), { loading: () => <PageLoadingFallback />, ssr: false })
+const NotificationsPage = dynamic(() => retryDynamicImport(() => import("@/components/pages/notifications").then((m) => m.NotificationsPage)), { loading: () => <PageLoadingFallback />, ssr: false })
 
 const pageVariants = {
   initial: { opacity: 0, y: 10 },
@@ -76,6 +96,7 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
   const [editingId, setEditingId] = React.useState<string | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false)
   const [commandOpen, setCommandOpen] = React.useState(false)
+  const [copilotOpen, setCopilotOpen] = React.useState(false)
   const [passwordDialogOpen, setPasswordDialogOpen] = React.useState(false)
 
   // L'utilisateur du store est prioritaire après hydratation pour refléter en temps réel force_password_change = 0
@@ -85,13 +106,17 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
       (effectiveUser.force_password_change === 1 || effectiveUser.force_password_change === true)
   )
 
-  // Raccourci clavier Cmd/Ctrl+K pour la palette de commandes (désactivé si changement de mot de passe requis)
+  // Raccourcis clavier globaux Cmd/Ctrl+K (Palette) et Cmd/Ctrl+J (Facturier Copilot IA)
   React.useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (isMandatoryPasswordChange) return
-      if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
+      const key = e.key.toLowerCase()
+      if (key === "k" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault()
         setCommandOpen((open) => !open)
+      } else if (key === "j" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault()
+        setCopilotOpen((open) => !open)
       }
     }
     document.addEventListener("keydown", down)
@@ -198,6 +223,8 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
         return <CreditNotesPage />
       case "ledger":
         return <LedgerPage />
+      case "notifications":
+        return <NotificationsPage onNavigate={handlePageChange} />
       case "audit":
         return <AuditLogsPage />
       case "settings":
@@ -210,7 +237,6 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
   return (
     <div className="h-screen bg-background overflow-hidden flex flex-col">
       <DataSync />
-      <CloudSyncRunner />
       {/* Portail de changement de mot de passe obligatoire ou volontaire */}
       <ForcePasswordChangeDialog
         open={isMandatoryPasswordChange || passwordDialogOpen}
@@ -230,12 +256,22 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
         collapsed={sidebarCollapsed} 
         onCommandOpen={() => !isMandatoryPasswordChange && setCommandOpen(true)} 
         onOpenPasswordChange={() => setPasswordDialogOpen(true)}
+        onNavigate={handlePageChange}
+        onCopilotToggle={() => !isMandatoryPasswordChange && setCopilotOpen((prev) => !prev)}
+        copilotOpen={copilotOpen && !isMandatoryPasswordChange}
         user={effectiveUser}
       />
       {/* Command Menu */}
       <CommandMenu
         open={commandOpen && !isMandatoryPasswordChange}
         onOpenChange={setCommandOpen}
+        onNavigate={handlePageChange}
+      />
+      {/* Facturier Copilot IA Drawer */}
+      <FacturierCopilotDrawer
+        open={copilotOpen && !isMandatoryPasswordChange}
+        onOpenChange={setCopilotOpen}
+        contextTab={currentPage}
         onNavigate={handlePageChange}
       />
       {/* Main Content */}

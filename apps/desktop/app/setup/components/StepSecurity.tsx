@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Label } from '@workspace/ui/components/label';
 import { ShieldCheck, UserCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SESSION_TIMEOUT_OPTIONS } from '@/lib/constants/company';
 import { useSetupWizard } from '../hooks/useSetupWizard';
 
 interface StepSecurityProps {
@@ -18,25 +19,27 @@ export function StepSecurity({ wizard }: StepSecurityProps) {
       <div className="p-4 bg-secondary/40 rounded-xl border border-border space-y-3">
         <div className="flex items-center justify-between">
           <Label htmlFor="session-timeout" className="text-xs font-bold">
-            Délai de verrouillage automatique
+            Délai de verrouillage automatique de session
           </Label>
-          <span className="text-[11px] font-mono font-bold text-primary">{sessionTimeout} minutes</span>
+          <span className="text-[11px] font-mono font-bold text-primary">
+            {sessionTimeout === 0 ? 'Désactivé (Jamais)' : `${sessionTimeout} minutes`}
+          </span>
         </div>
 
         <div className="flex flex-wrap gap-2">
-          {[15, 30, 60, 240].map((t) => (
+          {SESSION_TIMEOUT_OPTIONS.map((opt) => (
             <button
-              key={t}
+              key={opt.value}
               type="button"
-              onClick={() => setSessionTimeout(t)}
+              onClick={() => setSessionTimeout(opt.value)}
               className={cn(
                 'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer border',
-                sessionTimeout === t
+                sessionTimeout === opt.value
                   ? 'bg-primary text-primary-foreground border-primary shadow-xs'
-                  : 'bg-secondary/60 text-muted-foreground border-border hover:text-foreground'
+                  : 'bg-secondary/60 text-muted-foreground border-border hover:text-foreground hover:bg-secondary'
               )}
             >
-              {t === 60 ? '60 min (Recommandé)' : t === 240 ? '4 heures' : `${t} min`}
+              {opt.label}
             </button>
           ))}
         </div>

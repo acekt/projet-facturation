@@ -3,10 +3,19 @@
 import * as React from "react";
 import { Download, FileSpreadsheet, FileText, Calendar, CheckCircle2, Filter } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@workspace/ui/components/dialog";
+import { DatePicker } from "@workspace/ui/components/date-picker";
 import { Button } from "@workspace/ui/components/button";
 import { Label } from "@workspace/ui/components/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui/components/select";
 import { useStore, type Invoice, type Quote, type CreditNote, type Service } from "@/lib/store";
 import { formatCurrency, downloadSafeCsv } from "@/lib/utils";
+import { isInvoicePendingPayment, isPendingQuote, isOpenCreditNote } from "@/lib/utils/counters";
 import {
   downloadStyledExcel,
   formatExcelDateFr,
@@ -69,6 +78,7 @@ function translateInvoiceStatusFr(status?: string): string {
     case "PAYEE":
       return "Payée";
     case "PARTIALLY_PAID":
+    case "PARTIAL":
       return "Partiellement payée";
     case "OVERDUE":
       return "En retard";
@@ -79,17 +89,20 @@ function translateInvoiceStatusFr(status?: string): string {
     case "ANNULEE":
       return "Annulée";
     default:
-      return "Impayée";
+      return "À encaisser";
   }
 }
 
 function translateQuoteStatusFr(status?: string): string {
   switch ((status || "").toUpperCase()) {
     case "CONVERTI":
+    case "INVOICED":
       return "Converti en facture";
     case "EN_ATTENTE":
     case "ENVOYE":
     case "SENT":
+    case "PENDING":
+    case "ACCEPTED":
       return "En attente";
     case "REFUSE":
     case "REJECTED":
@@ -103,6 +116,13 @@ function translateQuoteStatusFr(status?: string): string {
     default:
       return status || "En attente";
   }
+}
+
+function translateCreditNoteStatusFr(cn: CreditNote): string {
+  const st = (cn.status || "").toLowerCase();
+  if (isOpenCreditNote(cn)) return "À rembourser / En attente";
+  if (st === "refunded" || st === "rembourse") return "Remboursé";
+  return "Imputé sur facture";
 }
 
 function getPhysicalStockTitle(item: { name: string; stockItemName?: string | null }): string {
@@ -216,31 +236,48 @@ export function DataExportModal({
     };
 
     if (scope === "invoices") {
+      const todayStr = new Date().toISOString().split("T")[0];
       return invoices.filter((i) => {
         if (i.deletedAt || !inRange(i.date)) return false;
         if (statusFilter === "all") return true;
-        if (statusFilter === "draft") return i.status === "draft" || (i.status as string) === "BROUILLON";
-        if (statusFilter === "unpaid_any") return i.status === "UNPAID" || i.status === "PARTIALLY_PAID" || i.status === "overdue";
+        const st = (i.status || "").toUpperCase();
+        if (statusFilter === "PAID") return st === "PAID" || st === "PAYEE";
+        if (statusFilter === "draft") return st === "DRAFT" || st === "BROUILLON";
+        if (statusFilter === "cancelled") return st === "CANCELLED" || st === "ANNULEE";
+        if (statusFilter === "unpaid_any") return isInvoicePendingPayment(i, creditNotes);
         if (statusFilter === "overdue") {
-          const past = i.dueDate ? new Date(i.dueDate).getTime() < Date.now() : false;
-          return i.status === "overdue" || (past && i.status !== "PAID");
+          if (["DRAFT", "BROUILLON", "CANCELLED", "ANNULEE", "PAID", "PAYEE"].includes(st)) return false;
+          if (!isInvoicePendingPayment(i, creditNotes)) return false;
+          if (st === "OVERDUE") return true;
+          return Boolean(i.dueDate && i.dueDate < todayStr);
         }
-        return i.status === statusFilter;
+        return st === statusFilter.toUpperCase();
       });
     }
     if (scope === "quotes") {
       return quotes.filter((q) => {
         if (q.deletedAt || !inRange(q.date)) return false;
         if (statusFilter === "all") return true;
-        if (statusFilter === "draft") return (q.status as string) === "draft" || (q.status as string) === "BROUILLON";
-        if (statusFilter === "pending") return q.status === "EN_ATTENTE" || (q.status as string) === "ENVOYE" || (q.status as string) === "sent";
-        if (statusFilter === "CONVERTI") return q.status === "CONVERTI";
-        if (statusFilter === "refused_expired") return q.status === "REFUSE" || q.status === "EXPIRE" || (q.status as string) === "EXPIRED";
-        return q.status === statusFilter;
+        const st = (q.status || "").toUpperCase();
+        if (statusFilter === "draft") return st === "DRAFT" || st === "BROUILLON";
+        if (statusFilter === "pending") return isPendingQuote(q);
+        if (statusFilter === "CONVERTI") return st === "CONVERTI" || st === "INVOICED";
+        if (statusFilter === "refused_expired") {
+          const todayStr = new Date().toISOString().split("T")[0];
+          const isPastValid = Boolean(q.validUntil && q.validUntil < todayStr && !["CONVERTI", "INVOICED", "DRAFT", "BROUILLON"].includes(st));
+          return ["REFUSE", "REJECTED", "EXPIRE", "EXPIRED"].includes(st) || isPastValid;
+        }
+        return st === statusFilter.toUpperCase();
       });
     }
     if (scope === "credit-notes") {
-      return creditNotes.filter((cn) => !cn.deletedAt && inRange(cn.date));
+      return creditNotes.filter((cn) => {
+        if (cn.deletedAt || !inRange(cn.date)) return false;
+        if (statusFilter === "all") return true;
+        if (statusFilter === "pending") return isOpenCreditNote(cn);
+        if (statusFilter === "applied") return !isOpenCreditNote(cn);
+        return true;
+      });
     }
     if (scope === "services") {
       return services.filter((s) => !(s as any).deletedAt);
@@ -277,7 +314,7 @@ export function DataExportModal({
     if (scope === "clients" || scope === "services" || scope === "audit") return null;
     if (scope === "stock") {
       return (filteredData as any[]).reduce(
-        (sum, item) => sum + Number(item.stockQuantity || 0) * Number(item.unitPrice || 0),
+        (sum, item) => sum + Math.max(0, Number(item.stockQuantity || 0)) * Math.round(Number(item.unitPrice || 0)),
         0
       );
     }
@@ -510,11 +547,11 @@ export function DataExportModal({
             stockItemName: getPhysicalStockTitle(item),
             serviceName: item.name,
             category: item.category || "Prestation",
-            stockQuantity: Number(item.stockQuantity || 0),
+            stockQuantity: Math.max(0, Number(item.stockQuantity || 0)),
             minStockAlert: Number(item.minStockAlert || 0),
             unit: item.unit || "Unité",
-            unitPrice: Number(item.unitPrice || 0),
-            stockValue: Number(item.stockQuantity || 0) * Number(item.unitPrice || 0),
+            unitPrice: Math.round(Number(item.unitPrice || 0)),
+            stockValue: Math.max(0, Number(item.stockQuantity || 0)) * Math.round(Number(item.unitPrice || 0)),
           }));
           downloadStyledExcel({
             title: "ÉTAT DES STOCKS ET VALORISATION D'INVENTAIRE",
@@ -718,7 +755,7 @@ export function DataExportModal({
             cn.tpsAmount || 0,
             cn.tvaAmount || 0,
             cn.total || 0,
-            "Remboursé / Déduit",
+            translateCreditNoteStatusFr(cn),
           ]);
           rows.push([
             "TOTAL GÉNÉRAL",
@@ -779,21 +816,21 @@ export function DataExportModal({
             getPhysicalStockTitle(item),
             item.name,
             item.category || "Prestation",
-            Number(item.stockQuantity || 0),
+            Math.max(0, Number(item.stockQuantity || 0)),
             Number(item.minStockAlert || 0),
             item.unit || "Unité",
-            Number(item.unitPrice || 0),
-            Number(item.stockQuantity || 0) * Number(item.unitPrice || 0),
+            Math.round(Number(item.unitPrice || 0)),
+            Math.max(0, Number(item.stockQuantity || 0)) * Math.round(Number(item.unitPrice || 0)),
           ]);
           rows.push([
             "TOTAL GÉNÉRAL",
             `${list.length} article(s)`,
             "",
-            list.reduce((s, i) => s + Number(i.stockQuantity || 0), 0),
+            list.reduce((s, i) => s + Math.max(0, Number(i.stockQuantity || 0)), 0),
             "",
             "",
             "",
-            list.reduce((s, i) => s + Number(i.stockQuantity || 0) * Number(i.unitPrice || 0), 0),
+            list.reduce((s, i) => s + Math.max(0, Number(i.stockQuantity || 0)) * Math.round(Number(i.unitPrice || 0)), 0),
           ]);
           downloadSafeCsv(
             fileTag,
@@ -901,6 +938,11 @@ export function DataExportModal({
     { id: "all", label: "Tous" }, { id: "pending", label: "En attente" }, { id: "CONVERTI", label: "Convertis" },
     { id: "draft", label: "Brouillons" }, { id: "refused_expired", label: "Refusés / Expirés" },
   ];
+  const creditNoteStatuses = [
+    { id: "all", label: "Tous" },
+    { id: "pending", label: "À rembourser / En attente" },
+    { id: "applied", label: "Imputés / Soldés" },
+  ];
   const ledgerStatuses = [
     { id: "all", label: "Tous les flux" },
     { id: "IN", label: "Entrées (Recettes)" },
@@ -926,6 +968,8 @@ export function DataExportModal({
       ? invoiceStatuses
       : scope === "quotes"
       ? quoteStatuses
+      : scope === "credit-notes"
+      ? creditNoteStatuses
       : scope === "ledger"
       ? ledgerStatuses
       : scope === "stock"
@@ -992,26 +1036,30 @@ export function DataExportModal({
               <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5" /> Période
               </Label>
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  { id: "all", label: "Tout l'historique" }, { id: "30d", label: "30 jours" },
-                  { id: "quarter", label: "Trimestre" }, { id: "year", label: "Année 2026" },
-                  { id: "custom", label: "Dates précises..." },
-                ].map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setPeriod(p.id as ExportPeriod)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer ${period === p.id ? "bg-foreground text-background" : "bg-secondary text-muted-foreground hover:text-foreground"}`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
+              <Select value={period} onValueChange={(v) => setPeriod(v as ExportPeriod)}>
+                <SelectTrigger aria-label="Période d'export" className="w-full h-9 text-xs bg-secondary/50 border-border">
+                  <SelectValue placeholder="Sélectionner une période..." />
+                </SelectTrigger>
+                <SelectContent className="bg-card border-border">
+                  <SelectItem value="all" className="text-xs font-medium">Tout l&apos;historique</SelectItem>
+                  <SelectItem value="30d" className="text-xs">30 jours</SelectItem>
+                  <SelectItem value="quarter" className="text-xs">Trimestre</SelectItem>
+                  <SelectItem value="year" className="text-xs">Année 2026</SelectItem>
+                  <SelectItem value="custom" className="text-xs">Dates précises...</SelectItem>
+                </SelectContent>
+              </Select>
               {period === "custom" && (
                 <div className="grid grid-cols-2 gap-2 pt-1">
-                  <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="text-xs p-1.5 bg-secondary border border-border rounded-lg text-foreground" />
-                  <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="text-xs p-1.5 bg-secondary border border-border rounded-lg text-foreground" />
+                  <DatePicker
+                    value={startDate}
+                    onChange={setStartDate}
+                    className="h-9 text-xs bg-secondary border-border"
+                  />
+                  <DatePicker
+                    value={endDate}
+                    onChange={setEndDate}
+                    className="h-9 text-xs bg-secondary border-border"
+                  />
                 </div>
               )}
             </div>
@@ -1023,18 +1071,18 @@ export function DataExportModal({
               <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                 <Filter className="w-3.5 h-3.5" /> Statut
               </Label>
-              <div className="flex flex-wrap gap-1">
-                {statusOptions.map((st) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() => setStatusFilter(st.id)}
-                    className={`px-2 py-0.5 text-xs rounded-md font-medium cursor-pointer ${statusFilter === st.id ? "bg-primary/20 text-primary border border-primary/30" : "bg-secondary/60 text-muted-foreground hover:bg-secondary"}`}
-                  >
-                    {st.label}
-                  </button>
-                ))}
-              </div>
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger aria-label="Filtrer le statut d'export" className="w-full h-9 text-xs bg-secondary/50 border-border">
+                  <SelectValue placeholder="Tous les statuts" />
+                </SelectTrigger>
+                <SelectContent className="bg-card border-border">
+                  {statusOptions.map((st) => (
+                    <SelectItem key={st.id} value={st.id} className="text-xs">
+                      {st.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           )}
 

@@ -73,7 +73,7 @@ export function ServiceViews({
                       <Briefcase className="w-4 h-4" />
                     </div>
                     <span
-                      className="font-medium text-sm text-foreground max-w-[200px] sm:max-w-[300px] truncate"
+                      className="font-semibold text-sm text-slate-900 dark:text-slate-100 max-w-[300px] truncate"
                       title={service.name}
                     >
                       {service.name}
@@ -87,7 +87,10 @@ export function ServiceViews({
                     className="max-w-[150px] truncate"
                   />
                 </DataTableCell>
-                <DataTableCell truncate title={service.description || undefined}>
+                <DataTableCell
+                  title={service.description || undefined}
+                  className="font-normal text-slate-500 dark:text-slate-400 text-xs sm:text-sm max-w-[320px] truncate"
+                >
                   {service.description || <span className="text-muted-foreground/50">—</span>}
                 </DataTableCell>
                 <AmountCell amount={service.unitPrice} />
@@ -269,7 +272,7 @@ export function ServiceViews({
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>
-                  <h3 className="font-semibold text-foreground text-sm mb-1 truncate uppercase tracking-tighter">
+                  <h3 className="font-semibold text-foreground text-sm mb-1 truncate">
                     {service.name}
                   </h3>
                   <div className="flex items-center gap-2 mb-2">

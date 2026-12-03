@@ -34,7 +34,7 @@ import type { DocumentA4Props } from "@/components/document-a4"
 
 // ── Constantes A4 à 96 dpi ─────────────────────────────────────────────────
 const A4_W = 794
-const A4_H = 1123
+const A4_H = 1118
 const MARGIN = 32 // px de marge visuelle autour de la feuille
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -133,7 +133,8 @@ export function FullScreenDocumentViewer({
       const contentHtml = element.outerHTML
       const htmlDoc = buildPrintHtml(contentHtml, /* includePrintScript */ false)
 
-      const docNumber = (docProps.data as any)?.number ?? 'document'
+      const rawDocNumber = String((docProps.data as any)?.number ?? 'document')
+      const docNumber = rawDocNumber.replace(/-[0-9A-Fa-f]{4}$/i, '')
       const typePrefix = docProps.type === 'facture' ? 'FACTURE'
                         : docProps.type === 'devis'   ? 'DEVIS'
                         : 'AVOIR'
@@ -171,8 +172,10 @@ export function FullScreenDocumentViewer({
   }
 
   // ── Titre affiché dans la topbar ─────────────────────────────────────────
+  const cleanedHeaderNum = String((docProps.data as any)?.number ?? '').replace(/-[0-9A-Fa-f]{4}$/i, '')
   const displayTitle = title
-    ?? `${docProps.type === 'facture' ? 'Facture' : docProps.type === 'devis' ? 'Devis' : 'Avoir'} — ${(docProps.data as any).number ?? ''}`
+    ? title.replace(/-[0-9A-Fa-f]{4}\b/gi, '')
+    : `${docProps.type === 'facture' ? 'Facture' : docProps.type === 'devis' ? 'Devis' : 'Avoir'} — ${cleanedHeaderNum}`
 
   return (
     <div className="fixed inset-0 z-[100] w-screen h-screen bg-gray-200 flex flex-col">

@@ -15,6 +15,41 @@
 import * as React from "react"
 import { AlertTriangle, RefreshCw, ChevronDown, ChevronUp } from "lucide-react"
 
+export const CHUNK_RELOAD_STORAGE_KEY = 'facturier:chunk-reload-attempted'
+
+/**
+ * Détecte les erreurs de chargement de chunk Webpack / Next.js (ex: timeout dev server).
+ */
+export function isChunkLoadError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const err = error as { name?: unknown; message?: unknown }
+  const name = typeof err.name === 'string' ? err.name : ''
+  const message = typeof err.message === 'string' ? err.message : ''
+  return (
+    name === 'ChunkLoadError' ||
+    /Loading chunk .+ failed|Loading chunk|Failed to fetch dynamically imported module|ChunkLoadError/i.test(message)
+  )
+}
+
+/**
+ * Tente un rechargement automatique unique (protégé par sessionStorage) en cas de ChunkLoadError.
+ */
+export function attemptAutoChunkReload(error: unknown): boolean {
+  if (typeof window === 'undefined' || !isChunkLoadError(error)) {
+    return false
+  }
+  try {
+    if (window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY) === '1') {
+      return false
+    }
+    window.sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, '1')
+    window.location.reload()
+    return true
+  } catch {
+    return false
+  }
+}
+
 interface ErrorBoundaryState {
   hasError: boolean
   error: Error | null
@@ -47,9 +82,17 @@ export class AppErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorB
     this.setState({ errorInfo })
     // En production Electron, loguer vers le fichier de logs
     console.error('[AppErrorBoundary] Crash capturé:', error.message, errorInfo.componentStack)
+    attemptAutoChunkReload(error)
   }
 
   handleReload = () => {
+    try {
+      if (typeof window !== 'undefined') {
+        window.sessionStorage.removeItem(CHUNK_RELOAD_STORAGE_KEY)
+      }
+    } catch {
+      // ignore
+    }
     // Réinitialiser l'état de l'Error Boundary
     this.setState({ hasError: false, error: null, errorInfo: null, showDetails: false })
     // Forcer un rechargement de la fenêtre si la réinitialisation de l'état ne suffit pas

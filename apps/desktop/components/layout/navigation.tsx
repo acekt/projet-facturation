@@ -21,7 +21,8 @@ import {
   Package,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { isInvoicePendingPayment, isPendingQuote } from "@/lib/utils/counters"
+import { isInvoicePendingPayment, isPendingQuote, isOpenCreditNote } from "@/lib/utils/counters"
+import { registerGlobalCommandNavigator } from "@/lib/command-navigation"
 import { useStore, type User } from "@/lib/store"
 import { useShallow } from "zustand/react/shallow"
 import { Button } from "@workspace/ui/components/button"
@@ -94,7 +95,15 @@ interface SidebarProps {
 }
 
 export function Sidebar({ currentPage, onPageChange, collapsed, onToggle, user: propUser }: SidebarProps) {
-  const { user: storeUser, setUser, invoices, quotes, creditNotes, lowStockAlerts, refreshStockData } = useStore(
+  const {
+    user: storeUser,
+    setUser,
+    invoices,
+    quotes,
+    creditNotes,
+    lowStockAlerts,
+    refreshStockData,
+  } = useStore(
     useShallow((state) => ({
       user: state.user,
       setUser: state.setUser,
@@ -118,6 +127,10 @@ export function Sidebar({ currentPage, onPageChange, collapsed, onToggle, user: 
     // Badges Devis : exclut les devis expirés (EXPIRED), convertis et refusés via isPendingQuote
     return quotes.filter((q) => isPendingQuote(q)).length;
   }, [quotes])
+  const openCreditNotesCount = React.useMemo(
+    () => creditNotes.filter((cn) => isOpenCreditNote(cn)).length,
+    [creditNotes]
+  )
 
   const handleConfirmLogout = async () => {
     setIsLoggingOut(true)
@@ -146,12 +159,17 @@ export function Sidebar({ currentPage, onPageChange, collapsed, onToggle, user: 
   const lowStockCount = lowStockAlerts.length;
 
   React.useEffect(() => {
+    registerGlobalCommandNavigator(onPageChange);
+  }, [onPageChange]);
+
+  React.useEffect(() => {
     void refreshStockData(false);
   }, [refreshStockData]);
 
   const getItemBadge = (id: string): number | null => {
     if (id === 'invoices' && unpaidCount > 0) return unpaidCount
     if (id === 'quotes' && pendingQuotesCount > 0) return pendingQuotesCount
+    if (id === 'credit-notes' && openCreditNotesCount > 0) return openCreditNotesCount
     if (id === 'stock' && lowStockCount > 0) return lowStockCount
     return null
   }
@@ -202,9 +220,11 @@ export function Sidebar({ currentPage, onPageChange, collapsed, onToggle, user: 
                       animate={{ scale: 1, opacity: 1 }}
                       className={cn(
                         "ml-2 px-1.5 py-0.5 text-[10px] font-bold rounded-full tabular-nums",
-                        item.id === 'invoices'
+                        item.id === 'invoices' || item.id === 'credit-notes'
                           ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                          : "bg-primary/15 text-primary"
+                          : item.id === 'stock'
+                            ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                            : "bg-primary/15 text-primary"
                       )}
                     >
                       {badge}
@@ -241,13 +261,13 @@ export function Sidebar({ currentPage, onPageChange, collapsed, onToggle, user: 
                   "w-full bg-primary hover:bg-primary-hover text-white transition-all shadow-sm cursor-pointer",
                   collapsed ? "justify-center px-2" : "justify-start gap-2"
                 )}
-                onClick={() => onPageChange("new-quote")}
+                onClick={() => onPageChange("new-invoice")}
               >
                 <Plus className="w-4 h-4 shrink-0" />
-                {!collapsed && <span className="text-sm font-medium">Nouveau devis</span>}
+                {!collapsed && <span className="text-sm font-medium">Nouvelle facture</span>}
               </Button>
             </TooltipTrigger>
-            {collapsed && <TooltipContent side="right">Nouveau devis</TooltipContent>}
+            {collapsed && <TooltipContent side="right">Nouvelle facture</TooltipContent>}
           </Tooltip>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -257,13 +277,13 @@ export function Sidebar({ currentPage, onPageChange, collapsed, onToggle, user: 
                   "w-full border-primary/20 hover:bg-primary/10 text-primary transition-all shadow-sm cursor-pointer",
                   collapsed ? "justify-center px-2" : "justify-start gap-2"
                 )}
-                onClick={() => onPageChange("new-invoice")}
+                onClick={() => onPageChange("new-quote")}
               >
                 <Plus className="w-4 h-4 shrink-0" />
-                {!collapsed && <span className="text-sm font-medium">Nouvelle facture</span>}
+                {!collapsed && <span className="text-sm font-medium">Nouveau devis</span>}
               </Button>
             </TooltipTrigger>
-            {collapsed && <TooltipContent side="right">Nouvelle facture</TooltipContent>}
+            {collapsed && <TooltipContent side="right">Nouveau devis</TooltipContent>}
           </Tooltip>
         </div>
 

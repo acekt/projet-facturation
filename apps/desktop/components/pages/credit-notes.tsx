@@ -1,10 +1,17 @@
 "use client"
 
 import * as React from "react"
-import { DownloadCloud, Plus } from "lucide-react"
+import { DownloadCloud, Plus, Filter } from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui/components/select"
 import { PageHeader } from "@/components/features/common/PageHeader"
-import { SortSelect } from "@/components/features/common/SortSelect"
+import { SortSelect, YearSelect, sortDocumentsByOption } from "@/components/features/common/SortSelect"
 import { SearchBar } from "@workspace/ui/components/search-bar"
 import { Pagination } from "@workspace/ui/components/pagination-custom"
 import { FullScreenDocumentViewer } from "@/components/fullscreen-document-viewer"
@@ -14,19 +21,21 @@ import { DataExportModal } from "@/components/features/export/DataExportModal"
 import {
   CreditNoteViews,
   getEffectiveCreditNoteCategory,
-  getCreditNoteNatureInfo,
   type InvoiceStatusInfo,
 } from "@/components/features/credit-notes/CreditNoteViews"
 import { useStore, type CreditNote } from "@/lib/store"
 import { useShallow } from "zustand/react/shallow"
 import { cn } from "@/lib/utils"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
+import { useCommandFilter } from "@/lib/command-navigation"
 import { resolveCreditNoteInvoiceNumber } from "@/lib/utils/excel-export"
+import { refundCreditNoteAction } from "@/app/actions/credit-note.actions"
 import { toast } from "sonner"
 
 export function CreditNotesPage() {
   const {
     creditNotes,
+    setCreditNotes,
     invoices,
     payments,
     settings,
@@ -35,6 +44,7 @@ export function CreditNotesPage() {
   } = useStore(
     useShallow((state) => ({
       creditNotes: state.creditNotes,
+      setCreditNotes: state.setCreditNotes,
       invoices: state.invoices,
       payments: state.payments,
       settings: state.settings,
@@ -46,9 +56,12 @@ export function CreditNotesPage() {
   const [searchQuery, setSearchQuery] = React.useState("")
   const debouncedSearch = useDebouncedValue(searchQuery, 200)
   const [statusFilter, setStatusFilter] = React.useState<string>("all")
+  const [yearFilter, setYearFilter] = React.useState<string>("all")
+  useCommandFilter("credit-notes", setSearchQuery, setStatusFilter)
   const [sortBy, setSortBy] = React.useState<string>("recent")
   const [currentPage, setCurrentPage] = React.useState(1)
-  const itemsPerPage = 9 // Harmonisation Grille 3x3
+  const currentFormat = viewFormat.creditNotes || "table"
+  const itemsPerPage = 9
   const [isDownloading, setIsDownloading] = React.useState<string | null>(null)
   const [previewNote, setPreviewNote] = React.useState<CreditNote | null>(null)
   const [detailsNote, setDetailsNote] = React.useState<CreditNote | null>(null)
@@ -85,6 +98,8 @@ export function CreditNotesPage() {
     let open = 0, applied = 0, cancelled = 0
     for (const note of creditNotes) {
       if (note.deletedAt) continue
+      const noteYear = String(note.date || note.createdAt || "").slice(0, 4)
+      if (yearFilter !== "all" && noteYear !== yearFilter) continue
       const invInfo = getInvoiceStatusInfo(note.invoiceId)
       const cat = getEffectiveCreditNoteCategory(note, invInfo)
       if (cat === "applied") applied++
@@ -92,13 +107,15 @@ export function CreditNotesPage() {
       else open++
     }
     return { total: open + applied + cancelled, open, applied, cancelled }
-  }, [creditNotes, getInvoiceStatusInfo])
+  }, [creditNotes, getInvoiceStatusInfo, yearFilter])
 
   const filtered = React.useMemo(() => {
     const q = debouncedSearch.toLowerCase().trim()
-    return creditNotes
+    const result = creditNotes
       .filter((note) => {
         if (note.deletedAt) return false
+        const noteYear = String(note.date || note.createdAt || "").slice(0, 4)
+        if (yearFilter !== "all" && noteYear !== yearFilter) return false
         const invInfo = getInvoiceStatusInfo(note.invoiceId)
         const invNumber = (invInfo?.invoiceNumber || note.invoiceId || "").toLowerCase()
         const matchesSearch =
@@ -113,15 +130,8 @@ export function CreditNotesPage() {
         const cat = getEffectiveCreditNoteCategory(note, invInfo)
         return cat === statusFilter
       })
-      .sort((a, b) => {
-        if (sortBy === "amount_desc") return (b.total || 0) - (a.total || 0)
-        if (sortBy === "amount_asc") return (a.total || 0) - (b.total || 0)
-        if (sortBy === "alpha_asc") return (a.clientName || "").localeCompare(b.clientName || "", "fr", { sensitivity: "base" })
-        const tA = new Date(a.date || a.createdAt || 0).getTime()
-        const tB = new Date(b.date || b.createdAt || 0).getTime()
-        return sortBy === "oldest" ? tA - tB : tB - tA
-      })
-  }, [creditNotes, debouncedSearch, statusFilter, sortBy, getInvoiceStatusInfo])
+    return sortDocumentsByOption(result, sortBy)
+  }, [creditNotes, debouncedSearch, statusFilter, yearFilter, sortBy, getInvoiceStatusInfo])
 
   const totalPages = Math.ceil(filtered.length / itemsPerPage) || 1
   const safePage = Math.min(currentPage, Math.max(1, totalPages))
@@ -171,9 +181,37 @@ export function CreditNotesPage() {
     }
   }
 
+  const handleRefundCreditNote = async (note: CreditNote) => {
+    try {
+      const res = await refundCreditNoteAction(note.id, "Virement Bancaire")
+      if (!res.success || !res.data) {
+        toast.error(res.error || "Erreur lors du remboursement de l'avoir")
+        return
+      }
+      setCreditNotes(
+        creditNotes.map((cn) =>
+          cn.id === note.id
+            ? {
+                ...cn,
+                status: res.data!.status as CreditNote["status"],
+                reason: res.data!.reason || cn.reason,
+              }
+            : cn
+        )
+      )
+      useStore.getState().invalidateLedgerCache()
+      toast.success(
+        `Avoir ${note.number} remboursé au client et imputé en sortie au Livre des comptes.`
+      )
+    } catch (err) {
+      console.error("Failed to refund credit note:", err)
+      toast.error("Erreur lors du remboursement de l'avoir")
+    }
+  }
+
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="shrink-0 pb-4 border-b border-border bg-background z-10 space-y-4">
+    <div className="flex flex-col h-full overflow-hidden gap-4">
+      <div className="shrink-0 bg-background z-10">
         <PageHeader
           title="Avoirs & Remboursements"
           description="Gérez les notes d'avoir, réductions de créances et remboursements clients"
@@ -198,135 +236,95 @@ export function CreditNotesPage() {
             </>
           }
         />
+      </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
-          <div className="flex-1 sm:min-w-[380px]">
-            <SearchBar
-              placeholder="Rechercher par numéro d'avoir, client, numéro de facture ou motif..."
-              value={searchQuery}
-              onChange={(val) => {
-                setSearchQuery(val)
-                setCurrentPage(1)
-              }}
-              viewFormatKey="creditNotes"
-            />
-          </div>
-          <div className="flex items-center gap-2.5">
-            <SortSelect
-              value={sortBy}
-              onValueChange={(val) => {
-                setSortBy(val)
-                setCurrentPage(1)
-              }}
-              type="currency"
-            />
-            <div className="text-xs text-muted-foreground whitespace-nowrap hidden md:block font-medium">
-              {filtered.length} avoir(s)
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden pb-1">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="p-3.5 sm:p-4 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
+            <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between w-full">
+              <div className="flex-1 min-w-[240px]">
+                <SearchBar
+                  placeholder="Rechercher par numéro d'avoir, client, numéro de facture ou motif..."
+                  value={searchQuery}
+                  onChange={(val) => {
+                    setSearchQuery(val)
+                    setCurrentPage(1)
+                  }}
+                  viewFormatKey="creditNotes"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <Select
+                  value={statusFilter}
+                  onValueChange={(val) => {
+                    setStatusFilter(val as "all" | "open" | "applied")
+                    setCurrentPage(1)
+                  }}
+                >
+                  <SelectTrigger
+                    aria-label="Filtrer par statut"
+                    className="w-full sm:w-[235px] h-10 rounded-xl bg-card border-border text-xs font-medium"
+                  >
+                    <div className="flex items-center gap-2 truncate">
+                      <Filter className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                      <SelectValue placeholder="Tous les statuts" />
+                    </div>
+                  </SelectTrigger>
+                  <SelectContent className="bg-card border-border">
+                    <SelectItem value="all" className="text-xs font-medium">
+                      Tous ({counts.total})
+                    </SelectItem>
+                    <SelectItem value="open" className="text-xs">
+                      En attente / À rembourser ({counts.open})
+                    </SelectItem>
+                    <SelectItem value="applied" className="text-xs">
+                      Imputés / Soldés ({counts.applied})
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                <YearSelect
+                  value={yearFilter}
+                  onValueChange={(val) => {
+                    setYearFilter(val)
+                    setCurrentPage(1)
+                  }}
+                />
+                <SortSelect
+                  value={sortBy}
+                  onValueChange={(val) => {
+                    setSortBy(val)
+                    setCurrentPage(1)
+                  }}
+                  type="currency"
+                />
+                <div className="text-xs text-muted-foreground whitespace-nowrap hidden lg:block font-medium">
+                  {filtered.length} avoir(s)
+                </div>
+              </div>
             </div>
           </div>
+
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <CreditNoteViews
+              creditNotes={paginated}
+              viewFormat={viewFormat.creditNotes || "table"}
+              isDownloading={isDownloading}
+              getInvoiceStatusInfo={getInvoiceStatusInfo}
+              onViewDetails={(note) => setDetailsNote(note)}
+              onPreview={(note) => setPreviewNote(note)}
+              onDownloadPDF={handleDownloadPDF}
+              onRefund={handleRefundCreditNote}
+            />
+          </div>
+
+          <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40 shrink-0 flex items-center justify-between">
+            <Pagination
+              currentPage={safePage}
+              totalPages={totalPages}
+              onPageChange={setCurrentPage}
+            />
+          </div>
         </div>
-
-        {/* Filtres d'accès rapide unifiés avec compteurs réactifs basés sur getEffectiveCreditNoteCategory */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          <button
-            type="button"
-            onClick={() => {
-              setStatusFilter("all")
-              setCurrentPage(1)
-            }}
-            className={cn(
-              "px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-1.5",
-              statusFilter === "all"
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "bg-muted/60 text-muted-foreground hover:bg-muted"
-            )}
-          >
-            <span>Tous</span>
-            <span
-              className={cn(
-                "px-1.5 py-0.5 rounded-full tabular-nums text-[10px] font-semibold",
-                statusFilter === "all"
-                  ? "bg-primary-foreground/20 text-primary-foreground"
-                  : "bg-background/80 text-foreground"
-              )}
-            >
-              {counts.total}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setStatusFilter("open")
-              setCurrentPage(1)
-            }}
-            className={cn(
-              "px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer",
-              statusFilter === "open"
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "bg-muted/60 text-muted-foreground hover:bg-muted"
-            )}
-          >
-            <span>En attente / À rembourser</span>
-            <span
-              className={cn(
-                "px-1.5 py-0.5 rounded-full tabular-nums text-[10px] font-semibold",
-                statusFilter === "open"
-                  ? "bg-primary-foreground/20 text-primary-foreground"
-                  : "bg-background/80 text-foreground"
-              )}
-            >
-              {counts.open}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setStatusFilter("applied")
-              setCurrentPage(1)
-            }}
-            className={cn(
-              "px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-1.5",
-              statusFilter === "applied"
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "bg-muted/60 text-muted-foreground hover:bg-muted"
-            )}
-          >
-            <span>Imputés / Soldés</span>
-            <span
-              className={cn(
-                "px-1.5 py-0.5 rounded-full tabular-nums text-[10px] font-semibold",
-                statusFilter === "applied"
-                  ? "bg-primary-foreground/20 text-primary-foreground"
-                  : "bg-background/80 text-foreground"
-              )}
-            >
-              {counts.applied}
-            </span>
-          </button>
-
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto min-h-0 pt-4 pr-1 space-y-4">
-        <CreditNoteViews
-          creditNotes={paginated}
-          viewFormat={viewFormat.creditNotes || "table"}
-          isDownloading={isDownloading}
-          getInvoiceStatusInfo={getInvoiceStatusInfo}
-          onViewDetails={(note) => setDetailsNote(note)}
-          onPreview={(note) => setPreviewNote(note)}
-          onDownloadPDF={handleDownloadPDF}
-        />
-      </div>
-
-      <div className="shrink-0 pt-3 border-t border-border bg-background">
-        <Pagination
-          currentPage={safePage}
-          totalPages={totalPages}
-          onPageChange={setCurrentPage}
-        />
       </div>
 
       <CreditNoteDetailsDialog

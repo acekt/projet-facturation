@@ -88,9 +88,11 @@ export function FiscalSummaryCard({
               <span className="text-muted-foreground">Remise Commerciale</span>
               <Input
                 type="number"
+                min="0"
+                step="1"
                 className="w-24 h-7 text-right tabular-nums text-sm"
                 value={discount || 0}
-                onChange={(e) => onDiscountChange(parseFloat(e.target.value) || 0)}
+                onChange={(e) => onDiscountChange(Math.max(0, Math.round(parseFloat(e.target.value) || 0)))}
                 disabled={isSubmitting}
               />
             </div>

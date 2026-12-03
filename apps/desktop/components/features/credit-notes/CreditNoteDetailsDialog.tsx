@@ -12,6 +12,14 @@ import { VisuallyHidden } from "@workspace/ui/components/visually-hidden";
 import { Button } from "@workspace/ui/components/button";
 import { Badge } from "@workspace/ui/components/badge";
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@workspace/ui/components/table";
+import {
   RefreshCcw,
   FileText,
   User,
@@ -95,7 +103,7 @@ export function CreditNoteDetailsDialog({
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-orange-600 dark:text-orange-400">
                   Montant Avoir (TTC)
                 </span>
-                <p className="text-base font-extrabold text-orange-600 dark:text-orange-400 tabular-nums mt-0.5">
+                <p className="text-base font-bold text-orange-600 dark:text-orange-400 tabular-nums mt-0.5">
                   {formatCurrency(creditNote.total)}
                 </p>
               </div>
@@ -103,7 +111,7 @@ export function CreditNoteDetailsDialog({
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Sous-total HT
                 </span>
-                <p className="text-base font-extrabold text-foreground tabular-nums mt-0.5">
+                <p className="text-base font-bold text-foreground tabular-nums mt-0.5">
                   {formatCurrency(creditNote.subtotal)}
                 </p>
               </div>
@@ -111,7 +119,7 @@ export function CreditNoteDetailsDialog({
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   TVA & Taxes
                 </span>
-                <p className="text-base font-extrabold text-foreground tabular-nums mt-0.5">
+                <p className="text-base font-bold text-foreground tabular-nums mt-0.5">
                   {formatCurrency(totalTaxes)}
                 </p>
               </div>
@@ -119,7 +127,7 @@ export function CreditNoteDetailsDialog({
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
                   Nouveau reste facture
                 </span>
-                <p className="text-base font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
+                <p className="text-base font-bold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
                   {invoiceStatusInfo ? formatCurrency(invoiceStatusInfo.remainingAmount) : "0 FCFA"}
                 </p>
               </div>
@@ -230,35 +238,41 @@ export function CreditNoteDetailsDialog({
               <FileText className="w-3.5 h-3.5" /> Articles retournés / crédités ({items.length})
             </span>
             <div className="border border-border/60 rounded-xl overflow-hidden">
-              <table className="w-full text-xs">
-                <thead className="bg-secondary/40 text-muted-foreground border-b border-border/60 text-[10px] uppercase font-semibold">
-                  <tr>
-                    <th className="px-3 py-2 text-left">Désignation</th>
-                    <th className="px-3 py-2 text-center">Quantité</th>
-                    <th className="px-3 py-2 text-right">Prix Unitaire</th>
-                    <th className="px-3 py-2 text-right">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/40">
+              <Table className="text-xs">
+                <TableHeader className="bg-slate-50 sticky top-0">
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="px-3 py-2 h-8">Désignation</TableHead>
+                    <TableHead className="px-3 py-2 h-8 text-center">Quantité</TableHead>
+                    <TableHead className="px-3 py-2 h-8 text-right">Prix Unitaire</TableHead>
+                    <TableHead className="px-3 py-2 h-8 text-right">Total</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {items.map((it, idx) => (
-                    <tr key={it.id || idx} className="hover:bg-secondary/20">
-                      <td className="px-3 py-2 font-medium text-foreground">{it.description}</td>
-                      <td className="px-3 py-2 text-center tabular-nums text-muted-foreground">{it.quantity}</td>
-                      <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{formatCurrency(it.unitPrice)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums font-semibold text-foreground">
+                    <TableRow key={it.id || idx}>
+                      <TableCell className="px-3 py-2 font-medium text-foreground break-words">
+                        {it.description}
+                      </TableCell>
+                      <TableCell className="px-3 py-2 text-center font-mono tabular-nums text-muted-foreground whitespace-nowrap">
+                        {it.quantity}
+                      </TableCell>
+                      <TableCell className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground whitespace-nowrap">
+                        {formatCurrency(it.unitPrice)}
+                      </TableCell>
+                      <TableCell className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-foreground whitespace-nowrap">
                         {formatCurrency(it.total || it.quantity * it.unitPrice)}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
                   {items.length === 0 && (
-                    <tr>
-                      <td colSpan={4} className="px-3 py-4 text-center text-muted-foreground italic">
-                        Aucun détail d'article spécifié sur cet avoir.
-                      </td>
-                    </tr>
+                    <TableRow className="hover:bg-transparent">
+                      <TableCell colSpan={4} className="px-3 py-4 text-center text-muted-foreground italic">
+                        Aucun détail d&apos;article spécifié sur cet avoir.
+                      </TableCell>
+                    </TableRow>
                   )}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </div>
         </div>

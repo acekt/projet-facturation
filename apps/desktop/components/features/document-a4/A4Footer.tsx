@@ -5,35 +5,28 @@ import type { Settings } from "@/lib/store";
 
 interface A4FooterProps {
   settings: Settings;
-  hash: string;
 }
 
-export function A4Footer({ settings: s, hash }: A4FooterProps) {
+export function A4Footer({ settings: s }: A4FooterProps) {
+  const footerParts = [
+    s.companyName?.trim() || null,
+    s.legalForm?.trim() || null,
+    s.nif?.trim() ? `NIF : ${s.nif.trim()}` : null,
+    s.rccm?.trim() ? `RCCM : ${s.rccm.trim()}` : null,
+    s.address?.trim() || null,
+    s.phone?.trim() ? `Tél : ${s.phone.trim()}` : null,
+    s.email?.trim() || null,
+  ].filter(Boolean);
+
+  if (footerParts.length === 0) {
+    return null;
+  }
+
   return (
-    <div className="mt-auto pt-5 pb-1 w-full text-center bg-white text-[8px] text-gray-500 print:break-inside-avoid">
-      <div
-        className="w-12 h-[2px] mx-auto mb-2"
-        style={{ backgroundColor: "var(--color-brand-primary)" }}
-      />
-
-      {/* Ligne unique : Identité juridique & fiscale de l'entreprise (sans redondance bancaire ni conditions) */}
-      <p className="text-[8px] text-slate-400 text-center leading-tight">
-        {[
-          s.companyName,
-          s.legalForm,
-          s.nif ? `NIF : ${s.nif}` : null,
-          s.rccm ? `RCCM : ${s.rccm}` : null,
-          s.address ? s.address : null,
-          s.phone ? `Tél : ${s.phone}` : null,
-          s.email ? s.email : null,
-        ]
-          .filter(Boolean)
-          .join(" • ")}
-      </p>
-
-      {/* Empreinte de validation fiscale DGI */}
-      <p className="text-[7px] font-mono text-slate-300 text-center mt-1 tracking-wider">
-        {hash}
+    <div className="mt-auto pt-4 pb-0.5 w-full text-center bg-white text-[9px] text-slate-500 print:break-inside-avoid">
+      {/* Ligne unique : Identité juridique & fiscale paramétrée de l'entreprise */}
+      <p className="text-[9px] text-slate-500 font-medium text-center leading-relaxed">
+        {footerParts.join(" • ")}
       </p>
     </div>
   );

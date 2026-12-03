@@ -141,7 +141,7 @@ export function UpdateManager() {
               <HardDrive className="w-5 h-5 text-primary" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs text-muted-foreground font-medium">Stockage local (SQLite)</p>
+              <p className="text-xs text-muted-foreground font-medium">Stockage local sécurisé</p>
               <p className="text-xs font-mono text-foreground truncate" title={userDataPath || "AppData"}>
                 {userDataPath || "AppData/Roaming/Facturier"}
               </p>

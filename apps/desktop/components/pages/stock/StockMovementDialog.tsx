@@ -19,6 +19,7 @@ interface StockMovementDialogProps {
   serviceId: string | null;
   serviceName: string;
   type: "INVENTORY_IN" | "INVENTORY_OUT" | null;
+  availableStock?: number;
   onSuccess: () => void;
 }
 
@@ -28,6 +29,7 @@ export function StockMovementDialog({
   serviceId,
   serviceName,
   type,
+  availableStock,
   onSuccess
 }: StockMovementDialogProps) {
   const [quantity, setQuantity] = React.useState<number>(1);
@@ -35,6 +37,7 @@ export function StockMovementDialog({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
   const isEntry = type === "INVENTORY_IN";
+  const exceedsStock = !isEntry && typeof availableStock === "number" && quantity > availableStock;
 
   React.useEffect(() => {
     if (isOpen) {
@@ -49,6 +52,13 @@ export function StockMovementDialog({
 
     if (quantity <= 0) {
       toast.error("La quantité doit être supérieure à zéro");
+      return;
+    }
+
+    if (!isEntry && typeof availableStock === "number" && quantity > availableStock) {
+      toast.error(
+        `Sortie impossible : la quantité demandée (${quantity}) dépasse le stock disponible (${availableStock}).`
+      );
       return;
     }
 
@@ -91,12 +101,19 @@ export function StockMovementDialog({
               id="quantity"
               type="number"
               min="1"
+              max={!isEntry && typeof availableStock === "number" ? availableStock : undefined}
               value={quantity}
               onChange={(e) => setQuantity(parseInt(e.target.value) || 0)}
               className="bg-secondary border-border"
               required
               disabled={isSubmitting}
             />
+            {!isEntry && typeof availableStock === "number" && (
+              <p className={exceedsStock ? "text-xs font-medium text-destructive" : "text-xs text-muted-foreground"}>
+                Stock disponible actuel : <span className="font-semibold">{availableStock}</span>
+                {exceedsStock ? ` — Quantité supérieure au stock disponible !` : ""}
+              </p>
+            )}
           </div>
           <div className="space-y-2">
             <Label htmlFor="notes" className="text-muted-foreground">
@@ -106,7 +123,7 @@ export function StockMovementDialog({
               id="notes"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Ex: Réapprovisionnement, Perte, etc."
+              placeholder="Saisir le motif du mouvement..."
               className="bg-secondary border-border"
               disabled={isSubmitting}
             />
@@ -114,7 +131,7 @@ export function StockMovementDialog({
           <Button
             type="submit"
             className="w-full bg-primary hover:bg-primary/90 text-primary-foreground mt-4"
-            disabled={isSubmitting}
+            disabled={isSubmitting || exceedsStock}
           >
             {isSubmitting ? "Enregistrement..." : "Confirmer"}
           </Button>

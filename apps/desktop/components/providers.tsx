@@ -3,12 +3,36 @@
 import * as React from "react"
 import { ThemeProvider } from "next-themes"
 import { ErrorBoundary } from "react-error-boundary"
-import { AlertTriangle } from "lucide-react"
+import { AlertTriangle, Check, X, Info } from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
 import { Toaster } from "sonner"
 import { CloudSyncRunner } from "@/components/cloud-sync-runner"
+import {
+  attemptAutoChunkReload,
+  CHUNK_RELOAD_STORAGE_KEY,
+  isChunkLoadError,
+} from "@/components/error-boundary"
 
-function FallbackError({ error, resetErrorBoundary }: { error: any; resetErrorBoundary: (...args: any[]) => void }) {
+export function FallbackError({ error, resetErrorBoundary }: { error: any; resetErrorBoundary: (...args: any[]) => void }) {
+  const chunkError = isChunkLoadError(error)
+
+  React.useEffect(() => {
+    attemptAutoChunkReload(error)
+  }, [error])
+
+  const handleRetry = () => {
+    if (chunkError && typeof window !== "undefined") {
+      try {
+        window.sessionStorage.removeItem(CHUNK_RELOAD_STORAGE_KEY)
+      } catch {
+        // ignore
+      }
+      window.location.reload()
+      return
+    }
+    resetErrorBoundary()
+  }
+
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-background p-4 text-center">
       <AlertTriangle className="w-16 h-16 text-destructive mb-4" />
@@ -17,9 +41,9 @@ function FallbackError({ error, resetErrorBoundary }: { error: any; resetErrorBo
         Le composant applicatif a rencontré un problème. Veuillez rafraîchir la page ou retourner à l'accueil.
       </p>
       <div className="bg-slate-100 p-4 rounded-md mb-6 w-full max-w-lg text-left overflow-auto text-sm text-slate-800">
-        <code>{error.message}</code>
+        <code>{error?.message || String(error || "Erreur inconnue")}</code>
       </div>
-      <Button onClick={resetErrorBoundary}>Réessayer</Button>
+      <Button onClick={handleRetry}>Réessayer</Button>
     </div>
   )
 }
@@ -31,6 +55,16 @@ export function Providers({ children }: { children: React.ReactNode }) {
     if (!hasReportedReady && typeof window !== "undefined" && window.electron?.reportAppReady) {
       hasReportedReady = true;
       window.electron.reportAppReady().catch(() => {});
+    }
+    if (typeof window !== "undefined") {
+      const clearReloadGuard = setTimeout(() => {
+        try {
+          window.sessionStorage.removeItem(CHUNK_RELOAD_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
+      }, 5000);
+      return () => clearTimeout(clearReloadGuard);
     }
   }, []);
 
@@ -79,7 +113,35 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <CloudSyncRunner />
         {children}
       </ErrorBoundary>
-      <Toaster position="top-right" richColors />
+      <Toaster
+        position="bottom-right"
+        offset={20}
+        duration={4000}
+        closeButton
+        richColors
+        icons={{
+          success: (
+            <div className="w-6 h-6 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0">
+              <Check className="w-3.5 h-3.5 stroke-[3]" />
+            </div>
+          ),
+          error: (
+            <div className="w-6 h-6 rounded-full bg-[#dc2626] text-white flex items-center justify-center shrink-0">
+              <X className="w-3.5 h-3.5 stroke-[3]" />
+            </div>
+          ),
+          warning: (
+            <div className="w-6 h-6 rounded-full bg-[#d97706] text-white flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-3.5 h-3.5 stroke-[2.5]" />
+            </div>
+          ),
+          info: (
+            <div className="w-6 h-6 rounded-full bg-[#2563eb] text-white flex items-center justify-center shrink-0">
+              <Info className="w-3.5 h-3.5 stroke-[2.5]" />
+            </div>
+          ),
+        }}
+      />
     </ThemeProvider>
   )
 }

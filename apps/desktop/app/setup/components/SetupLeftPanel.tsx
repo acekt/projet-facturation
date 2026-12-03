@@ -24,7 +24,6 @@ export function SetupLeftPanel({ wizard }: SetupLeftPanelProps) {
     address,
     logo,
     companyCode,
-    computedInvoicePrefix,
     tvaRate,
     cssRate,
     tpsRate,
@@ -34,18 +33,22 @@ export function SetupLeftPanel({ wizard }: SetupLeftPanelProps) {
     bankProgress,
     companyOverallProgress,
     name,
+    username,
     email,
   } = wizard;
 
   const sampleHT = 500000;
-  const sampleTVA = Math.round(sampleHT * (tvaRate / 100));
-  const sampleCSS = Math.round(sampleHT * (cssRate / 100));
-  const sampleTPS = tpsRate > 0 ? Math.round(sampleHT * (tpsRate / 100)) : 0;
+  const isTpsRegime = tpsRate > 0 && tvaRate === 0;
+  const sampleTVA = isTpsRegime ? 0 : Math.round(sampleHT * (tvaRate / 100));
+  const sampleCSS = isTpsRegime ? 0 : Math.round(sampleHT * (cssRate / 100));
+  const sampleTPS = isTpsRegime ? Math.round(sampleHT * (tpsRate / 100)) : 0;
   const sampleTTC = sampleHT + sampleTVA + sampleCSS + sampleTPS;
 
   const formatMoney = (amount: number) => {
-    return new Intl.NumberFormat('fr-FR').format(amount) + ' XAF';
+    return new Intl.NumberFormat('fr-FR').format(amount) + ' FCFA';
   };
+
+  const cleanCode = (companyCode || 'GM').trim().toUpperCase();
 
   return (
     <div className="hidden md:flex flex-col relative w-[44%] lg:w-[40%] xl:w-[38%] h-full bg-gradient-to-br from-primary via-primary/95 to-primary/85 overflow-y-auto p-6 lg:p-7 justify-between select-none border-r border-primary-foreground/10 text-primary-foreground">
@@ -57,8 +60,8 @@ export function SetupLeftPanel({ wizard }: SetupLeftPanelProps) {
               <Image src="/logo.png" alt="Logo Facturier" fill className="object-contain p-1" />
             </div>
             <div>
-              <span className="font-extrabold text-lg tracking-tight text-white block leading-none">Facturier</span>
-              <span className="text-[10px] text-white/70 font-semibold uppercase tracking-wider">Gestion & Facturation CEMAC</span>
+              <span className="font-bold text-lg tracking-tight text-white block leading-none">Facturier</span>
+              <span className="text-[10px] text-white/70 font-semibold uppercase tracking-wider">GESTION & FACTURATION</span>
             </div>
           </div>
           <span className="text-[11px] font-bold text-emerald-300 bg-emerald-400/20 border border-emerald-400/30 px-2.5 py-0.5 rounded-full shadow-xs flex items-center gap-1.5">
@@ -79,7 +82,7 @@ export function SetupLeftPanel({ wizard }: SetupLeftPanelProps) {
                 <Building2 className="w-4 h-4 text-emerald-300" />
                 Dossier Entreprise
               </span>
-              <span className="font-mono text-xs font-extrabold text-emerald-300 bg-emerald-500/20 px-2 py-0.5 rounded-full border border-emerald-400/30">
+              <span className="font-mono text-xs font-bold text-emerald-300 bg-emerald-500/20 px-2 py-0.5 rounded-full border border-emerald-400/30">
                 {companyOverallProgress}%
               </span>
             </div>
@@ -105,7 +108,7 @@ export function SetupLeftPanel({ wizard }: SetupLeftPanelProps) {
                 <div className="flex justify-between text-[11px] font-medium text-white/85">
                   <span className="flex items-center gap-1.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-white/60" />
-                    Régime Fiscal Gabon
+                    Taxes & Facturation
                   </span>
                   <span className="font-mono text-[10px] text-emerald-300 font-semibold">{billingProgress}%</span>
                 </div>
@@ -160,24 +163,25 @@ export function SetupLeftPanel({ wizard }: SetupLeftPanelProps) {
                 <FileText className="w-3.5 h-3.5 text-amber-300" /> Aperçu direct de vos factures
               </span>
               <span className="text-[10px] text-emerald-300 bg-emerald-500/20 px-2 py-0.5 rounded-full border border-emerald-400/30 font-mono">
-                Conforme DGI Gabon
+                Aperçu en direct
               </span>
             </div>
 
             <div className="bg-white text-slate-900 rounded-2xl p-4 shadow-xl border border-white/40 space-y-2.5 relative overflow-hidden">
               <div className="flex items-start justify-between border-b border-slate-100 pb-2.5 relative z-10">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center font-bold text-primary text-sm shrink-0 overflow-hidden shadow-xs">
-                    {logo ? (
-                      <img src={logo} alt="Logo Entreprise" className="w-full h-full object-contain p-1" />
-                    ) : (
-                      <span className="font-extrabold tracking-wider text-primary text-base">
-                        {(companyCode || (companyName || 'FAC').slice(0, 2)).toUpperCase()}
-                      </span>
-                    )}
+                  <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center font-bold text-primary text-sm shrink-0 overflow-hidden shadow-xs relative">
+                    <img
+                      src={logo || '/logo.png'}
+                      alt="Logo Entreprise"
+                      className="w-full h-full object-contain p-1"
+                      onError={(e) => {
+                        (e.target as HTMLElement).style.display = 'none';
+                      }}
+                    />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-sm font-extrabold text-slate-900 leading-tight truncate max-w-[170px]">
+                    <div className="text-sm font-bold text-slate-900 leading-tight truncate max-w-[170px]">
                       {companyName.trim() || 'Votre Entreprise'}
                     </div>
                     <div className="text-[10px] font-bold text-primary flex items-center gap-1.5 mt-0.5">
@@ -200,11 +204,11 @@ export function SetupLeftPanel({ wizard }: SetupLeftPanelProps) {
                 </div>
 
                 <div className="text-right">
-                  <span className="text-[8px] uppercase tracking-wider font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                  <span className="text-[9px] uppercase tracking-wider font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                     Original
                   </span>
                   <div className="text-xs font-mono font-bold text-slate-900 mt-1">
-                    {computedInvoicePrefix}2026-0001
+                    FAC-001/{cleanCode}/2026
                   </div>
                   <div className="text-[9px] text-slate-400">Date: 26/10/2026</div>
                 </div>
@@ -215,23 +219,27 @@ export function SetupLeftPanel({ wizard }: SetupLeftPanelProps) {
                   <span>Prestation / Article d'exemple</span>
                   <span className="font-mono">{formatMoney(sampleHT)}</span>
                 </div>
-                <div className="flex justify-between text-slate-500 text-[9px]">
-                  <span>TVA légale ({tvaRate}%)</span>
-                  <span className="font-mono">{formatMoney(sampleTVA)}</span>
-                </div>
-                <div className="flex justify-between text-slate-500 text-[9px]">
-                  <span>CSS Solidarité ({cssRate}%)</span>
-                  <span className="font-mono">{formatMoney(sampleCSS)}</span>
-                </div>
-                {tpsRate > 0 && (
+                {sampleTVA > 0 && (
+                  <div className="flex justify-between text-slate-500 text-[9px]">
+                    <span>TVA légale ({tvaRate}%)</span>
+                    <span className="font-mono">{formatMoney(sampleTVA)}</span>
+                  </div>
+                )}
+                {sampleCSS > 0 && (
+                  <div className="flex justify-between text-slate-500 text-[9px]">
+                    <span>CSS Solidarité ({cssRate}%)</span>
+                    <span className="font-mono">{formatMoney(sampleCSS)}</span>
+                  </div>
+                )}
+                {sampleTPS > 0 && (
                   <div className="flex justify-between text-slate-500 text-[9px]">
                     <span>TPS Prestations ({tpsRate}%)</span>
                     <span className="font-mono">{formatMoney(sampleTPS)}</span>
                   </div>
                 )}
-                <div className="flex justify-between font-extrabold text-slate-900 pt-1 border-t border-slate-200/60 text-[11px]">
+                <div className="flex justify-between font-bold text-slate-900 pt-1 border-t border-slate-200/60 text-[11px]">
                   <span className="text-primary font-bold">Total Net à Payer</span>
-                  <span className="font-mono text-emerald-600">{formatMoney(sampleTTC)}</span>
+                  <span className="font-mono text-emerald-600 font-bold">{formatMoney(sampleTTC)}</span>
                 </div>
               </div>
 
@@ -239,7 +247,7 @@ export function SetupLeftPanel({ wizard }: SetupLeftPanelProps) {
                 <span className="truncate max-w-[200px]">
                   {bankName.trim() ? `Paiement : ${bankName}` : 'Paiement à réception'}
                 </span>
-                <span className="font-mono text-[8px] text-slate-400">Page 1/1</span>
+                <span className="font-mono text-[9px] text-slate-400">Page 1/1</span>
               </div>
             </div>
           </motion.div>
@@ -261,9 +269,9 @@ export function SetupLeftPanel({ wizard }: SetupLeftPanelProps) {
 
             <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/20 shadow-xl space-y-3">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-400 to-amber-200 text-slate-900 font-extrabold flex items-center justify-center text-base shadow-md">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-400 to-amber-200 text-slate-900 font-bold flex items-center justify-center text-base shadow-md">
                   {name.trim()
-                    ? name.trim().split(' ').map((n) => n[0]).slice(0, 2).join('').toUpperCase()
+                    ? name.trim().split(' ').filter(Boolean).map((n) => n[0]).slice(0, 2).join('').toUpperCase()
                     : 'AD'}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -274,7 +282,7 @@ export function SetupLeftPanel({ wizard }: SetupLeftPanelProps) {
                     {email.trim() || 'admin@votre-entreprise.ga'}
                   </div>
                   <div className="text-[10px] font-semibold text-emerald-300 mt-0.5 flex items-center gap-1">
-                    <Lock className="w-3 h-3" /> Gérant / Super-Administrateur
+                    <Lock className="w-3 h-3" /> @{username.trim() || 'admin'} • Super-Administrateur
                   </div>
                 </div>
               </div>

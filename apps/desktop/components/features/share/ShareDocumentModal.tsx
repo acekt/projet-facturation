@@ -605,7 +605,7 @@ export function ShareDocumentModal({
                       setPhone(e.target.value);
                       if (phoneError) setPhoneError(null);
                     }}
-                    placeholder="Entrez le numéro WhatsApp (ex: +241 77 00 00 00)"
+                    placeholder="Entrez le numéro WhatsApp..."
                     className={phoneError ? "border-destructive focus-visible:ring-destructive" : ""}
                   />
                 </div>
@@ -662,7 +662,7 @@ export function ShareDocumentModal({
                           <Input
                             value={smtpHost}
                             onChange={(e) => setSmtpHost(e.target.value)}
-                            placeholder="smtp.gmail.com"
+                            placeholder="Entrez l'hôte du serveur SMTP"
                             className="h-8 text-xs"
                           />
                         </div>
@@ -672,7 +672,7 @@ export function ShareDocumentModal({
                             type="number"
                             value={smtpPort}
                             onChange={(e) => setSmtpPort(Number(e.target.value) || 587)}
-                            placeholder="587"
+                            placeholder="Entrez le port SMTP"
                             className="h-8 text-xs"
                           />
                         </div>
@@ -681,7 +681,7 @@ export function ShareDocumentModal({
                           <Input
                             value={smtpUser}
                             onChange={(e) => setSmtpUser(e.target.value)}
-                            placeholder="contact@entreprise.ga"
+                            placeholder="Entrez l'adresse email d'expédition"
                             className="h-8 text-xs"
                           />
                         </div>
@@ -731,7 +731,7 @@ export function ShareDocumentModal({
                       setEmail(e.target.value);
                       if (emailError) setEmailError(null);
                     }}
-                    placeholder="client@entreprise.com"
+                    placeholder="Saisir l'adresse email du destinataire..."
                     className={emailError ? "border-destructive focus-visible:ring-destructive" : ""}
                   />
                   {emailError && (

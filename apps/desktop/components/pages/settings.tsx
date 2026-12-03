@@ -107,10 +107,33 @@ export function SettingsPage() {
     )
   }
 
-  const hasCompanyErrors = !!(errors.companyName || errors.legalForm || errors.email || errors.phone || errors.nif || errors.rccm || errors.address || errors.logo)
-  const hasBillingErrors = !!(errors.tvaRate || errors.cssRate || errors.tpsRate || errors.companyCode || errors.quotePrefix || errors.invoicePrefix || errors.mentionsLegales)
-  const hasBankErrors = !!(errors.bankName || errors.bankAgency || errors.accountNumber || errors.swiftCode || errors.iban)
-  const hasSecurityErrors = !!errors.sessionTimeout
+  const hasCompanyErrors = Boolean(
+    errors.companyName?.length ||
+    errors.legalForm?.length ||
+    errors.email?.length ||
+    errors.phone?.length ||
+    errors.nif?.length ||
+    errors.rccm?.length ||
+    errors.address?.length ||
+    errors.logo?.length
+  )
+  const hasBillingErrors = Boolean(
+    errors.tvaRate?.length ||
+    errors.cssRate?.length ||
+    errors.tpsRate?.length ||
+    errors.companyCode?.length ||
+    errors.quotePrefix?.length ||
+    errors.invoicePrefix?.length ||
+    errors.mentionsLegales?.length
+  )
+  const hasBankErrors = Boolean(
+    errors.bankName?.length ||
+    errors.bankAgency?.length ||
+    errors.accountNumber?.length ||
+    errors.swiftCode?.length ||
+    errors.iban?.length
+  )
+  const hasSecurityErrors = Boolean(errors.sessionTimeout?.length)
 
   return (
     <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
@@ -172,7 +195,7 @@ export function SettingsPage() {
         </div>
 
         {/* Zone de contenu scrollable sur toute la largeur */}
-        <div className="flex-1 overflow-y-auto min-h-0 pt-6 pr-2 pb-6">
+        <div className="flex-1 overflow-y-auto min-h-0 pt-4 pr-2 pb-10">
           <TabsContent value="company" className="mt-0 outline-none">
             <CompanySettingsTab
               formData={formData}

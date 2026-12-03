@@ -1,16 +1,35 @@
 "use client"
 
 import * as React from "react"
-import { Package, AlertTriangle, ArrowDown, ArrowUp, Activity, DownloadCloud } from "lucide-react"
+import { Package, AlertTriangle, ArrowDown, ArrowUp, Activity, DownloadCloud, Filter } from "lucide-react"
 import { useStore } from "@/lib/store"
 import { PageHeader } from "@/components/features/common/PageHeader"
 import { SortSelect } from "@/components/features/common/SortSelect"
 import { SearchBar } from "@workspace/ui/components/search-bar"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui/components/select"
 import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card"
 import { Button } from "@workspace/ui/components/button"
+import {
+  DataTable,
+  DataTableHead,
+  DataTableBody,
+  DataTableRow,
+  DataTableHeaderCell,
+  DataTableCell,
+  TruncatedTextCell,
+  AmountCell,
+  ActionsCell,
+} from "@workspace/ui/components/data-table"
 import { Pagination } from "@workspace/ui/components/pagination-custom"
 import { cn, formatCurrency } from "@/lib/utils"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
+import { useCommandFilter } from "@/lib/command-navigation"
 import { getStockCatalog } from "@/app/actions/stock.actions"
 import { StockMovementDialog } from "./stock/StockMovementDialog"
 import { StockHistoryDialog } from "./stock/StockHistoryDialog"
@@ -30,7 +49,7 @@ function getPhysicalStockTitle(item: { name: string; stockItemName?: string | nu
 
 type StockSortOption = "name_asc" | "stock_asc" | "stock_desc" | "value_desc"
 
-const ITEMS_PER_PAGE = 12
+const ITEMS_PER_PAGE = 9
 
 export function StockPage() {
   const cachedCatalog = useStore((state) => state.stockCatalog)
@@ -41,6 +60,11 @@ export function StockPage() {
   const [searchQuery, setSearchQuery] = React.useState("")
   const debouncedSearch = useDebouncedValue(searchQuery, 200)
   const [filter, setFilter] = React.useState<"all" | "in_stock" | "low_stock" | "out_of_stock">("all")
+  useCommandFilter("stock", setSearchQuery, (status) => {
+    if (["all", "in_stock", "low_stock", "out_of_stock"].includes(status)) {
+      setFilter(status as "all" | "in_stock" | "low_stock" | "out_of_stock")
+    }
+  })
   const [sortBy, setSortBy] = React.useState<string>("recent")
   const [currentPage, setCurrentPage] = React.useState(1)
 
@@ -49,7 +73,8 @@ export function StockPage() {
     type: "INVENTORY_IN" | "INVENTORY_OUT" | null
     serviceId: string | null
     serviceName: string
-  }>({ isOpen: false, type: null, serviceId: null, serviceName: "" })
+    availableStock?: number
+  }>({ isOpen: false, type: null, serviceId: null, serviceName: "", availableStock: 0 })
   const [historyDialog, setHistoryDialog] = React.useState<{
     isOpen: boolean
     serviceId: string | null
@@ -64,6 +89,11 @@ export function StockPage() {
   }, [cachedCatalog])
 
   const loadCatalog = React.useCallback(async (force = false) => {
+    const state = useStore.getState()
+    if (!force && state.stockCatalog.length > 0 && state.lastStockFetchAt && Date.now() - state.lastStockFetchAt < 60_000) {
+      setCatalog(state.stockCatalog)
+      return
+    }
     const res = await getStockCatalog()
     if (res.success && res.data) {
       React.startTransition(() => {
@@ -139,7 +169,10 @@ export function StockPage() {
     }
   }, [currentPage, totalPages])
 
-  const totalValue = catalog.reduce((sum, item) => sum + item.stockQuantity * item.unitPrice, 0)
+  const totalValue = catalog.reduce(
+    (sum, item) => sum + Math.max(0, Number(item.stockQuantity) || 0) * Math.round(Number(item.unitPrice) || 0),
+    0
+  )
   const lowStockCount = catalog.filter(
     (item) => item.stockQuantity <= item.minStockAlert && item.stockQuantity > 0
   ).length
@@ -148,8 +181,8 @@ export function StockPage() {
   const [isExportModalOpen, setIsExportModalOpen] = React.useState(false)
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="shrink-0 pb-4 border-b border-border bg-background z-10 space-y-4">
+    <div className="flex flex-col h-full overflow-hidden gap-4">
+      <div className="shrink-0 bg-background z-10">
         <PageHeader
           title="Gestion de Stock"
           description="Gérez et suivez le stock physique de vos équipements et articles"
@@ -163,197 +196,163 @@ export function StockPage() {
             </Button>
           }
         />
-
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-          <div className="flex-1">
-            <SearchBar
-              placeholder="Rechercher un article en stock ou un service lié..."
-              value={searchQuery}
-              onChange={setSearchQuery}
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-              <button
-                type="button"
-                onClick={() => setFilter("all")}
-                className={cn(
-                  "px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-1.5",
-                  filter === "all"
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "bg-muted/60 text-muted-foreground hover:bg-muted"
-                )}
-              >
-                <span>Tous</span>
-                <span
-                  className={cn(
-                    "px-1.5 py-0.5 rounded-full tabular-nums text-[10px] font-semibold",
-                    filter === "all"
-                      ? "bg-primary-foreground/20 text-primary-foreground"
-                      : "bg-background/80 text-foreground"
-                  )}
-                >
-                  {catalog.length}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilter("in_stock")}
-                className={cn(
-                  "px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-1.5",
-                  filter === "in_stock"
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "bg-muted/60 text-muted-foreground hover:bg-muted"
-                )}
-              >
-                <span>En stock</span>
-                <span
-                  className={cn(
-                    "px-1.5 py-0.5 rounded-full tabular-nums text-[10px] font-semibold",
-                    filter === "in_stock"
-                      ? "bg-primary-foreground/20 text-primary-foreground"
-                      : "bg-background/80 text-foreground"
-                  )}
-                >
-                  {catalog.filter((item) => item.stockQuantity > item.minStockAlert).length}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilter("low_stock")}
-                className={cn(
-                  "px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-1.5",
-                  filter === "low_stock"
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "bg-muted/60 text-muted-foreground hover:bg-muted"
-                )}
-              >
-                <span>Stock faible</span>
-                <span
-                  className={cn(
-                    "px-1.5 py-0.5 rounded-full tabular-nums text-[10px] font-semibold",
-                    filter === "low_stock"
-                      ? "bg-primary-foreground/20 text-primary-foreground"
-                      : "bg-background/80 text-foreground"
-                  )}
-                >
-                  {lowStockCount}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilter("out_of_stock")}
-                className={cn(
-                  "px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-1.5",
-                  filter === "out_of_stock"
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "bg-muted/60 text-muted-foreground hover:bg-muted"
-                )}
-              >
-                <span>Rupture</span>
-                <span
-                  className={cn(
-                    "px-1.5 py-0.5 rounded-full tabular-nums text-[10px] font-semibold",
-                    filter === "out_of_stock"
-                      ? "bg-primary-foreground/20 text-primary-foreground"
-                      : "bg-background/80 text-foreground"
-                  )}
-                >
-                  {outOfStockCount}
-                </span>
-              </button>
-            </div>
-
-            <SortSelect
-              value={sortBy}
-              onValueChange={(val) => setSortBy(val)}
-              type="quantity"
-            />
-          </div>
-        </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto min-h-0 pt-4 pr-1 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 shrink-0">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Références suivies</CardTitle>
-              <Package className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold tabular-nums">{catalog.length}</div>
-            </CardContent>
-          </Card>
+      {/* 4 KPIs ultra-compacts */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 shrink-0">
+        <Card className="bg-card border border-border rounded-xl shadow-xs p-3.5 py-2.5 shrink-0 flex flex-col justify-between">
+          <div className="flex flex-row items-center justify-between pb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Références suivies</span>
+            <Package className="h-4 w-4 text-muted-foreground shrink-0" />
+          </div>
+          <div>
+            <div className="text-2xl font-bold font-sans tabular-nums text-foreground">{catalog.length}</div>
+            <p className="text-xs text-muted-foreground mt-0.5">Articles catalogués avec suivi</p>
+          </div>
+        </Card>
 
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Stock faible</CardTitle>
-              <AlertTriangle className="h-4 w-4 text-amber-500" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-amber-600 tabular-nums">{lowStockCount}</div>
-            </CardContent>
-          </Card>
+        <Card className="bg-card border border-border rounded-xl shadow-xs p-3.5 py-2.5 shrink-0 flex flex-col justify-between">
+          <div className="flex flex-row items-center justify-between pb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Stock faible</span>
+            <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
+          </div>
+          <div>
+            <div className="text-2xl font-bold font-sans text-amber-600 tabular-nums">{lowStockCount}</div>
+            <p className="text-xs text-muted-foreground mt-0.5">Seuil d'alerte atteint ou dépassé</p>
+          </div>
+        </Card>
 
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Ruptures de stock</CardTitle>
-              <AlertTriangle className="h-4 w-4 text-destructive" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-destructive tabular-nums">{outOfStockCount}</div>
-            </CardContent>
-          </Card>
+        <Card className="bg-card border border-border rounded-xl shadow-xs p-3.5 py-2.5 shrink-0 flex flex-col justify-between">
+          <div className="flex flex-row items-center justify-between pb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Ruptures de stock</span>
+            <AlertTriangle className="h-4 w-4 text-destructive shrink-0" />
+          </div>
+          <div>
+            <div className="text-2xl font-bold font-sans text-destructive tabular-nums">{outOfStockCount}</div>
+            <p className="text-xs text-muted-foreground mt-0.5">Réapprovisionnement immédiat requis</p>
+          </div>
+        </Card>
 
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Valeur totale (FCFA)</CardTitle>
-              <Activity className="h-4 w-4 text-primary" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-primary whitespace-nowrap tabular-nums">
-                {formatCurrency(totalValue)}
+        <Card className="bg-card border border-border rounded-xl shadow-xs p-3.5 py-2.5 shrink-0 flex flex-col justify-between">
+          <div className="flex flex-row items-center justify-between pb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Valeur totale (FCFA)</span>
+            <Activity className="h-4 w-4 text-primary shrink-0" />
+          </div>
+          <div>
+            <div className="text-2xl font-bold font-sans text-primary whitespace-nowrap tabular-nums tracking-normal">
+              {formatCurrency(totalValue)}
+            </div>
+            <p className="text-xs text-muted-foreground mt-0.5">Valorisation marchande du stock</p>
+          </div>
+        </Card>
+      </div>
+
+      {/* Conteneur Tableau Pleine Hauteur */}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden pb-1">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="p-3.5 sm:p-4 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
+            <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 w-full">
+              <div className="relative flex-1 min-w-[240px]">
+                <SearchBar
+                  placeholder="Rechercher un article en stock ou un service lié..."
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  className="w-full"
+                />
               </div>
-            </CardContent>
-          </Card>
-        </div>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <Select
+                  value={filter}
+                  onValueChange={(value) =>
+                    setFilter(value as "all" | "in_stock" | "low_stock" | "out_of_stock")
+                  }
+                >
+                  <SelectTrigger
+                    aria-label="Filtrer par état de stock"
+                    className="w-full sm:w-[215px] h-10 rounded-xl bg-card border-border text-xs font-medium"
+                  >
+                    <div className="flex items-center gap-2 truncate">
+                      <Filter className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                      <SelectValue placeholder="Tous les articles" />
+                    </div>
+                  </SelectTrigger>
+                  <SelectContent className="bg-card border-border">
+                    <SelectItem value="all" className="text-xs font-medium">
+                      Tous ({catalog.length})
+                    </SelectItem>
+                    <SelectItem value="in_stock" className="text-xs">
+                      En stock ({catalog.filter((item) => item.stockQuantity > item.minStockAlert).length})
+                    </SelectItem>
+                    <SelectItem value="low_stock" className="text-xs">
+                      Stock faible ({lowStockCount})
+                    </SelectItem>
+                    <SelectItem value="out_of_stock" className="text-xs">
+                      Rupture ({outOfStockCount})
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
 
-        <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-muted text-muted-foreground sticky top-0 z-10">
-              <tr>
-                <th className="p-4 font-medium">Article en stock</th>
-                <th className="p-4 font-medium">Quantité</th>
-                <th className="p-4 font-medium">Alerte</th>
-                <th className="p-4 font-medium">Unité</th>
-                <th className="p-4 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {paginatedCatalog.map((item) => {
-                const physicalTitle = getPhysicalStockTitle(item)
-                return (
-                  <tr key={item.id} className="border-t hover:bg-muted/20 transition-colors">
-                    <td className="p-4">
-                      <div className="font-semibold text-foreground">{physicalTitle}</div>
-                      <div className="text-xs text-muted-foreground mt-0.5">
-                        Service lié : {item.name}
-                      </div>
-                    </td>
-                    <td className="p-4 font-bold tabular-nums">{item.stockQuantity}</td>
-                    <td className="p-4 text-muted-foreground tabular-nums">{item.minStockAlert}</td>
-                    <td className="p-4 text-muted-foreground">{item.unit || "Unité"}</td>
-                    <td className="p-4 text-right flex justify-end gap-2">
+                <SortSelect
+                  value={sortBy}
+                  onValueChange={(val) => setSortBy(val)}
+                  type="quantity"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <DataTable>
+          <DataTableHead>
+            <DataTableRow className="hover:bg-transparent">
+              <DataTableHeaderCell className="py-2">Article en stock</DataTableHeaderCell>
+              <DataTableHeaderCell align="right" className="py-2">Quantité</DataTableHeaderCell>
+              <DataTableHeaderCell align="right" className="py-2">Alerte</DataTableHeaderCell>
+              <DataTableHeaderCell className="py-2">Unité</DataTableHeaderCell>
+              <DataTableHeaderCell align="right" className="py-2">Prix unitaire</DataTableHeaderCell>
+              <DataTableHeaderCell align="right" className="py-2">Valorisation</DataTableHeaderCell>
+              <DataTableHeaderCell align="right" className="py-2">Actions</DataTableHeaderCell>
+            </DataTableRow>
+          </DataTableHead>
+          <DataTableBody>
+            {paginatedCatalog.map((item) => {
+              const physicalTitle = getPhysicalStockTitle(item)
+              const unitPrice = Math.round(Number(item.unitPrice) || 0)
+              const valuation = Math.max(0, Number(item.stockQuantity) || 0) * unitPrice
+              return (
+                <DataTableRow key={item.id}>
+                  <TruncatedTextCell className="py-2" title={`${physicalTitle} — Service lié : ${item.name}`}>
+                    <div className="font-semibold text-foreground leading-tight">{physicalTitle}</div>
+                    <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                      Service lié : {item.name}
+                    </div>
+                  </TruncatedTextCell>
+                  <DataTableCell align="right" className="py-2 font-mono font-bold tabular-nums whitespace-nowrap">
+                    {item.stockQuantity}
+                  </DataTableCell>
+                  <DataTableCell align="right" className="py-2 font-mono text-muted-foreground tabular-nums whitespace-nowrap">
+                    {item.minStockAlert}
+                  </DataTableCell>
+                  <DataTableCell className="py-2 text-muted-foreground whitespace-nowrap">
+                    {item.unit || "Unité"}
+                  </DataTableCell>
+                  <AmountCell className="py-2" amount={unitPrice} />
+                  <AmountCell className="py-2" amount={valuation} />
+                  <ActionsCell className="py-2">
+                    <div className="inline-flex items-center justify-end gap-1.5">
                       <Button
                         variant="outline"
                         size="sm"
                         className="gap-1 hover:bg-destructive hover:text-destructive-foreground cursor-pointer"
+                        disabled={item.stockQuantity <= 0}
+                        title={item.stockQuantity <= 0 ? "Stock épuisé (Rupture)" : "Enregistrer une sortie de stock"}
                         onClick={() =>
                           setMovementDialog({
                             isOpen: true,
                             type: "INVENTORY_OUT",
                             serviceId: item.id,
                             serviceName: physicalTitle,
+                            availableStock: Number(item.stockQuantity) || 0,
                           })
                         }
                       >
@@ -369,6 +368,7 @@ export function StockPage() {
                             type: "INVENTORY_IN",
                             serviceId: item.id,
                             serviceName: physicalTitle,
+                            availableStock: Number(item.stockQuantity) || 0,
                           })
                         }
                       >
@@ -389,26 +389,28 @@ export function StockPage() {
                       >
                         Historique
                       </Button>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-          {filteredCatalog.length === 0 && (
-            <div className="p-8 text-center text-muted-foreground">
-              Aucun article ne correspond à votre recherche.
-            </div>
-          )}
-        </div>
-      </div>
+                    </div>
+                  </ActionsCell>
+                </DataTableRow>
+              )
+            })}
+          </DataTableBody>
+        </DataTable>
+        {filteredCatalog.length === 0 && (
+          <div className="p-8 text-center text-muted-foreground rounded-xl border border-border bg-card">
+            Aucun article ne correspond à votre recherche.
+          </div>
+        )}
+          </div>
 
-      <div className="shrink-0 pt-3 border-t border-border bg-background">
-        <Pagination
-          currentPage={safePage}
-          totalPages={totalPages}
-          onPageChange={setCurrentPage}
-        />
+          <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40 shrink-0 flex items-center justify-between">
+            <Pagination
+              currentPage={safePage}
+              totalPages={totalPages}
+              onPageChange={setCurrentPage}
+            />
+          </div>
+        </div>
       </div>
 
       <StockMovementDialog
@@ -417,6 +419,7 @@ export function StockPage() {
         serviceId={movementDialog.serviceId}
         serviceName={movementDialog.serviceName}
         type={movementDialog.type}
+        availableStock={movementDialog.availableStock}
         onSuccess={() => void loadCatalog(true)}
       />
 

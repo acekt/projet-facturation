@@ -10,6 +10,7 @@ import {
   Eye,
   Info,
   Send,
+  Banknote,
 } from "lucide-react"
 import { ShareDocumentModal } from "@/components/features/share/ShareDocumentModal"
 import { Card, CardContent } from "@workspace/ui/components/card"
@@ -22,6 +23,19 @@ import {
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu"
 import { StatusBadge, getInvoiceStatusVariant } from "@workspace/ui/components/status-badge"
+import {
+  DataTable,
+  DataTableHead,
+  DataTableBody,
+  DataTableRow,
+  DataTableHeaderCell,
+  DataTableCell,
+  ReferenceCell,
+  DateCell,
+  TruncatedTextCell,
+  AmountCell,
+  ActionsCell,
+} from "@workspace/ui/components/data-table"
 import type { CreditNote, Invoice } from "@/lib/store"
 import { formatCurrency, formatDate, cn } from "@/lib/utils"
 import { resolveCreditNoteInvoiceNumber } from "@/lib/utils/excel-export"
@@ -52,6 +66,9 @@ export function getEffectiveCreditNoteCategory(
   if (st === "cancelled" || st === "annule") {
     return "cancelled"
   }
+  if (st === "open" || st === "pending" || st === "en_attente" || st === "a_rembourser") {
+    return "open"
+  }
   const nature = getCreditNoteNatureInfo(note, invoiceInfo)
   const remaining = (note as any).remainingAmount
   const settlementType = ((note as any).settlementType || "").toUpperCase()
@@ -72,9 +89,19 @@ export function getCreditNoteNatureInfo(
   note: CreditNote,
   invoiceInfo?: InvoiceStatusInfo | null
 ): CreditNoteNatureInfo {
+  const st = (note.status || "").toLowerCase()
   const reason = (note.reason || "").toLowerCase()
   const isExplicitRefund = reason.includes("remboursement") || reason.includes("remboursé")
   const isExplicitCredit = reason.includes("crédit") || reason.includes("valoir") || reason.includes("avance")
+
+  if (st === "open" || st === "pending" || st === "en_attente" || st === "a_rembourser") {
+    return {
+      type: "refund",
+      label: "En attente / À rembourser",
+      badgeClass: "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/20",
+      description: "Avoir en attente de remboursement ou d'imputation.",
+    }
+  }
 
   if (isExplicitRefund) {
     return {
@@ -119,6 +146,7 @@ interface CreditNoteViewsProps {
   onViewDetails: (note: CreditNote) => void
   onPreview: (note: CreditNote) => void
   onDownloadPDF: (note: CreditNote) => void
+  onRefund?: (note: CreditNote) => void
 }
 
 interface CreditNoteActionDropdownProps {
@@ -127,6 +155,7 @@ interface CreditNoteActionDropdownProps {
   onPreview: (note: CreditNote) => void
   onDownloadPDF: (note: CreditNote) => void
   onShare: (note: CreditNote) => void
+  onRefund?: (note: CreditNote) => void
   isDownloading: string | null
 }
 
@@ -136,8 +165,10 @@ function CreditNoteActionDropdown({
   onPreview,
   onDownloadPDF,
   onShare,
+  onRefund,
   isDownloading,
 }: CreditNoteActionDropdownProps) {
+  const isOpenNote = (note.status || "").toLowerCase() === "open"
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -150,7 +181,7 @@ function CreditNoteActionDropdown({
           <span className="sr-only">Actions de l'avoir</span>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56 bg-card border-border shadow-lg p-1.5 rounded-xl">
+      <DropdownMenuContent align="end" className="w-60 bg-card border-border shadow-lg p-1.5 rounded-xl">
         <DropdownMenuItem
           className="gap-2.5 cursor-pointer font-medium"
           onClick={() => setTimeout(() => { onViewDetails(note) }, 0)}
@@ -163,6 +194,14 @@ function CreditNoteActionDropdown({
         >
           <Eye className="w-4 h-4 text-muted-foreground" /> Aperçu du document (A4)
         </DropdownMenuItem>
+        {isOpenNote && onRefund && (
+          <DropdownMenuItem
+            className="gap-2.5 cursor-pointer font-semibold text-amber-700 dark:text-amber-400 focus:text-amber-700"
+            onClick={() => setTimeout(() => { onRefund(note) }, 0)}
+          >
+            <Banknote className="w-4 h-4 text-amber-600" /> Rembourser au client (Décaissement)
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           className="gap-2.5 cursor-pointer"
           onClick={() => setTimeout(() => { onDownloadPDF(note) }, 0)}
@@ -190,48 +229,51 @@ export function CreditNoteViews({
   onViewDetails,
   onPreview,
   onDownloadPDF,
+  onRefund,
 }: CreditNoteViewsProps) {
   const [sharingCreditNote, setSharingCreditNote] = React.useState<CreditNote | null>(null)
 
   if (viewFormat === "table") {
     return (
       <>
-      <div className="flex-1 flex flex-col min-h-0 bg-card rounded-2xl border border-border overflow-hidden shadow-sm">
-        <div className="flex-1 overflow-auto min-h-0">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-secondary/40 text-muted-foreground uppercase text-[11px] font-semibold sticky top-0 z-10 border-b border-border">
-              <tr>
-                <th className="px-6 py-3.5">Numéro</th>
-                <th className="px-6 py-3.5">Client</th>
-                <th className="px-6 py-3.5">Facture liée</th>
-                <th className="px-6 py-3.5">Statut Avoir</th>
-                <th className="px-6 py-3.5">Nouveau solde facture</th>
-                <th className="px-6 py-3.5 text-right">Montant Avoir</th>
-                <th className="px-6 py-3.5">Date</th>
-                <th className="px-6 py-3.5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/40">
+      <div className="flex-1 flex flex-col min-h-0">
+        <div className="flex-1 overflow-auto min-h-0 pb-2">
+          <DataTable>
+            <DataTableHead>
+              <DataTableRow className="hover:bg-transparent">
+                <DataTableHeaderCell>Numéro</DataTableHeaderCell>
+                <DataTableHeaderCell>Client</DataTableHeaderCell>
+                <DataTableHeaderCell>Facture liée</DataTableHeaderCell>
+                <DataTableHeaderCell>Statut Avoir</DataTableHeaderCell>
+                <DataTableHeaderCell>Nouveau solde facture</DataTableHeaderCell>
+                <DataTableHeaderCell align="right">Montant Avoir</DataTableHeaderCell>
+                <DataTableHeaderCell>Date</DataTableHeaderCell>
+                <DataTableHeaderCell align="right">Actions</DataTableHeaderCell>
+              </DataTableRow>
+            </DataTableHead>
+            <DataTableBody>
               {creditNotes.map((note) => {
                 const invoiceInfo = getInvoiceStatusInfo(note.invoiceId)
                 const nature = getCreditNoteNatureInfo(note, invoiceInfo)
                 return (
-                  <tr key={note.id} className="hover:bg-secondary/20 transition-colors">
-                    <td className="px-6 py-4 font-mono font-medium text-foreground whitespace-nowrap">
+                  <DataTableRow key={note.id}>
+                    <ReferenceCell className="font-semibold text-foreground">
                       {note.number}
-                    </td>
-                    <td className="px-6 py-4 font-medium text-foreground">{note.clientName}</td>
-                    <td className="px-6 py-4 font-mono text-muted-foreground text-xs whitespace-nowrap">
+                    </ReferenceCell>
+                    <TruncatedTextCell className="font-medium text-foreground">
+                      {note.clientName}
+                    </TruncatedTextCell>
+                    <ReferenceCell className="text-muted-foreground">
                       {resolveCreditNoteInvoiceNumber(note, undefined, invoiceInfo)}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
+                    </ReferenceCell>
+                    <DataTableCell className="whitespace-nowrap">
                       <Badge className={cn("font-semibold text-xs border", nature.badgeClass)}>
                         {nature.label}
                       </Badge>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
+                    </DataTableCell>
+                    <DataTableCell className="whitespace-nowrap">
                       {invoiceInfo ? (
-                        <div className="flex items-center gap-1.5 text-xs font-mono">
+                        <div className="flex items-center gap-1.5 text-xs font-mono tabular-nums">
                           <span className="text-muted-foreground">Reste :</span>
                           <span className={invoiceInfo.remainingAmount === 0 ? "text-emerald-600 font-semibold" : "text-foreground font-semibold"}>
                             {formatCurrency(invoiceInfo.remainingAmount)}
@@ -240,39 +282,47 @@ export function CreditNoteViews({
                       ) : (
                         <span className="text-muted-foreground text-xs">—</span>
                       )}
-                    </td>
-                    <td className="px-6 py-4 text-right whitespace-nowrap font-medium text-primary tabular-nums">
+                    </DataTableCell>
+                    <AmountCell className="text-primary">
                       {formatCurrency(note.total)}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-muted-foreground tabular-nums">
+                    </AmountCell>
+                    <DateCell>
                       {formatDate(note.date)}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-right">
+                    </DateCell>
+                    <ActionsCell>
                       <CreditNoteActionDropdown
                         note={note}
                         onViewDetails={onViewDetails}
                         onPreview={onPreview}
                         onDownloadPDF={onDownloadPDF}
                         onShare={setSharingCreditNote}
+                        onRefund={onRefund}
                         isDownloading={isDownloading}
                       />
-                    </td>
-                  </tr>
+                    </ActionsCell>
+                  </DataTableRow>
                 )
               })}
-            </tbody>
-          </table>
+              {creditNotes.length === 0 && (
+                <DataTableRow className="hover:bg-transparent">
+                  <DataTableCell colSpan={8} className="py-12 text-center">
+                    <div className="flex flex-col items-center justify-center text-center px-4">
+                      <div className="w-14 h-14 bg-muted/70 rounded-full flex items-center justify-center mx-auto mb-4">
+                        <RefreshCcw className="w-7 h-7 text-muted-foreground opacity-60" />
+                      </div>
+                      <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                        Aucun avoir trouvé
+                      </h3>
+                      <p className="text-sm font-normal text-slate-500 dark:text-slate-400 max-w-md text-center mx-auto mt-1.5 leading-relaxed">
+                        Les notes d&apos;avoir permettent d&apos;annuler ou de rectifier partiellement une facture existante. Créez un avoir depuis le bouton « Nouvel avoir » ou depuis une facture.
+                      </p>
+                    </div>
+                  </DataTableCell>
+                </DataTableRow>
+              )}
+            </DataTableBody>
+          </DataTable>
         </div>
-        {creditNotes.length === 0 && (
-          <div className="py-16 text-center">
-            <h3 className="text-base font-semibold text-foreground tracking-tight">
-              Aucun avoir émis
-            </h3>
-            <p className="text-sm text-muted-foreground mt-1 max-w-md mx-auto">
-              Les notes d&apos;avoir permettent d&apos;annuler ou de rectifier partiellement une facture existante. Créez un avoir depuis le bouton « Nouvel avoir » ou depuis une facture.
-            </p>
-          </div>
-        )}
       </div>
       {sharingCreditNote && (
         <ShareDocumentModal
@@ -346,6 +396,7 @@ export function CreditNoteViews({
                             onPreview={onPreview}
                             onDownloadPDF={onDownloadPDF}
                             onShare={setSharingCreditNote}
+                            onRefund={onRefund}
                             isDownloading={isDownloading}
                           />
                         </div>
@@ -356,11 +407,14 @@ export function CreditNoteViews({
               )
             })
           ) : (
-            <div className="text-center py-20 bg-card rounded-2xl border border-dashed border-border">
-              <h3 className="text-lg font-semibold text-foreground tracking-tight uppercase">
-                Aucun avoir émis
+            <div className="flex flex-col items-center justify-center text-center py-12 px-4">
+              <div className="w-14 h-14 bg-muted/70 rounded-full flex items-center justify-center mx-auto mb-4">
+                <RefreshCcw className="w-7 h-7 text-muted-foreground opacity-60" />
+              </div>
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Aucun avoir trouvé
               </h3>
-              <p className="text-muted-foreground mt-1">
+              <p className="text-sm font-normal text-slate-500 dark:text-slate-400 max-w-md text-center mx-auto mt-1.5 leading-relaxed">
                 Créez un avoir depuis le bouton « Nouvel avoir » ou depuis le menu d&apos;une facture.
               </p>
             </div>
@@ -407,6 +461,7 @@ export function CreditNoteViews({
                         onPreview={onPreview}
                         onDownloadPDF={onDownloadPDF}
                         onShare={setSharingCreditNote}
+                        onRefund={onRefund}
                         isDownloading={isDownloading}
                       />
                     </div>
@@ -447,11 +502,14 @@ export function CreditNoteViews({
             )
           })
         ) : (
-          <div className="col-span-full text-center py-20 bg-card rounded-2xl border border-dashed border-border">
-            <h3 className="text-lg font-semibold text-foreground tracking-tight uppercase">
-              Aucun avoir émis
+          <div className="col-span-full flex flex-col items-center justify-center text-center py-12 px-4">
+            <div className="w-14 h-14 bg-muted/70 rounded-full flex items-center justify-center mx-auto mb-4">
+              <RefreshCcw className="w-7 h-7 text-muted-foreground opacity-60" />
+            </div>
+            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              Aucun avoir trouvé
             </h3>
-            <p className="text-muted-foreground mt-1">
+            <p className="text-sm font-normal text-slate-500 dark:text-slate-400 max-w-md text-center mx-auto mt-1.5 leading-relaxed">
               Créez un avoir depuis le bouton « Nouvel avoir » ou depuis le menu d&apos;une facture.
             </p>
           </div>
