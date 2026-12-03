@@ -13,6 +13,9 @@ import { migration0008 } from './0008_smtp_settings';
 import { migration0009 } from './0009_ux_stock_audit_ledger_excellence';
 import { migration0010 } from './0010_high_load_indexes';
 import { migration0011 } from './0011_smtp_from_email';
+import { migration0012 } from './0012_sync_conflicts';
+import { migration0013 } from './0013_settings_tenant_id';
+import { migration0014 } from './0014_normalize_document_statuses';
 
 export const ALL_MIGRATIONS: Migration[] = [
   migration0001,
@@ -26,12 +29,15 @@ export const ALL_MIGRATIONS: Migration[] = [
   migration0009,
   migration0010,
   migration0011,
+  migration0012,
+  migration0013,
+  migration0014,
 ];
 
 /**
  * Crée une copie de sauvegarde horodatée avant d'appliquer une migration sur fichier disque.
  */
-function createPreMigrationBackup(dbPath: string, targetVersion: number): string | null {
+function createPreMigrationBackup(db: Database.Database, dbPath: string, targetVersion: number): string | null {
   try {
     if (!dbPath || dbPath === ':memory:' || !fs.existsSync(dbPath)) {
       return null;
@@ -50,7 +56,10 @@ function createPreMigrationBackup(dbPath: string, targetVersion: number): string
     const backupName = `${basename}.pre-mig-v${targetVersion}-${timestamp}${ext}`;
     const backupPath = path.join(backupsDir, backupName);
 
-    fs.copyFileSync(dbPath, backupPath);
+    // Sauvegarde cohérente incluant le journal WAL (Mission 06, ADR-0089) : VACUUM INTO lit la base
+    // par la connexion ouverte, contrairement à la copie du seul fichier principal qui perdait
+    // les transactions non encore reportées depuis le WAL.
+    db.exec(`VACUUM INTO '${backupPath.replace(/'/g, "''")}'`);
 
     // Vérification intégrité de la copie
     const check = new Database(backupPath, { readonly: true });
@@ -88,7 +97,7 @@ export function runMigrations(db: Database.Database, dbPath?: string): { initial
 
   for (const mig of pending) {
     if (dbPath) {
-      const backup = createPreMigrationBackup(dbPath, mig.version);
+      const backup = createPreMigrationBackup(db, dbPath, mig.version);
       if (backup) {
         console.log(`[migrations] Sauvegarde pré-migration v${mig.version} créée : ${backup}`);
       }

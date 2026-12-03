@@ -156,6 +156,8 @@ export type InvoiceStatus =
   | 'PAID'
   | 'PARTIALLY_PAID'
   | 'UNPAID'
+  /** Écriture canonique du statut « annulée » (mission 09, lot 2) ; 'cancelled' reste admis pour les données anciennes. */
+  | 'CANCELLED'
   | 'overdue'
   | 'draft'
   | 'cancelled'
