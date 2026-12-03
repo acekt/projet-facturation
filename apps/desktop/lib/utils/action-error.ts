@@ -28,6 +28,28 @@ export function getErrorMessage(err: unknown, fallback: string = 'Une erreur ina
 }
 
 /**
+ * Message à afficher à l'utilisateur pour une erreur renvoyée par une action serveur (mission 09, lot 4, C9).
+ * Les messages rédigés pour l'utilisateur (« Cette facture a déjà reçu des paiements… ») sont affichés tels quels ;
+ * seuls les codes techniques hérités, en anglais, sont traduits. Ne jamais remplacer un message du serveur par un
+ * message générique : il contient l'explication dont l'utilisateur a besoin.
+ */
+const TECHNICAL_MESSAGES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^unauthorized\b/i, "Session expirée ou droits insuffisants : reconnectez-vous."],
+  [/^forbidden\b/i, "Action refusée : vos droits ne permettent pas cette opération."],
+  [/\bnot found\b/i, "Élément introuvable : il a peut-être été supprimé entre-temps."],
+];
+
+export function toUserMessage(error: string | null | undefined, fallback: string): string {
+  const message = (error || '').trim();
+  if (!message) return fallback;
+  for (const [pattern, translated] of TECHNICAL_MESSAGES) {
+    if (pattern.test(message)) return translated;
+  }
+  if (/^failed to\b/i.test(message)) return fallback;
+  return message;
+}
+
+/**
  * Standardise le retour d'une action serveur sous forme de résultat typé `{ success: boolean; data?: T; error?: string }`.
  */
 export type ActionResult<T = void> =

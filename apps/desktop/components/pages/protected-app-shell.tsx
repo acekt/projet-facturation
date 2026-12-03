@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import dynamic from "next/dynamic"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion } from "framer-motion"
 import { Loader2 } from "lucide-react"
 import { Sidebar, TopBar } from "@/components/layout/navigation"
 import { CommandMenu } from "@/components/layout/command-menu"
@@ -11,6 +11,7 @@ import { ForcePasswordChangeDialog } from "@/components/auth/force-password-chan
 import { Dashboard } from "@/components/pages/dashboard"
 import { useStore } from "@/lib/store"
 import { DataSync } from "@/components/data-sync"
+import { SessionIdleGuard } from "@/components/auth/session-idle-guard"
 import { AnnouncementBanner } from "@/components/layout/announcement-banner"
 import type { UserResponse } from "@/lib/types/api"
 
@@ -55,10 +56,61 @@ const LedgerPage = dynamic(() => retryDynamicImport(() => import("@/components/p
 const UserEditor = dynamic(() => retryDynamicImport(() => import("@/components/pages/user-editor").then((m) => m.UserEditor)), { loading: () => <PageLoadingFallback />, ssr: false })
 const NotificationsPage = dynamic(() => retryDynamicImport(() => import("@/components/pages/notifications").then((m) => m.NotificationsPage)), { loading: () => <PageLoadingFallback />, ssr: false })
 
-const pageVariants = {
-  initial: { opacity: 0, y: 10 },
-  animate: { opacity: 1, y: 0 },
-  exit: { opacity: 0, y: -10 },
+/**
+ * Préchargement des modules en tâche de fond, après le chargement des données.
+ * Sans lui, le premier clic sur chaque module attend le téléchargement et
+ * l'évaluation de son chunk (plusieurs secondes en mode dev webpack).
+ * Mêmes spécificateurs que les `dynamic()` ci-dessus : webpack partage le chunk.
+ */
+const PAGE_PRELOADERS: ReadonlyArray<() => Promise<unknown>> = [
+  () => import("@/components/pages/invoices"),
+  () => import("@/components/pages/quotes"),
+  () => import("@/components/pages/clients"),
+  () => import("@/components/pages/invoice-editor"),
+  () => import("@/components/pages/quote-editor"),
+  () => import("@/components/pages/services"),
+  () => import("@/components/pages/stock"),
+  () => import("@/components/pages/credit-notes"),
+  () => import("@/components/pages/ledger"),
+  () => import("@/components/pages/notifications"),
+  () => import("@/components/pages/settings"),
+  () => import("@/components/pages/users"),
+  () => import("@/components/pages/user-editor"),
+  () => import("@/components/pages/audit-logs"),
+]
+
+function usePreloadPageModules(enabled: boolean) {
+  React.useEffect(() => {
+    if (!enabled || typeof window === "undefined") return
+    let cancelled = false
+    let idleHandle: number | undefined
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined
+    const queue = [...PAGE_PRELOADERS]
+
+    // Un module à la fois, pendant les temps morts du thread principal
+    const scheduleNext = () => {
+      if (cancelled || queue.length === 0) return
+      const run = () => {
+        const load = queue.shift()
+        if (!load || cancelled) return
+        load().catch(() => {}).finally(scheduleNext)
+      }
+      if (typeof window.requestIdleCallback === "function") {
+        idleHandle = window.requestIdleCallback(run, { timeout: 3000 })
+      } else {
+        timeoutHandle = setTimeout(run, 200)
+      }
+    }
+    scheduleNext()
+
+    return () => {
+      cancelled = true
+      if (idleHandle !== undefined && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleHandle)
+      }
+      if (timeoutHandle !== undefined) clearTimeout(timeoutHandle)
+    }
+  }, [enabled])
 }
 
 const ADMIN_ONLY_PAGES = new Set(["users", "new-user", "edit-user", "audit"])
@@ -84,6 +136,8 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
       ) {
         setUser(initialUser);
       }
+      // Mission 09, lot 5 : notifications « lues » propres à l'utilisateur connecté (et non au poste).
+      useStore.getState().loadNotificationReadStateForUser(initialUser.id);
     }
   }, [initialUser, setUser]);
 
@@ -98,6 +152,8 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
   const [commandOpen, setCommandOpen] = React.useState(false)
   const [copilotOpen, setCopilotOpen] = React.useState(false)
   const [passwordDialogOpen, setPasswordDialogOpen] = React.useState(false)
+
+  usePreloadPageModules(isDataLoaded)
 
   // L'utilisateur du store est prioritaire après hydratation pour refléter en temps réel force_password_change = 0
   const effectiveUser = user || initialUser
@@ -237,6 +293,7 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
   return (
     <div className="h-screen bg-background overflow-hidden flex flex-col">
       <DataSync />
+      <SessionIdleGuard />
       {/* Portail de changement de mot de passe obligatoire ou volontaire */}
       <ForcePasswordChangeDialog
         open={isMandatoryPasswordChange || passwordDialogOpen}
@@ -282,19 +339,17 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
         className="h-screen pt-16 flex flex-col overflow-hidden relative"
       >
         <AnnouncementBanner />
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={currentPage}
-            variants={pageVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
-            className="flex-1 flex flex-col overflow-hidden px-8 py-6 h-full relative"
-          >
-            {renderPage()}
-          </motion.div>
-        </AnimatePresence>
+        {/* Pas d'animation de sortie : la page suivante est montée immédiatement
+            (l'ancien AnimatePresence mode="wait" ajoutait ~200 ms à chaque navigation). */}
+        <motion.div
+          key={currentPage}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.15, ease: [0.4, 0, 0.2, 1] }}
+          className="flex-1 flex flex-col overflow-hidden px-8 py-6 h-full relative"
+        >
+          {renderPage()}
+        </motion.div>
       </motion.main>
     </div>
   )

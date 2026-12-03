@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers'
+import { isSessionIdle, sessionActivityKey } from './session-activity'
 
 export function getSessionSecret(): string {
   const secret = process.env.SESSION_SECRET;
@@ -104,6 +105,10 @@ export async function getSession(cookieValue?: string, secret?: string): Promise
       : decodeURIComponent(escape(atob(data)));
     const session = JSON.parse(jsonStr);
     if (!session || typeof session.exp !== 'number' || session.exp < Date.now()) {
+      return null;
+    }
+    // Délai d'inactivité (Paramètres > Sécurité) : une session restée inactive trop longtemps n'est plus valide.
+    if (isSessionIdle(sessionActivityKey(session))) {
       return null;
     }
     return session;

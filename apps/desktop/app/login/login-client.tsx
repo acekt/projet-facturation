@@ -22,6 +22,9 @@ import {
 } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 
+/** Délai avant rechargement complet si router.push("/") n'a pas abouti. */
+const LOGIN_NAVIGATION_FALLBACK_MS = 8_000;
+
 export default function LoginClient() {
   const [username, setUsername] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -102,6 +105,14 @@ export default function LoginClient() {
     return () => clearInterval(timer);
   }, [slides.length]);
 
+  // Retour après une déconnexion automatique pour inactivité (mission 09, lot 1).
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (new URLSearchParams(window.location.search).get("reason") === "idle") {
+      toast.info("Votre session a été fermée après une période d'inactivité. Reconnectez-vous pour continuer.", { id: "idle-logout", duration: 8000 });
+    }
+  }, []);
+
   // Soumission du formulaire
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,14 +134,25 @@ export default function LoginClient() {
         }
         loggedUser = localRes.data.user;
 
-        // Connexion Supabase asynchrone non-bloquante pour la synchronisation Cloud
-        supabaseSession.login(cleanEmail, password).catch((cloudErr) => {
-          console.log("[Auth Desktop] Compte local pur ou synchronisation Cloud différée:", cloudErr?.message);
+        // Connexion Supabase asynchrone non-bloquante pour la synchronisation Cloud,
+        // uniquement si la synchronisation Cloud est activée sur ce poste (réglage du 2026-11-23).
+        void supabaseSession.ensureEnabled().then((cloudEnabled) => {
+          if (!cloudEnabled) return;
+          supabaseSession.login(cleanEmail, password).catch((cloudErr) => {
+            console.log("[Auth Desktop] Compte local pur ou synchronisation Cloud différée:", cloudErr?.message);
+          });
         });
       } else {
         // Si le compte est verrouillé par le rate limiter (attaque brute-force), bloquer immédiatement sans repli Cloud
         if (localRes.error && localRes.error.includes("verrouillé")) {
           toast.error(localRes.error, { duration: 6000 });
+          setIsSubmitting(false);
+          return;
+        }
+
+        // Synchronisation Cloud désactivée sur ce poste : pas de repli Cloud, l'échec local est définitif.
+        if (!(await supabaseSession.ensureEnabled())) {
+          toast.error(localRes.error || "Identifiants invalides (email ou mot de passe incorrect)");
           setIsSubmitting(false);
           return;
         }
@@ -177,7 +199,8 @@ export default function LoginClient() {
               return;
             }
 
-            const effectiveRole: 'admin' | 'user' = (rawRole === 'admin' || cleanEmail.startsWith('admin@')) ? 'admin' : 'user';
+            // Mission 09, lot 1 : le rôle ne se déduit jamais de l'adresse e-mail (préfixe « admin@ »).
+            const effectiveRole: 'admin' | 'user' = rawRole === 'admin' ? 'admin' : 'user';
 
             loggedUser = {
               id: user.id,
@@ -232,12 +255,14 @@ export default function LoginClient() {
         // Transition fluide vers le tableau de bord
         router.push("/");
 
-        // Filet de sécurité en cas de lenteur du routeur client
+        // Filet de sécurité si la navigation client n'aboutit pas. À 1,2 s, il
+        // interrompait une navigation encore en cours (compilation de "/" en dev,
+        // poste lent) et rechargeait toute l'application : double chargement.
         setTimeout(() => {
           if (typeof window !== "undefined" && window.location.pathname !== "/") {
             window.location.href = "/";
           }
-        }, 1200);
+        }, LOGIN_NAVIGATION_FALLBACK_MS);
         return;
       }
     } catch (err: unknown) {
@@ -268,6 +293,11 @@ export default function LoginClient() {
     }
     setIsSubmitting(true);
     try {
+      // Réinitialisation par e-mail = service Cloud : indisponible si la synchronisation Cloud est désactivée.
+      if (!(await supabaseSession.ensureEnabled())) {
+        toast.info("La réinitialisation par e-mail passe par le Cloud, désactivé sur ce poste. Demandez à un administrateur de réinitialiser votre mot de passe.", { duration: 7000 });
+        return;
+      }
       const { error } = await supabaseSession.client.auth.resetPasswordForEmail(username.trim());
       if (error) {
         toast.error(error.message);

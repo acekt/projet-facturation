@@ -64,12 +64,11 @@ export function ForcePasswordChangeDialog({
 
   const handleLogout = async () => {
     setIsLoggingOut(true)
-    try {
-      await supabaseSession.logout()
-      await logoutUser()
-    } catch (e) {
-      console.warn("[ForcePasswordChangeDialog] Logout error:", e)
-    }
+    // Cloud (borné à 2 s) et cookie local en parallèle ; on attend les deux avant de quitter
+    const results = await Promise.allSettled([supabaseSession.logout(), logoutUser()])
+    results.forEach((r) => {
+      if (r.status === "rejected") console.warn("[ForcePasswordChangeDialog] Logout error:", r.reason)
+    })
     setUser(null)
     window.location.href = "/login"
   }

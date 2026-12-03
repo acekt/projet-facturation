@@ -21,7 +21,7 @@ import {
   Package,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { isInvoicePendingPayment, isPendingQuote, isOpenCreditNote } from "@/lib/utils/counters"
+import { isInvoicePendingPayment, isPendingQuote, isCreditNoteRefundDue } from "@/lib/utils/counters"
 import { registerGlobalCommandNavigator } from "@/lib/command-navigation"
 import { useStore, type User } from "@/lib/store"
 import { useShallow } from "zustand/react/shallow"
@@ -127,20 +127,20 @@ export function Sidebar({ currentPage, onPageChange, collapsed, onToggle, user: 
     // Badges Devis : exclut les devis expirés (EXPIRED), convertis et refusés via isPendingQuote
     return quotes.filter((q) => isPendingQuote(q)).length;
   }, [quotes])
+  // Badge « Avoirs » : seulement les remboursements réellement dus (mission 09, lot 1).
   const openCreditNotesCount = React.useMemo(
-    () => creditNotes.filter((cn) => isOpenCreditNote(cn)).length,
-    [creditNotes]
+    () => creditNotes.filter((cn) => isCreditNoteRefundDue(cn, invoices, creditNotes)).length,
+    [creditNotes, invoices]
   )
 
   const handleConfirmLogout = async () => {
     setIsLoggingOut(true)
     try {
-      await supabaseSession.logout()
-      await logoutUser()
-      setUser(null)
-      window.location.href = '/login'
-    } catch (e) {
-      console.warn("Erreur logout:", e)
+      // Cloud (borné à 2 s) et cookie local en parallèle ; on attend les deux avant de quitter
+      const results = await Promise.allSettled([supabaseSession.logout(), logoutUser()])
+      results.forEach((r) => {
+        if (r.status === "rejected") console.warn("Erreur logout:", r.reason)
+      })
       setUser(null)
       window.location.href = '/login'
     } finally {

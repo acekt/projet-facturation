@@ -9,6 +9,7 @@ import type { LoginRequest, SessionResponse, DbUser } from "@/lib/types/api";
 import { logAudit } from "@/lib/api/audit";
 import bcrypt from "bcryptjs";
 import { signSession, getSession } from "@/lib/api/auth";
+import { forgetSession, getIdleTimeoutMinutes, sessionActivityKey, touchSession } from "@/lib/api/session-activity";
 import { resolveActiveTenantId, reconcileLocalTenantId } from "@/lib/api/tenant";
 import { encryptSecret } from "@/lib/crypto/secretStore";
 import type { ActionResponse } from '@/lib/types/api';
@@ -231,14 +232,17 @@ export async function loginUser(data: z.infer<typeof loginSchema>): Promise<Acti
 
     logAuditAsync("LOGIN_SUCCESS", "user", user.id, "Connexion réussie", user.id, user.name, tenantId);
 
+    const sessionExp = Date.now() + SESSION_EXPIRATION_MS;
     const sessionData = JSON.stringify({
       userId: user.id,
       name: user.name,
       role: user.role,
       tenantId: tenantId || undefined,
       force_password_change: forcePasswordChange,
-      exp: Date.now() + SESSION_EXPIRATION_MS
+      exp: sessionExp
     });
+    // Délai d'inactivité : la connexion compte comme une activité (mission 09, lot 1).
+    touchSession(sessionActivityKey({ userId: user.id, exp: sessionExp }));
     const base64Data = Buffer.from(sessionData).toString("base64");
     const signedSession = await signSession(base64Data);
 
@@ -278,17 +282,31 @@ export async function loginUser(data: z.infer<typeof loginSchema>): Promise<Acti
   }
 }
 
-export async function logoutUser(): Promise<ActionResponse<void>> {
+/**
+ * Signale une activité réelle de l'utilisateur (clavier, souris), envoyée par l'interface au plus une fois par
+ * minute. Renvoie `active: false` si la session a déjà expiré pour inactivité : l'interface ramène alors à la
+ * connexion. Les appels de fond (synchronisation, rechargement) ne passent jamais par ici.
+ */
+export async function touchSessionActivity(): Promise<ActionResponse<{ active: boolean; timeoutMinutes: number | null }>> {
+  const session = await getSession();
+  if (!session) return { success: true, data: { active: false, timeoutMinutes: getIdleTimeoutMinutes() } };
+  touchSession(sessionActivityKey(session));
+  return { success: true, data: { active: true, timeoutMinutes: getIdleTimeoutMinutes() } };
+}
+
+export async function logoutUser(reason?: 'idle'): Promise<ActionResponse<void>> {
   try {
     const session = await getSession();
     if (session) {
       try {
-        logAudit("LOGOUT", "user", session.userId, "Déconnexion réussie", session.userId, session.name, session.tenantId);
+        const details = reason === 'idle' ? "Déconnexion automatique après inactivité" : "Déconnexion réussie";
+        logAudit("LOGOUT", "user", session.userId, details, session.userId, session.name, session.tenantId);
       } catch (e) {
         logger.error("[Audit Log Error]", { module: "auth", action: "logoutUser" }, e);
       }
+      forgetSession(sessionActivityKey(session));
     }
-    
+
     try { 
       (await cookies()).delete("auth_session"); 
     } catch (e) {
@@ -480,7 +498,8 @@ export async function syncSupabaseSession(supabaseUser: {
 
     // Détermination rigoureuse du rôle desktop (admin ou user/opérateur)
     let resolvedRole: 'admin' | 'user' = 'user';
-    if (rawRole === 'admin' || cleanEmail.startsWith('admin@')) {
+    // Mission 09, lot 1 : plus aucune promotion déduite de l'adresse e-mail (préfixe « admin@ »).
+    if (rawRole === 'admin') {
       resolvedRole = 'admin';
     } else if (existing?.role === 'admin') {
       resolvedRole = 'admin';

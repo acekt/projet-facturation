@@ -160,12 +160,11 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
 
   const handleConfirmLogout = async () => {
     setIsLoggingOut(true)
-    try {
-      await supabaseSession.logout()
-      await logoutUser()
-    } catch (e) {
-      console.warn("Erreur logout:", e)
-    }
+    // Cloud (borné à 2 s) et cookie local en parallèle ; on attend les deux avant de quitter
+    const results = await Promise.allSettled([supabaseSession.logout(), logoutUser()])
+    results.forEach((r) => {
+      if (r.status === "rejected") console.warn("Erreur logout:", r.reason)
+    })
     setUser(null)
     window.location.href = '/login'
   }

@@ -3,6 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import { runMigrations } from './db/migrations';
+import { registerIdleTimeoutResolver } from './api/session-activity';
 
 /**
  * Résolution du chemin de la base de données SQLite — Architecture 3 niveaux.
@@ -210,6 +211,25 @@ if (!globalForDb.db_ready) {
     process.stderr.write(`[db] FATAL: ${errMsg}\n`);
     throw schemaErr;
   }
+}
+
+// Délai d'inactivité de session (Paramètres > Sécurité) fourni à getSession sans que lib/api/auth.ts
+// dépende de la base (mission 09, lot 1). Lecture mise en cache 30 s ; défaut 60 min ; 0 = jamais.
+{
+  let cached: { value: number | null; at: number } | null = null;
+  registerIdleTimeoutResolver(() => {
+    const now = Date.now();
+    if (cached && now - cached.at < 30_000) return cached.value;
+    let value: number | null = 60;
+    try {
+      const row = db.prepare('SELECT sessionTimeout FROM settings WHERE id = 1').get() as { sessionTimeout?: number | null } | undefined;
+      if (row && row.sessionTimeout !== null && row.sessionTimeout !== undefined) value = Number(row.sessionTimeout);
+    } catch {
+      value = 60;
+    }
+    cached = { value, at: now };
+    return value;
+  });
 }
 
 const dbProxy = new Proxy(db, {
