@@ -1,4 +1,5 @@
 import db from '@/lib/db';
+import type BetterSqlite3 from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -16,11 +17,25 @@ export interface BackupMetadata {
   label: string;
 }
 
+/** Tables dont la sauvegarde doit contenir au moins les lignes présentes avant son début. */
+const VERIFIED_TABLES = ['invoices', 'invoice_items', 'payments', 'ledger_entries', 'credit_notes', 'audit_logs'];
+
+function countRows(conn: BetterSqlite3.Database, table: string): number | null {
+  try {
+    return (conn.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+  } catch {
+    return null; // table absente : rien à comparer
+  }
+}
+
 /**
- * Crée une sauvegarde cohérente et intègre de la base SQLite active.
- * Exécutée dans le processus Next.js qui détient la connexion en écriture.
+ * Crée une sauvegarde cohérente et intègre de la base SQLite active (Mission 06, ADR-0089).
+ * Exécutée dans le processus Next.js qui détient la connexion : l'API `backup()` copie aussi
+ * les transactions encore présentes dans le WAL, y compris pendant des écritures.
+ * Étapes : fichier partiel → integrity_check → comptages (la copie contient au moins ce que la
+ * source contenait avant la sauvegarde) → renommage → rotation, uniquement après succès.
  */
-export async function createVerifiedBackup(dir: string, label: string = 'manual'): Promise<string> {
+export async function createVerifiedBackup(dir: string, label: string = 'manual', keepCount: number = 7): Promise<string> {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -28,67 +43,111 @@ export async function createVerifiedBackup(dir: string, label: string = 'manual'
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const safeLabel = label.replace(/[^a-zA-Z0-9_-]/g, '_');
   const dest = path.join(dir, `backup_${safeLabel}_${timestamp}.sqlite`);
+  const partial = `${dest}.partial`;
+  const before = Object.fromEntries(VERIFIED_TABLES.map((t) => [t, countRows(db, t)]));
 
-  // 1. Sauvegarde en ligne cohérente (ne pas utiliser fs.copyFileSync en WAL)
-  await db.backup(dest);
+  try {
+    // 1. Sauvegarde en ligne cohérente (jamais de fs.copyFileSync en WAL)
+    await db.backup(partial);
 
-  // 2. Vérification d'intégrité stricte
-  const Database = (await import('better-sqlite3')).default;
-  const check = new Database(dest, { readonly: true });
-  const result = check.pragma('integrity_check', { simple: true });
-  check.close();
-
-  if (result !== 'ok') {
-    if (fs.existsSync(dest)) {
-      try {
-        fs.unlinkSync(dest);
-      } catch {
-        // Silencieux
+    // 2. Intégrité et comptages : integrity_check seul ne détecte pas des transactions manquantes
+    const Database = (await import('better-sqlite3')).default;
+    const check = new Database(partial);
+    try {
+      // Copie autonome : un seul fichier, aucun -wal/-shm laissé à côté de la sauvegarde
+      check.pragma('journal_mode = DELETE');
+      const result = check.pragma('integrity_check', { simple: true });
+      if (result !== 'ok') {
+        throw new Error(`Sauvegarde corrompue détectée (${String(result)})`);
       }
+      for (const table of VERIFIED_TABLES) {
+        const expected = before[table];
+        if (expected === null) continue;
+        const got = countRows(check, table);
+        if (got === null || got < expected) {
+          throw new Error(`Sauvegarde incomplète : ${table} = ${got ?? 'absente'} ligne(s), au moins ${expected} attendue(s)`);
+        }
+      }
+    } finally {
+      check.close();
     }
-    throw new Error(`Sauvegarde corrompue détectée (${String(result)}) : fichier supprimé.`);
+
+    // 3. Publication atomique du fichier vérifié
+    fs.renameSync(partial, dest);
+  } catch (err) {
+    try {
+      for (const leftover of [partial, `${partial}-wal`, `${partial}-shm`, `${partial}-journal`]) {
+        if (fs.existsSync(leftover)) fs.unlinkSync(leftover); // uniquement les fichiers de CETTE sauvegarde
+      }
+    } catch {
+      // Silencieux
+    }
+    throw err;
   }
 
-  // 3. Rétention : conserver les 7 sauvegardes les plus récentes du dossier
-  pruneBackups(dir, 7);
-
+  // 4. Rotation, seulement après le succès de la nouvelle sauvegarde
+  pruneBackups(dir, keepCount);
   return dest;
 }
 
+/** Clé chronologique tirée du NOM (backup_<label>_<horodatage>.sqlite), jamais de la date du fichier. */
+function backupNameKey(name: string): string | null {
+  if (!name.startsWith('backup_') || !name.endsWith('.sqlite')) return null;
+  const iso = /(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)/.exec(name);
+  if (iso) return iso[1];
+  const parts = name.slice(0, -'.sqlite'.length).split('_');
+  return parts.length >= 3 ? parts.slice(2).join('_') : null;
+}
+
 /**
- * Nettoie les anciennes sauvegardes pour ne conserver que les N plus récentes.
+ * Nettoie les anciennes sauvegardes gérées (backup_<label>_<horodatage>.sqlite) pour ne conserver
+ * que les N plus récentes, d'après la date contenue dans le NOM : une copie de fichier conserve la
+ * date de la source, la date du fichier n'est donc pas fiable. Les autres fichiers (anciennes
+ * sauvegardes Electron backup_AAAA-MM-JJ.sqlite, sauvegardes pré-migration) ne sont jamais supprimés.
  */
 export function pruneBackups(dir: string, keepCount: number = 7): void {
   try {
     if (!fs.existsSync(dir)) return;
-    const files = fs.readdirSync(dir);
-    const backupFiles = files
-      .filter((f) => f.startsWith('backup_') && f.endsWith('.sqlite'))
-      .map((f) => {
-        const full = path.join(dir, f);
-        return {
-          name: f,
-          path: full,
-          time: fs.statSync(full).mtime.getTime(),
-        };
-      })
-      .sort((a, b) => {
-        if (b.time !== a.time) return b.time - a.time;
-        return b.name.localeCompare(a.name);
-      });
+    const managed = fs
+      .readdirSync(dir)
+      .map((name) => ({ name, key: backupNameKey(name) }))
+      .filter((f): f is { name: string; key: string } => f.key !== null)
+      .sort((a, b) => (a.key === b.key ? b.name.localeCompare(a.name) : b.key.localeCompare(a.key)));
 
-    if (backupFiles.length > keepCount) {
-      const toDelete = backupFiles.slice(keepCount);
-      for (const item of toDelete) {
-        try {
-          fs.unlinkSync(item.path);
-        } catch {
-          // Ignorer les erreurs de verrouillage
-        }
+    for (const item of managed.slice(keepCount)) {
+      try {
+        fs.unlinkSync(path.join(dir, item.name));
+      } catch {
+        // Fichier verrouillé : nouvelle tentative au prochain passage
       }
     }
   } catch {
     // Non bloquant
+  }
+}
+
+/** Dossier des sauvegardes : userData/backups en production, sinon à côté de la base réellement utilisée. */
+export function resolveBackupDir(): string {
+  const userData = process.env.ELECTRON_USERDATA_PATH;
+  if (userData && userData.trim() !== '') return path.join(userData, 'backups');
+  const dbFile = String((db as unknown as { name?: string }).name || '');
+  return path.join(dbFile && dbFile !== ':memory:' ? path.dirname(dbFile) : process.cwd(), 'backups');
+}
+
+/** Sauvegarde quotidienne (une par jour UTC), déclenchée au démarrage du serveur (instrumentation.ts). */
+export async function runDailyBackupIfNeeded(
+  opts: { dir?: string; keep?: number } = {}
+): Promise<{ status: 'created' | 'skipped' | 'failed'; path?: string; error?: string }> {
+  const dir = opts.dir ?? resolveBackupDir();
+  const today = new Date().toISOString().slice(0, 10);
+  try {
+    if (fs.existsSync(dir) && fs.readdirSync(dir).some((f) => f.startsWith(`backup_daily_${today}`) && f.endsWith('.sqlite'))) {
+      return { status: 'skipped' };
+    }
+    const created = await createVerifiedBackup(dir, 'daily', opts.keep ?? 7);
+    return { status: 'created', path: created };
+  } catch (e) {
+    return { status: 'failed', error: e instanceof Error ? e.message : String(e) };
   }
 }
 
