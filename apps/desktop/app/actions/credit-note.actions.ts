@@ -1,6 +1,7 @@
 "use server";
 
 import { CreditNoteService, CreditNoteServiceError } from '@/lib/services/CreditNoteService';
+import { LedgerRepository } from '@/lib/repositories/LedgerRepository';
 import { getSession } from '@/lib/api/auth';
 import { logAudit } from '@/lib/api/audit';
 import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
@@ -168,5 +169,103 @@ export async function deleteCreditNote(id: string): Promise<ActionResponse<boole
   } catch (error) {
     console.error('[Action deleteCreditNote] Error:', error);
     return { success: false, error: 'Failed to delete credit note' };
+  }
+}
+
+export async function refundCreditNoteAction(
+  id: string,
+  paymentMethod: string = 'Virement Bancaire'
+): Promise<ActionResponse<CreditNoteResponse>> {
+  try {
+    const session = await getSession();
+    if (!session || !session.userId || (session.role !== 'admin' && session.role !== 'user')) {
+      return { success: false, error: 'Unauthorized' };
+    }
+
+    const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
+    const tf = buildTenantFilter(activeTenantId);
+    const note = db
+      .prepare(`SELECT * FROM credit_notes WHERE id = ? AND deletedAt IS NULL${tf.sql}`)
+      .get(id, ...tf.params) as DbCreditNote | undefined;
+
+    if (!note) {
+      return { success: false, error: 'Avoir introuvable' };
+    }
+
+    if ((note.status || '').toLowerCase() === 'applied') {
+      return { success: false, error: 'Cet avoir est déjà soldé ou remboursé.' };
+    }
+
+    const updatedReason = (note.reason || '').toLowerCase().includes('remboursé')
+      ? note.reason || 'Remboursé au client'
+      : `${note.reason ? `${note.reason} — ` : ''}Remboursé au client (${paymentMethod})`;
+
+    const todayIso = new Date().toISOString().split('T')[0];
+
+    db.transaction(() => {
+      db.prepare(
+        `UPDATE credit_notes SET status = 'applied', reason = ?, updated_at = datetime('now') WHERE id = ?${tf.sql}`
+      ).run(updatedReason, id, ...tf.params);
+
+      const resolvedTenantId: string = note.tenant_id || activeTenantId || 'tenant-default';
+
+      LedgerRepository.create({
+        tenant_id: resolvedTenantId,
+        date: todayIso,
+        type: 'OUT',
+        category: 'Remboursement Avoir Client',
+        description: `Remboursement client sur avoir ${note.number}`,
+        amount: Math.round(note.total),
+        paymentMethod,
+        reference: `RMB-${note.number}`,
+        counterparty: note.clientName || undefined,
+        linkedInvoiceId: note.invoiceId || undefined,
+        created_by: session.userId,
+      });
+
+      logAudit(
+        'UPDATE',
+        'credit_note',
+        id,
+        `Avoir ${note.number} remboursé au client (${Math.round(note.total)} FCFA via ${paymentMethod})`,
+        session.userId,
+        session.name || session.username || null,
+        activeTenantId
+      );
+
+      if (note.invoiceId) {
+        try {
+          updateInvoiceStatus(note.invoiceId, activeTenantId);
+        } catch {
+          console.warn(`[Action refundCreditNoteAction] Could not recalculate status for invoice: ${note.invoiceId}`);
+        }
+      }
+    })();
+
+    const updatedNote = db
+      .prepare(`SELECT * FROM credit_notes WHERE id = ? AND deletedAt IS NULL${tf.sql}`)
+      .get(id, ...tf.params) as DbCreditNote;
+
+    const items = db
+      .prepare('SELECT * FROM credit_note_items WHERE creditNoteId = ?')
+      .all(id) as DbCreditNoteItem[];
+
+    return {
+      success: true,
+      data: {
+        ...updatedNote,
+        items: items.map((item): CreditNoteItem => ({
+          id: item.id,
+          creditNoteId: item.creditNoteId,
+          description: item.description,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          total: item.total,
+        })),
+      },
+    };
+  } catch (error) {
+    console.error('[Action refundCreditNoteAction] Error:', error);
+    return { success: false, error: getErrorMessage(error, "Échec du remboursement de l'avoir") };
   }
 }

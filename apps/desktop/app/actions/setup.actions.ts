@@ -32,9 +32,9 @@ export async function setupApp(data: z.infer<typeof setupSchema>): Promise<Actio
 
     const setupResult = SetupService.initializeApp(validData, hashedPassword);
 
-    const { userId, tenantId, cleanName, cleanEmail } = setupResult;
+    const { userId, tenantId, cleanName, cleanEmail, cleanUsername } = setupResult;
 
-    logAudit('CREATE', 'user', userId, JSON.stringify({ action: 'FIRST_RUN_SETUP', companyName: validData.companyName, adminEmail: cleanEmail }), userId, cleanName, tenantId);
+    logAudit('CREATE', 'user', userId, JSON.stringify({ action: 'FIRST_RUN_SETUP', companyName: validData.companyName, adminEmail: cleanEmail, username: cleanUsername }), userId, cleanName, tenantId);
 
     // Provisioning Cloud (Auth + tenant + profil admin). Non bloquant : repris à la 1ère sync si hors-ligne.
     const cloud = await provisionCloudAccount({
@@ -51,6 +51,7 @@ export async function setupApp(data: z.infer<typeof setupSchema>): Promise<Actio
     const sessionData = JSON.stringify({
       userId: userId,
       name: cleanName,
+      username: cleanUsername,
       role: 'admin',
       tenantId: effectiveTenantId,
       exp: Date.now() + SESSION_EXPIRATION_MS,
@@ -65,7 +66,7 @@ export async function setupApp(data: z.infer<typeof setupSchema>): Promise<Actio
         id: userId,
         name: cleanName,
         email: cleanEmail,
-        username: cleanEmail,
+        username: cleanUsername,
         role: 'admin',
         is_active: 1,
         phone: validData.phone || undefined,

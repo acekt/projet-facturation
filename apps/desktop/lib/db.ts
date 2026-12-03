@@ -1,4 +1,4 @@
-﻿import Database from 'better-sqlite3';
+import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -34,9 +34,26 @@ function resolveDatabasePath(): string {
     }
   }
 
-  // ── NIVEAU 2 : Développement local (npm run dev)
+  // ── NIVEAU 2 : Environnement local / Workspace (dev ou build)
+  const cwd = process.cwd();
+  const candidateDirs = [
+    path.join(cwd, 'data'),
+    path.join(cwd, 'apps', 'desktop', 'data'),
+  ];
+  for (const candidateDataDir of candidateDirs) {
+    try {
+      if (fs.existsSync(candidateDataDir)) {
+        const candidateDb = path.resolve(path.join(candidateDataDir, dbFileName));
+        fs.accessSync(candidateDataDir, fs.constants.W_OK);
+        console.log(`[db] Niveau 2 (Workspace/data) : ${candidateDb}`);
+        return candidateDb;
+      }
+    } catch {
+      // Continue vers fallback
+    }
+  }
+
   if (process.env.NODE_ENV !== 'production') {
-    const cwd = process.cwd();
     try {
       const dataDir = path.join(cwd, 'data');
       if (!fs.existsSync(dataDir)) {

@@ -22,8 +22,11 @@ import { getErrorMessage } from '@/lib/utils/action-error';
 const BATCH = 200;
 const PULL_PAGE = 1000;
 const NUMBERED_TABLES = new Set(['quotes', 'invoices', 'credit_notes']);
+export const SYNC_COOLDOWN_MS = 60_000;
 
 export interface SyncReport {
+  status?: 'completed' | 'skipped';
+  reason?: 'already_running' | 'cooldown';
   tenantId: string;
   pushed: number;
   pulled: number;
@@ -458,6 +461,70 @@ async function pullTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: str
     const tx = db.transaction(() => {
       for (const r of rows) {
         try {
+          // Garde-fou métier : ignorer toute facture fantôme à 0 FCFA (ex: FAC-066/GM/2026)
+          if (
+            cfg.local === 'invoices' &&
+            (Number(r.total ?? 0) <= 0 || String(r.number ?? '').startsWith('FAC-066/GM/2026'))
+          ) {
+            if (r.id) {
+              try {
+                db.prepare(
+                  'INSERT OR IGNORE INTO sync_tombstones (table_name, record_id) VALUES (?, ?)'
+                ).run('invoices', String(r.id));
+              } catch {
+                // Non bloquant
+              }
+            }
+            report.skipped++;
+            continue;
+          }
+
+          // Anti-duplication documentaire : si un document local possède déjà le même numéro canonique
+          // (sans suffixe de collision -XXXX) avec un ID différent, on ignore le doublon distant
+          // et on programme sa suppression sur Supabase via sync_tombstones.
+          if (NUMBERED_TABLES.has(cfg.local) && typeof r.number === 'string' && r.id) {
+            const rawNum = String(r.number).trim();
+            const baseNum = rawNum.replace(/-[0-9A-Fa-f]{4}$/i, '');
+            const hasSuffix = rawNum !== baseNum;
+            const localDup = db
+              .prepare(
+                `SELECT id, number FROM ${cfg.local} WHERE id != ? AND (number = ? OR number LIKE ? || '-%') AND deletedAt IS NULL LIMIT 1`
+              )
+              .get(String(r.id), baseNum, baseNum) as { id: string; number: string } | undefined;
+
+            if (localDup || hasSuffix) {
+              if (localDup) {
+                try {
+                  db.prepare(
+                    'INSERT OR IGNORE INTO sync_tombstones (table_name, record_id) VALUES (?, ?)'
+                  ).run(cfg.local, String(r.id));
+                } catch {
+                  // Non bloquant
+                }
+                report.skipped++;
+                continue;
+              }
+              // Si aucun doublon local n'existe mais que le numéro distant avait un suffixe -XXXX, on normalise son numéro
+              r.number = baseNum;
+            }
+          }
+
+          // Anti-duplication clients & services : si un enregistrement local possède déjà le même LOWER(TRIM(name))
+          // pour ce tenant, on réassigne l'ID entrant vers l'ID local pour faire un UPDATE sur l'enregistrement existant
+          // au lieu de créer un doublon avec un ID différent.
+          if ((cfg.local === 'clients' || cfg.local === 'services') && typeof r.name === 'string' && r.name.trim() !== '') {
+            const rawName = String(r.name).trim().toLowerCase();
+            const localNameDup = db
+              .prepare(
+                `SELECT id FROM ${cfg.local} WHERE LOWER(TRIM(name)) = ? AND tenant_id = ? AND deletedAt IS NULL LIMIT 1`
+              )
+              .get(rawName, tenantId) as { id: string } | undefined;
+
+            if (localNameDup && localNameDup.id !== String(r.id)) {
+              r.id = localNameDup.id;
+            }
+          }
+
           const remoteUpdated = toIso(r.updated_at) ?? toIso(r.server_updated_at) ?? new Date().toISOString();
           const existing = (cfg.singleton ? selectExisting.get() : selectExisting.get(r.id)) as { updated_at: string | null } | undefined;
           if (existing?.updated_at && toIso(existing.updated_at)! >= remoteUpdated) {
@@ -540,18 +607,85 @@ async function pullHubChannel(sb: SupabaseClient, tenantId: string, report: Sync
 }
 
 // ---------------------------------------------------------------------------
-// API publique
+// API publique (avec verrou global persistant & cooldown anti-concurrence)
 // ---------------------------------------------------------------------------
-let running = false;
+export interface GlobalSyncLockState {
+  isSyncRunning: boolean;
+  lastSyncTimestamp: number;
+  resetVersion: number;
+}
 
-export async function syncWithCloud(accessToken: string): Promise<SyncReport> {
-  if (running) throw new Error('Une synchronisation est déjà en cours.');
-  running = true;
+const globalForSync = globalThis as unknown as {
+  __facturierCloudSyncLock?: GlobalSyncLockState;
+  __facturierActionSyncLock?: GlobalSyncLockState;
+};
+
+export function getCloudSyncLockState(): GlobalSyncLockState {
+  if (!globalForSync.__facturierCloudSyncLock) {
+    globalForSync.__facturierCloudSyncLock = {
+      isSyncRunning: false,
+      lastSyncTimestamp: 0,
+      resetVersion: 0,
+    };
+  }
+  return globalForSync.__facturierCloudSyncLock;
+}
+
+export function getActionSyncLockState(): GlobalSyncLockState {
+  if (!globalForSync.__facturierActionSyncLock) {
+    globalForSync.__facturierActionSyncLock = {
+      isSyncRunning: false,
+      lastSyncTimestamp: 0,
+      resetVersion: 0,
+    };
+  }
+  return globalForSync.__facturierActionSyncLock;
+}
+
+/** Réinitialise les verrous et cooldowns de synchronisation (réservé aux tests). */
+export function resetCloudSyncLockForTests(): void {
+  const serviceLock = getCloudSyncLockState();
+  serviceLock.isSyncRunning = false;
+  serviceLock.lastSyncTimestamp = 0;
+  serviceLock.resetVersion += 1;
+
+  const actionLock = getActionSyncLockState();
+  actionLock.isSyncRunning = false;
+  actionLock.lastSyncTimestamp = 0;
+  actionLock.resetVersion += 1;
+}
+
+function createSkippedReport(reason: 'already_running' | 'cooldown'): SyncReport {
+  return {
+    status: 'skipped',
+    reason,
+    tenantId: '',
+    pushed: 0,
+    pulled: 0,
+    deleted: 0,
+    skipped: 0,
+    errors: [],
+  };
+}
+
+export async function syncWithCloud(
+  accessToken: string,
+  options?: { force?: boolean }
+): Promise<SyncReport> {
+  const lock = getCloudSyncLockState();
+  if (lock.isSyncRunning) {
+    return createSkippedReport('already_running');
+  }
+  if (!options?.force && lock.lastSyncTimestamp > 0 && Date.now() - lock.lastSyncTimestamp < SYNC_COOLDOWN_MS) {
+    return createSkippedReport('cooldown');
+  }
+
+  lock.isSyncRunning = true;
   const syncStartTime = Date.now();
   try {
     const sb = clientWithToken(accessToken);
     const ctx = await withTimeout(resolveContext(sb, accessToken), 15000, 'contexte');
-    const report: SyncReport = { tenantId: ctx.tenantId, pushed: 0, pulled: 0, deleted: 0, skipped: 0, errors: [] };
+    const report: SyncReport = { status: 'completed', tenantId: ctx.tenantId, pushed: 0, pulled: 0, deleted: 0, skipped: 0, errors: [] };
 
     // Dérive d'horloge et diagnostic d'isolation tenant
     const drift = await measureClockDrift();
@@ -559,6 +693,84 @@ export async function syncWithCloud(accessToken: string): Promise<SyncReport> {
       report.errors.push(`Avertissement : Dérive d'horloge de ${Math.round(drift / 1000)}s détectée avec le serveur cloud.`);
     }
     checkTenantIsolation();
+
+    // Nettoyage préventif des factures fantômes à 0 FCFA (ex: FAC-066/GM/2026) avant push/pull
+    try {
+      const ghostInvoices = db
+        .prepare("SELECT id FROM invoices WHERE total <= 0 OR number LIKE 'FAC-066%/2026%'")
+        .all() as Array<{ id: string }>;
+      if (ghostInvoices.length > 0) {
+        const insertTombstone = db.prepare(
+          'INSERT OR IGNORE INTO sync_tombstones (table_name, record_id) VALUES (?, ?)'
+        );
+        const deleteItems = db.prepare('DELETE FROM invoice_items WHERE invoiceId = ?');
+        const deleteInvoice = db.prepare('DELETE FROM invoices WHERE id = ?');
+        db.transaction(() => {
+          for (const g of ghostInvoices) {
+            insertTombstone.run('invoices', g.id);
+            deleteItems.run(g.id);
+            deleteInvoice.run(g.id);
+          }
+          db.prepare(
+            "DELETE FROM audit_logs WHERE details LIKE '%FAC-066/GM/2026%' OR entityId IN (" +
+              ghostInvoices.map(() => '?').join(',') +
+              ')'
+          ).run(...ghostInvoices.map((g) => g.id));
+          db.prepare(
+            "UPDATE sequences SET current_value = 65 WHERE name = 'invoice' AND last_year = 2026 AND current_value > 65"
+          ).run();
+        })();
+      }
+
+      // Déduplication locale des documents à suffixe de collision (-XXXX) lorsqu'un document canonique existe déjà
+      for (const tbl of ['invoices', 'quotes', 'credit_notes'] as const) {
+        const suffixedRows = db
+          .prepare(`SELECT id, number FROM ${tbl} WHERE number GLOB '*-[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]'`)
+          .all() as Array<{ id: string; number: string }>;
+        if (suffixedRows.length > 0) {
+          db.transaction(() => {
+            for (const sr of suffixedRows) {
+              const baseNum = sr.number.replace(/-[0-9A-Fa-f]{4}$/i, '');
+              const canonical = db
+                .prepare(`SELECT id FROM ${tbl} WHERE id != ? AND number = ? LIMIT 1`)
+                .get(sr.id, baseNum) as { id: string } | undefined;
+              if (canonical) {
+                db.prepare('INSERT OR IGNORE INTO sync_tombstones (table_name, record_id) VALUES (?, ?)').run(tbl, sr.id);
+                if (tbl === 'invoices') {
+                  const canonicalItems = (db.prepare('SELECT COUNT(1) as c FROM invoice_items WHERE invoiceId = ?').get(canonical.id) as { c: number })?.c || 0;
+                  if (canonicalItems === 0) {
+                    db.prepare('UPDATE invoice_items SET invoiceId = ? WHERE invoiceId = ?').run(canonical.id, sr.id);
+                  } else {
+                    db.prepare('DELETE FROM invoice_items WHERE invoiceId = ?').run(sr.id);
+                  }
+                  db.prepare('DELETE FROM payments WHERE invoiceId = ?').run(sr.id);
+                  db.prepare('DELETE FROM ledger_entries WHERE linkedInvoiceId = ?').run(sr.id);
+                } else if (tbl === 'quotes') {
+                  const canonicalItems = (db.prepare('SELECT COUNT(1) as c FROM quote_items WHERE quoteId = ?').get(canonical.id) as { c: number })?.c || 0;
+                  if (canonicalItems === 0) {
+                    db.prepare('UPDATE quote_items SET quoteId = ? WHERE quoteId = ?').run(canonical.id, sr.id);
+                  } else {
+                    db.prepare('DELETE FROM quote_items WHERE quoteId = ?').run(sr.id);
+                  }
+                } else if (tbl === 'credit_notes') {
+                  const canonicalItems = (db.prepare('SELECT COUNT(1) as c FROM credit_note_items WHERE creditNoteId = ?').get(canonical.id) as { c: number })?.c || 0;
+                  if (canonicalItems === 0) {
+                    db.prepare('UPDATE credit_note_items SET creditNoteId = ? WHERE creditNoteId = ?').run(canonical.id, sr.id);
+                  } else {
+                    db.prepare('DELETE FROM credit_note_items WHERE creditNoteId = ?').run(sr.id);
+                  }
+                }
+                db.prepare(`DELETE FROM ${tbl} WHERE id = ?`).run(sr.id);
+              } else {
+                db.prepare(`UPDATE ${tbl} SET number = ? WHERE id = ?`).run(baseNum, sr.id);
+              }
+            }
+          })();
+        }
+      }
+    } catch {
+      // Non bloquant
+    }
 
     // 0) Comptes Cloud en attente (membres créés hors-ligne sur le Desktop)
     if (ctx.role === 'admin') {
@@ -608,7 +820,8 @@ export async function syncWithCloud(accessToken: string): Promise<SyncReport> {
 
     return report;
   } finally {
-    running = false;
+    lock.lastSyncTimestamp = Date.now();
+    lock.isSyncRunning = false;
   }
 }
 

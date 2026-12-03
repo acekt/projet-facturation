@@ -7,7 +7,7 @@ import { logAudit } from '@/lib/api/audit';
 import { resolveActiveTenantId } from '@/lib/api/tenant';
 import db from '@/lib/db';
 import { InvoiceRepository } from '@/lib/repositories/InvoiceRepository';
-import { invoiceSchema } from '@/lib/validations';
+import { invoiceSchema, invoiceUpdateDraftSchema } from '@/lib/validations';
 import crypto from 'crypto';
 import { getNextNumber } from '@/lib/api/numbering';
 import { assertLicenseAllowsCreation, LicenseRestrictedError } from '@/lib/api/license';
@@ -55,7 +55,7 @@ export async function getInvoiceById(id: string): Promise<ActionResponse<Invoice
       return { success: false, error: 'Invoice not found' };
     }
 
-    const items = db.prepare('SELECT * FROM invoice_items WHERE invoiceId = ?').all(id) as DbInvoiceItem[];
+    const items = db.prepare("SELECT * FROM invoice_items WHERE invoiceId = ? AND (deletedAt IS NULL OR deletedAt = '')").all(id) as DbInvoiceItem[];
     const payments = db.prepare('SELECT * FROM payments WHERE invoiceId = ? AND deletedAt IS NULL').all(id) as Array<{
         id: string;
         invoiceId: string;
@@ -72,6 +72,7 @@ export async function getInvoiceById(id: string): Promise<ActionResponse<Invoice
       items: items.map((item): InvoiceItem => ({
         id: item.id,
         invoiceId: item.invoiceId,
+        serviceId: item.serviceId ?? undefined,
         description: item.description,
         quantity: item.quantity,
         unitPrice: item.unitPrice,
@@ -132,6 +133,35 @@ export async function createInvoice(data: InvoiceCreateRequest): Promise<ActionR
   } catch (error) {
     console.error('[Action createInvoice] Error:', error);
     return { success: false, error: 'Failed to create invoice' };
+  }
+}
+
+export async function updateInvoice(id: string, data: InvoiceCreateRequest): Promise<ActionResponse<InvoiceResponse>> {
+  try {
+    const session = await getSession();
+    if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
+
+    const validation = invoiceUpdateDraftSchema.safeParse(data);
+    if (!validation.success) {
+      return { success: false, error: 'Données invalides', details: validation.error.flatten().fieldErrors };
+    }
+
+    const validData = validation.data;
+    const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
+
+    try {
+      const result = InvoiceService.updateDraftInvoice(id, validData, session.userId, session.role, activeTenantId);
+      logAudit('UPDATE', 'invoice', id, `Facture brouillon mise à jour: ${result.number}`, session.userId, session.name || session.username || null, activeTenantId);
+      return await getInvoiceById(id);
+    } catch (error: unknown) {
+      if (error instanceof InvoiceServiceError) {
+        return { success: false, error: error.message };
+      }
+      return { success: false, error: getErrorMessage(error, 'Échec de mise à jour de la facture') };
+    }
+  } catch (error) {
+    console.error('[Action updateInvoice] Error:', error);
+    return { success: false, error: 'Failed to update invoice' };
   }
 }
 

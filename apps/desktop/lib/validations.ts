@@ -126,7 +126,10 @@ export const invoiceSchema = z.object({
   applyCss: z.boolean().optional(),
   applyTps: z.boolean().optional(),
   applyTva: z.boolean().optional(),
+  status: z.enum(["draft", "DRAFT", "BROUILLON", "UNPAID", "unpaid"]).optional(),
 });
+
+export const invoiceUpdateDraftSchema = invoiceSchema;
 
 export const quoteSchema = z.object({
   clientId: z.string({ required_error: "Client requis" })
@@ -185,10 +188,10 @@ export const settingsSchema = z.object({
   accountNumber: z.string({ invalid_type_error: "Format invalide" }).max(255, "Le numéro de compte ne peut pas dépasser 255 caractères").nullable().optional(),
   swiftCode: z.string({ invalid_type_error: "Format invalide" }).max(255, "Le code SWIFT ne peut pas dépasser 255 caractères").nullable().optional(),
   iban: z.string({ invalid_type_error: "Format invalide" }).max(255, "L'IBAN ne peut pas dépasser 255 caractères").nullable().optional(),
-  tvaRate: z.number({ required_error: "La TVA est requise", invalid_type_error: "La TVA est requise" }).min(0),
-  tpsRate: z.number({ invalid_type_error: "Format invalide" }).min(0).nullable().optional(),
-  cssRate: z.number({ required_error: "La CSS est requise", invalid_type_error: "La CSS est requise" }).min(0),
-  sessionTimeout: z.number({ required_error: "Ce champ est requis", invalid_type_error: "Ce champ est requis" }).min(1),
+  tvaRate: z.coerce.number({ required_error: "La TVA est requise", invalid_type_error: "La TVA est requise" }).min(0),
+  tpsRate: z.coerce.number({ invalid_type_error: "Format invalide" }).min(0).nullable().optional(),
+  cssRate: z.coerce.number({ required_error: "La CSS est requise", invalid_type_error: "La CSS est requise" }).min(0),
+  sessionTimeout: z.coerce.number({ required_error: "Ce champ est requis", invalid_type_error: "Ce champ est requis" }).min(0),
   invoicePrefix: z.string({ required_error: "Ce champ est requis", invalid_type_error: "Ce champ est requis" })
     .min(1, "Le préfixe de facture est requis")
     .max(255, "Le préfixe de facture ne peut pas dépasser 255 caractères"),
@@ -227,6 +230,10 @@ export const settingsSchema = z.object({
   smtpSecure: z.union([z.boolean(), z.number().int()])
     .nullable()
     .optional(),
+  smtpFromEmail: z.string({ invalid_type_error: "Format invalide" })
+    .max(255, "L'adresse d'expédition ne peut pas dépasser 255 caractères")
+    .nullable()
+    .optional(),
 });
 
 export const sendDocumentEmailSchema = z.object({
@@ -247,6 +254,7 @@ export const smtpTestSchema = z.object({
   smtpUser: z.string().min(1, "Veuillez renseigner l'identifiant SMTP"),
   smtpPass: z.string().min(1, "Veuillez renseigner le mot de passe SMTP"),
   smtpSecure: z.union([z.boolean(), z.number().int()]).optional().default(false),
+  smtpFromEmail: z.string().optional().nullable(),
 });
 
 // ============================================================================
@@ -521,13 +529,14 @@ export const companySetupSchema = z.object({
   iban: z.string().max(255).nullable().optional(),
 
   // Sécurité & session
-  sessionTimeout: z.number().min(1).default(60),
+  sessionTimeout: z.number().min(0).default(60),
 });
 
 export const adminSetupSchema = z.object({
   name: z.string({ required_error: "Le nom complet est requis" })
     .min(2, "Le nom doit contenir au moins 2 caractères")
     .max(255),
+  username: z.string().min(2, "L'identifiant doit contenir au moins 2 caractères").max(255).optional().nullable(),
   email: z.string({ required_error: "L'adresse email est requise" })
     .email("Adresse email administrateur invalide")
     .max(255),

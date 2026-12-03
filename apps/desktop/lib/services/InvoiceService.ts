@@ -7,6 +7,7 @@ import { getTaxRates } from '@/lib/api/invoice-logic';
 import { computeTotals } from '@/lib/math-logic';
 import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
 import { StockRepository } from '@/lib/repositories/StockRepository';
+import { InvoiceRepository } from '@/lib/repositories/InvoiceRepository';
 
 export class InvoiceServiceError extends Error {
   constructor(public message: string, public status: number) {
@@ -31,22 +32,126 @@ export function resolveValidServiceId(dbInstance: any, rawServiceId?: string | n
   return exists ? cleanId : null;
 }
 
+const isDraftStatus = (status?: string | null): boolean =>
+  status === 'DRAFT' || status === 'BROUILLON' || status === 'draft';
+
+const assertActiveClientForInvoice = (clientId: string, tf: { sql: string; params: any[] }): void => {
+  const client = db
+    .prepare(`SELECT id, status FROM clients WHERE id = ? AND deletedAt IS NULL${tf.sql}`)
+    .get(clientId, ...tf.params) as DbClient | undefined;
+  if (!client) {
+    throw new InvoiceServiceError('Client introuvable ou supprimé. Impossible de créer une facture pour ce client.', 400);
+  }
+
+  if (client.status === 'inactive' || client.status === 'Inactif' || (client as any).isActive === false) {
+    throw new InvoiceServiceError("Ce client est actuellement inactif. Veuillez le réactiver dans la fiche Clients avant d'émettre un document.", 400);
+  }
+};
+
+const resolveInvoiceTotals = (data: any) => {
+  const baseRates = getTaxRates();
+  const rates = {
+    cssRate: data.applyCss === false ? 0 : (data.applyCss === true ? (baseRates.cssRate || 1) : baseRates.cssRate),
+    tpsRate: data.applyTps === false ? 0 : (data.applyTps === true ? (baseRates.tpsRate || 9.5) : baseRates.tpsRate),
+    tvaRate: data.applyTva === false ? 0 : (data.applyTva === true ? (baseRates.tvaRate || 18) : baseRates.tvaRate),
+  };
+  return computeTotals(data.items, data.discount, rates);
+};
+
+const computeDefaultDueDate = (date?: string | null, dueDate?: string | null): string => {
+  if (dueDate && typeof dueDate === 'string' && dueDate.trim() !== '') {
+    return dueDate.trim();
+  }
+  const d = date ? new Date(date) : new Date();
+  d.setDate(d.getDate() + 30);
+  return d.toISOString().split('T')[0];
+};
+
+export function validateDocumentItemsAndStock(
+  items: Array<{ serviceId?: string | null; description?: string; quantity: number }>,
+  isDraft: boolean,
+  activeTenantId?: string | null
+): void {
+  if (!Array.isArray(items) || items.length === 0) return;
+
+  const seenServiceIds = new Map<string, number>();
+  const seenDescriptions = new Map<string, number>();
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const lineNum = i + 1;
+    const rawSvcId = item.serviceId ? String(item.serviceId).trim() : null;
+    const normDesc = item.description ? item.description.trim().toLowerCase() : "";
+
+    if (rawSvcId) {
+      if (seenServiceIds.has(rawSvcId)) {
+        throw new InvoiceServiceError(
+          `Un même service ne peut pas être ajouté plusieurs fois sur le document (Ligne ${lineNum} fait doublon avec Ligne ${seenServiceIds.get(rawSvcId)}). Veuillez regrouper la quantité sur une seule ligne.`,
+          400
+        );
+      }
+      seenServiceIds.set(rawSvcId, lineNum);
+    } else if (normDesc) {
+      if (seenDescriptions.has(normDesc)) {
+        throw new InvoiceServiceError(
+          `La prestation « ${item.description} » figure déjà sur la Ligne ${seenDescriptions.get(normDesc)}. Veuillez regrouper la quantité sur une seule ligne.`,
+          400
+        );
+      }
+      seenDescriptions.set(normDesc, lineNum);
+    }
+  }
+
+  if (!isDraft) {
+    const qtyByServiceId = new Map<string, number>();
+    for (const item of items) {
+      const svcId = resolveValidServiceId(db, item.serviceId || null);
+      if (svcId) {
+        qtyByServiceId.set(svcId, (qtyByServiceId.get(svcId) || 0) + (Number(item.quantity) || 0));
+      }
+    }
+
+    for (const [svcId, totalQty] of qtyByServiceId.entries()) {
+      const tf = buildTenantFilter(activeTenantId);
+      const service = db.prepare(`SELECT name, stockItemName, stockQuantity, trackStock FROM services WHERE id = ? AND deletedAt IS NULL${tf.sql}`).get(svcId, ...tf.params) as { name: string; stockItemName?: string | null; stockQuantity: number; trackStock: number } | undefined;
+      if (service && service.trackStock === 1) {
+        const available = Number(service.stockQuantity) || 0;
+        if (totalQty > available) {
+          const itemLabel = service.stockItemName || service.name;
+          throw new InvoiceServiceError(
+            `Stock insuffisant pour « ${itemLabel} » : quantité totale demandée (${totalQty}) > stock disponible (${available}). Validation impossible.`,
+            400
+          );
+        }
+      }
+    }
+  }
+}
+
+const deductStockForItems = (
+  items: Array<{ serviceId?: string | null; quantity: number }>,
+  invoiceNumber: string,
+  resolvedUserId: string,
+  activeTenantId?: string | null
+): void => {
+  for (const item of items) {
+    const svcId = resolveValidServiceId(db, item.serviceId || null);
+    if (!svcId) continue;
+    StockRepository.recordStockMovement({
+      serviceId: svcId,
+      type: 'INVOICE_DEDUCTION',
+      quantity: item.quantity,
+      referenceDoc: invoiceNumber,
+    }, resolvedUserId, activeTenantId ?? undefined);
+  }
+};
+
 export const InvoiceService = {
   createInvoice(data: any, userId: string, role: string, tenantId?: string | null) {
     const activeTenantId = resolveActiveTenantId(userId, tenantId);
     const tf = buildTenantFilter(activeTenantId);
 
-    // Validate client
-    const client = db
-      .prepare(`SELECT id, status FROM clients WHERE id = ? AND deletedAt IS NULL${tf.sql}`)
-      .get(data.clientId, ...tf.params) as DbClient | undefined;
-    if (!client) {
-      throw new InvoiceServiceError('Client introuvable ou supprimé. Impossible de créer une facture pour ce client.', 400);
-    }
-
-    if (client.status === 'inactive' || client.status === 'Inactif' || (client as any).isActive === false) {
-      throw new InvoiceServiceError("Ce client est actuellement inactif. Veuillez le réactiver dans la fiche Clients avant d'émettre un document.", 400);
-    }
+    assertActiveClientForInvoice(data.clientId, tf);
 
     let quoteSubject: string | null = null;
     if (data.quoteId) {
@@ -72,25 +177,16 @@ export const InvoiceService = {
       quoteSubject = quote.subject ?? null;
     }
 
-    const baseRates = getTaxRates();
-    const rates = {
-      cssRate: data.applyCss === false ? 0 : (data.applyCss === true ? (baseRates.cssRate || 1) : baseRates.cssRate),
-      tpsRate: data.applyTps === false ? 0 : (data.applyTps === true ? (baseRates.tpsRate || 9.5) : baseRates.tpsRate),
-      tvaRate: data.applyTva === false ? 0 : (data.applyTva === true ? (baseRates.tvaRate || 18) : baseRates.tvaRate),
-    };
-    const computed = computeTotals(data.items, data.discount, rates);
+    const draft = isDraftStatus(data.status);
+    validateDocumentItemsAndStock(data.items, draft, activeTenantId);
 
+    const computed = resolveInvoiceTotals(data);
     const id = crypto.randomUUID();
-    const dueDate =
-      data.dueDate ||
-      (() => {
-        const d = data.date ? new Date(data.date) : new Date();
-        d.setDate(d.getDate() + 30);
-        return d.toISOString().split('T')[0];
-      })();
+    const dueDate = computeDefaultDueDate(data.date, data.dueDate);
 
     const insertInvoice = db.transaction(() => {
       const number = getNextNumber('invoice');
+      const resolvedUserId = resolveValidLocalUserId(db, userId) || userId;
 
       db.prepare(`
         INSERT INTO invoices (
@@ -113,10 +209,10 @@ export const InvoiceService = {
         computed.tpsAmount,
         computed.cssAmount,
         computed.total,
-        data.status === 'DRAFT' || data.status === 'BROUILLON' || data.status === 'draft' ? 'draft' : INVOICE_STATUS.UNPAID,
+        draft ? INVOICE_STATUS.DRAFT : INVOICE_STATUS.UNPAID,
         data.notes ?? null,
         data.subject ?? quoteSubject,
-        resolveValidLocalUserId(db, userId) || userId,
+        resolvedUserId,
         activeTenantId
       );
 
@@ -125,12 +221,8 @@ export const InvoiceService = {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `);
 
-      const isDraft = data.status === 'DRAFT' || data.status === 'BROUILLON' || data.status === 'draft';
-      const resolvedUserId = resolveValidLocalUserId(db, userId) || userId;
-
       for (const item of data.items) {
-        const rawSvcId = item.serviceId || null;
-        const svcId = resolveValidServiceId(db, rawSvcId);
+        const svcId = resolveValidServiceId(db, item.serviceId || null);
         insertItem.run(
           crypto.randomUUID(),
           id,
@@ -141,28 +233,177 @@ export const InvoiceService = {
           Math.round(item.quantity * item.unitPrice),
           activeTenantId
         );
+      }
 
-        if (svcId && !isDraft) {
-          try {
-             StockRepository.recordStockMovement({
-               serviceId: svcId,
-               type: 'INVOICE_DEDUCTION',
-               quantity: item.quantity,
-               referenceDoc: number,
-             }, resolvedUserId, activeTenantId);
-          } catch (e) {
-             // Ignore if it's not a valid service or doesn't track stock
-          }
-        }
+      if (!draft) {
+        deductStockForItems(data.items, number, resolvedUserId, activeTenantId);
       }
 
       if (data.quoteId) {
         db.prepare(`UPDATE quotes SET status = '${QUOTE_STATUS.CONVERTI}' WHERE id = ?`).run(data.quoteId);
       }
 
-      return { id, number, items: data.items };
+      return {
+        id,
+        number,
+        clientId: data.clientId,
+        clientName: data.clientName,
+        clientEmail: data.clientEmail || null,
+        date: data.date || new Date().toISOString().split('T')[0],
+        dueDate,
+        subtotal: computed.subtotal,
+        discount: computed.discount,
+        taxBase: computed.taxBase,
+        tvaAmount: computed.tvaAmount,
+        tpsAmount: computed.tpsAmount,
+        cssAmount: computed.cssAmount,
+        total: computed.total,
+        status: draft ? INVOICE_STATUS.DRAFT : INVOICE_STATUS.UNPAID,
+        notes: data.notes ?? null,
+        subject: data.subject ?? quoteSubject,
+        items: data.items.map((it: any) => ({
+          ...it,
+          quantity: Number(it.quantity) || 1,
+          unitPrice: Math.round(Number(it.unitPrice) || 0),
+          total: Math.round((Number(it.quantity) || 1) * (Number(it.unitPrice) || 0)),
+        })),
+      };
     });
 
     return insertInvoice();
+  },
+
+  updateDraftInvoice(id: string, data: any, userId: string, role: string, tenantId?: string | null) {
+    const activeTenantId = resolveActiveTenantId(userId, tenantId);
+    const tf = buildTenantFilter(activeTenantId);
+
+    const existing = InvoiceRepository.findById(id, userId, role, activeTenantId);
+    if (!existing) {
+      const existsInTenant = InvoiceRepository.findById(id, undefined, undefined, activeTenantId);
+      if (existsInTenant) {
+        throw new InvoiceServiceError('Forbidden: You can only update your own draft invoices', 403);
+      }
+      throw new InvoiceServiceError('Facture introuvable.', 404);
+    }
+
+    if (!isDraftStatus(existing.status)) {
+      throw new InvoiceServiceError('Une facture générée est strictement immuable et ne peut pas être modifiée.', 403);
+    }
+
+    assertActiveClientForInvoice(data.clientId, tf);
+
+    const targetDraft = data.status ? isDraftStatus(data.status) : true;
+    validateDocumentItemsAndStock(data.items, targetDraft, activeTenantId);
+
+    const computed = resolveInvoiceTotals(data);
+    const dueDate = computeDefaultDueDate(data.date, data.dueDate);
+    const cleanEmail =
+      data.clientEmail && typeof data.clientEmail === 'string' && data.clientEmail.trim() !== ''
+        ? data.clientEmail.trim()
+        : null;
+    const nextStatus = targetDraft ? INVOICE_STATUS.DRAFT : INVOICE_STATUS.UNPAID;
+    const resolvedUserId = resolveValidLocalUserId(db, userId) || userId;
+
+    const updateTx = db.transaction(() => {
+      db.prepare(`
+        UPDATE invoices
+        SET clientId = ?, clientName = ?, clientEmail = ?, date = ?, dueDate = ?,
+            subtotal = ?, discount = ?, taxBase = ?, tvaAmount = ?, tpsAmount = ?, cssAmount = ?,
+            total = ?, status = ?, notes = ?, subject = ?
+        WHERE id = ?
+      `).run(
+        data.clientId,
+        data.clientName,
+        cleanEmail,
+        data.date || existing.date,
+        dueDate,
+        computed.subtotal,
+        computed.discount,
+        computed.taxBase,
+        computed.tvaAmount,
+        computed.tpsAmount,
+        computed.cssAmount,
+        computed.total,
+        nextStatus,
+        data.notes ?? null,
+        data.subject ?? null,
+        id
+      );
+
+      const cols = db.prepare("PRAGMA table_info(invoice_items)").all() as Array<{ name: string }>;
+      const hasDeletedAt = cols.some((c) => c.name === 'deletedAt');
+      const existingItems = hasDeletedAt
+        ? (db.prepare("SELECT id FROM invoice_items WHERE invoiceId = ? AND (deletedAt IS NULL OR deletedAt = '')").all(id) as Array<{ id: string }>)
+        : (db.prepare("SELECT id FROM invoice_items WHERE invoiceId = ?").all(id) as Array<{ id: string }>);
+      const existingIds = new Set(existingItems.map((it) => it.id));
+      const updatedIds = new Set<string>();
+
+      const updateItemStmt = db.prepare(`
+        UPDATE invoice_items
+        SET serviceId = ?, description = ?, quantity = ?, unitPrice = ?, total = ?
+        WHERE id = ? AND invoiceId = ?
+      `);
+      const insertItemStmt = db.prepare(`
+        INSERT INTO invoice_items (id, invoiceId, serviceId, description, quantity, unitPrice, total, tenant_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+
+      for (const item of data.items) {
+        const svcId = resolveValidServiceId(db, item.serviceId || null);
+        const existingItemId = item.id && existingIds.has(item.id) ? item.id : null;
+        if (existingItemId) {
+          updateItemStmt.run(
+            svcId,
+            item.description,
+            item.quantity,
+            Math.round(item.unitPrice),
+            Math.round(item.quantity * item.unitPrice),
+            existingItemId,
+            id
+          );
+          updatedIds.add(existingItemId);
+        } else {
+          const newId = crypto.randomUUID();
+          insertItemStmt.run(
+            newId,
+            id,
+            svcId,
+            item.description,
+            item.quantity,
+            Math.round(item.unitPrice),
+            Math.round(item.quantity * item.unitPrice),
+            activeTenantId
+          );
+          updatedIds.add(newId);
+        }
+      }
+
+      const toDeleteIds = existingItems.map((it) => it.id).filter((itId) => !updatedIds.has(itId));
+      if (toDeleteIds.length > 0) {
+        if (hasDeletedAt) {
+          const softDeleteStmt = db.prepare(`
+            UPDATE invoice_items
+            SET deletedAt = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            WHERE id = ? AND invoiceId = ?
+          `);
+          for (const delId of toDeleteIds) {
+            softDeleteStmt.run(delId, id);
+          }
+        } else {
+          const hardDeleteStmt = db.prepare(`DELETE FROM invoice_items WHERE id = ? AND invoiceId = ?`);
+          for (const delId of toDeleteIds) {
+            hardDeleteStmt.run(delId, id);
+          }
+        }
+      }
+
+      if (!targetDraft) {
+        deductStockForItems(data.items, existing.number, resolvedUserId, activeTenantId);
+      }
+
+      return { id, number: existing.number, status: nextStatus, items: data.items };
+    });
+
+    return updateTx();
   }
 };

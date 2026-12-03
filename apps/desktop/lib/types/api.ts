@@ -18,6 +18,7 @@ import type {
   ISettings,
   IAuditLog,
   IDashboardMetrics,
+  PaymentMethodDistribution,
   CashflowPoint,
   LedgerSummaryMetrics,
   ForecastMetrics,
@@ -46,6 +47,7 @@ export type {
   ISettings,
   IAuditLog,
   IDashboardMetrics,
+  PaymentMethodDistribution,
   CashflowPoint,
   LedgerSummaryMetrics,
   ForecastMetrics,
@@ -186,6 +188,7 @@ export interface DbSettings {
   smtpUser?: string | null;
   smtpPass?: string | null;
   smtpSecure?: number | boolean | null;
+  smtpFromEmail?: string | null;
 }
 
 export interface DbSequence {
@@ -243,6 +246,7 @@ export interface InvoiceCreateRequest {
   date: string;
   dueDate?: string | null;
   discount: number;
+  status?: string;
   notes?: string | null;
   subject?: string | null;
   applyCss?: boolean;
@@ -370,6 +374,7 @@ export interface QuoteCreateRequest {
   clientEmail?: string | null;
   date: string;
   discount: number;
+  status?: string;
   notes?: string | null;
   subject?: string | null;
   validUntil?: string | null;
@@ -434,6 +439,15 @@ export interface QuoteConvertResponse {
   invoiceId: string;
   invoiceNumber: string;
   quoteId: string;
+  items?: Array<{
+    id: string;
+    invoiceId: string;
+    serviceId?: string | null;
+    description: string;
+    quantity: number;
+    unitPrice: number;
+    total: number;
+  }>;
 }
 
 export interface QuoteDuplicateRequest {
@@ -569,6 +583,7 @@ export interface SettingsUpdateRequest {
   smtpUser?: string | null;
   smtpPass?: string | null;
   smtpSecure?: number | boolean | null;
+  smtpFromEmail?: string | null;
 }
 
 export type SettingsResponse = ISettings;

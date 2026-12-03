@@ -49,6 +49,24 @@ function registerAllIpcHandlers({ userDataPath, getMainWindow, logToFile, onAppR
     return clean.toLowerCase().endsWith('.pdf') ? clean : `${clean}.pdf`;
   }
 
+  function sanitizeHtmlForPdf(html = '') {
+    if (typeof html !== 'string') return '';
+    if (html.includes('/logo.png') || html.includes('logo.png')) {
+      try {
+        const logoPath = path.join(__dirname, '..', 'public', 'logo.png');
+        if (fs.existsSync(logoPath)) {
+          const b64 = 'data:image/png;base64,' + fs.readFileSync(logoPath).toString('base64');
+          return html
+            .replace(/src=["']\/logo\.png["']/g, `src="${b64}"`)
+            .replace(/src=["']logo\.png["']/g, `src="${b64}"`);
+        }
+      } catch (err) {
+        // ignore
+      }
+    }
+    return html;
+  }
+
   // ── Notification de disponibilité complète de l'UI React (transition splash fluide)
   ipcMain.handle('app:report-ready', (event) => {
     if (!validateSender(event?.senderFrame)) {
@@ -156,7 +174,7 @@ function registerAllIpcHandlers({ userDataPath, getMainWindow, logToFile, onAppR
 
         tempPath = path.join(userDataPath, `print_temp_${Date.now()}.html`);
 
-        await fs.promises.writeFile(tempPath, htmlContent, 'utf8');
+        await fs.promises.writeFile(tempPath, sanitizeHtmlForPdf(htmlContent), 'utf8');
 
         let isSettled = false;
 
@@ -254,7 +272,7 @@ function registerAllIpcHandlers({ userDataPath, getMainWindow, logToFile, onAppR
     let pdfWin = null;
 
     try {
-      await fs.promises.writeFile(tempPath, htmlContent, 'utf8');
+      await fs.promises.writeFile(tempPath, sanitizeHtmlForPdf(htmlContent), 'utf8');
       logToFile('INFO', `[PDF] Fichier HTML temp écrit : ${tempPath}`);
 
       pdfWin = new BrowserWindow({
@@ -334,7 +352,7 @@ function registerAllIpcHandlers({ userDataPath, getMainWindow, logToFile, onAppR
     let pdfWin = null;
 
     try {
-      await fs.promises.writeFile(tempPath, htmlContent, 'utf8');
+      await fs.promises.writeFile(tempPath, sanitizeHtmlForPdf(htmlContent), 'utf8');
 
       pdfWin = new BrowserWindow({
         show: false,

@@ -129,7 +129,7 @@ export function KpiCard({
         </div>
 
         <div className="mt-3 flex items-baseline justify-between gap-4">
-          <div className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground font-mono">
+          <div className="text-2xl font-bold tracking-normal text-foreground font-sans tabular-nums">
             {value}
           </div>
 

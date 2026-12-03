@@ -38,6 +38,9 @@ const nextConfig = {
   },
   // Serveur Node.js autonome pour le packaging Electron
   output: 'standalone',
+  outputFileTracingExcludes: {
+    '*': ['dist/**', 'build/**'],
+  },
   serverExternalPackages: ['better-sqlite3', '@react-pdf/renderer', 'nodemailer'],
   compress: false,           // Electron gère la compression nativement
   productionBrowserSourceMaps: false,

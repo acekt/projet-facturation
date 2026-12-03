@@ -1,19 +1,21 @@
 import * as React from "react"
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
+import { cn } from "@workspace/ui/lib/utils"
 
 interface PaginationProps {
   currentPage: number
   totalPages: number
   onPageChange: (page: number) => void
+  className?: string
 }
 
-export function Pagination({ currentPage, totalPages, onPageChange }: PaginationProps) {
+export function Pagination({ currentPage, totalPages, onPageChange, className }: PaginationProps) {
   const safeTotalPages = Math.max(1, totalPages || 1)
   const safeCurrentPage = Math.min(Math.max(1, currentPage || 1), safeTotalPages)
 
   return (
-    <div className="flex items-center justify-between px-2 py-4 border-t border-border bg-card/50">
+    <div className={cn("flex items-center justify-between w-full", className)}>
       <div className="flex-1 text-xs text-muted-foreground font-medium uppercase tracking-widest">
         Page {safeCurrentPage} sur {safeTotalPages}
       </div>

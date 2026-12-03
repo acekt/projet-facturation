@@ -48,6 +48,34 @@ export const CreditNoteService = {
       throw new CreditNoteServiceError('Settings not found', 500);
     }
 
+    // Contrôle d'unicité stricte des prestations sur l'avoir
+    const seenServiceIds = new Map<string, number>();
+    const seenDescriptions = new Map<string, number>();
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const lineNum = i + 1;
+      const rawSvcId = (it as any).serviceId ? String((it as any).serviceId).trim() : null;
+      const normDesc = it.description ? it.description.trim().toLowerCase() : "";
+
+      if (rawSvcId) {
+        if (seenServiceIds.has(rawSvcId)) {
+          throw new CreditNoteServiceError(
+            `Un même service ne peut pas être ajouté plusieurs fois sur l'avoir (Ligne ${lineNum} fait doublon avec Ligne ${seenServiceIds.get(rawSvcId)}). Veuillez regrouper la quantité sur une seule ligne.`,
+            400
+          );
+        }
+        seenServiceIds.set(rawSvcId, lineNum);
+      } else if (normDesc) {
+        if (seenDescriptions.has(normDesc)) {
+          throw new CreditNoteServiceError(
+            `La prestation « ${it.description} » figure déjà sur la Ligne ${seenDescriptions.get(normDesc)}. Veuillez regrouper la quantité sur une seule ligne.`,
+            400
+          );
+        }
+        seenDescriptions.set(normDesc, lineNum);
+      }
+    }
+
     db.exec("INSERT OR IGNORE INTO sequences (name, current_value) VALUES ('credit_note', 0)");
 
     const id = crypto.randomUUID();

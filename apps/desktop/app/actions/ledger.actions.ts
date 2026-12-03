@@ -64,6 +64,31 @@ export async function getLedgerSummaryAction(filters: Omit<LedgerFilters, 'tenan
   }
 }
 
+export async function getLedgerViewDataAction(
+  filters: Omit<LedgerFilters, 'tenantId'>
+): Promise<ActionResponse<{ entries: LedgerEntry[]; summary: LedgerSummary }>> {
+  try {
+    const session = await getSession();
+    if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
+
+    const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
+    if (!activeTenantId) return { success: false, error: 'Tenant introuvable' };
+
+    const fullFilters = {
+      ...filters,
+      tenantId: activeTenantId,
+    };
+
+    const entries = LedgerRepository.findAll(fullFilters);
+    const summary = LedgerRepository.getSummary(fullFilters);
+
+    return { success: true, data: { entries, summary } };
+  } catch (error) {
+    console.error('[Action getLedgerViewDataAction] Error:', error);
+    return { success: false, error: 'Failed to fetch ledger view data' };
+  }
+}
+
 export async function createLedgerEntryAction(data: LedgerEntryCreateRequest): Promise<ActionResponse<LedgerEntry>> {
   try {
     const session = await getSession();

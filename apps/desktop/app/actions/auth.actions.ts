@@ -282,7 +282,11 @@ export async function logoutUser(): Promise<ActionResponse<void>> {
   try {
     const session = await getSession();
     if (session) {
-      logAuditAsync("LOGOUT", "user", session.userId, "Déconnexion réussie", session.userId, session.name, session.tenantId);
+      try {
+        logAudit("LOGOUT", "user", session.userId, "Déconnexion réussie", session.userId, session.name, session.tenantId);
+      } catch (e) {
+        logger.error("[Audit Log Error]", { module: "auth", action: "logoutUser" }, e);
+      }
     }
     
     try { 

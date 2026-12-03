@@ -7,6 +7,7 @@ import db from '@/lib/db';
 import crypto from 'crypto';
 import { paymentCreateSchema } from '@/lib/validations';
 import { updateInvoiceStatus } from '@/lib/api/invoice-logic';
+import { getLocalTodayIso, parseDateInputToIso } from '@/lib/utils';
 import type { PaymentCreateRequest, PaymentResponse, DbPayment } from '@/lib/types/api';
 import type { ActionResponse } from '@/lib/types/api';
 import { LedgerRepository } from '@/lib/repositories/LedgerRepository';
@@ -79,9 +80,12 @@ export async function createPayment(data: PaymentCreateRequest): Promise<ActionR
 
     const checkTotalPaidStmt = db.prepare(`SELECT COALESCE(SUM(amount), 0) as totalPaid FROM payments WHERE invoiceId = ? AND deletedAt IS NULL${tf.sql}`);
     const paidResult = checkTotalPaidStmt.get(invoiceId, ...tf.params) as { totalPaid: number };
+    const checkCreditedStmt = db.prepare(`SELECT COALESCE(SUM(total), 0) as totalCredited FROM credit_notes WHERE invoiceId = ? AND (deletedAt IS NULL OR deletedAt = '') AND LOWER(COALESCE(status, '')) != 'cancelled'${tf.sql}`);
+    const creditedResult = checkCreditedStmt.get(invoiceId, ...tf.params) as { totalCredited: number };
     const totalPaid = Math.round(paidResult.totalPaid || 0);
+    const totalCredited = Math.round(creditedResult.totalCredited || 0);
     const totalTTC = Math.round(invoice.total);
-    const remaining = totalTTC - totalPaid;
+    const remaining = Math.max(0, totalTTC - totalPaid - totalCredited);
 
     if (Math.round(amount) > remaining) {
       const formattedAmt = new Intl.NumberFormat('fr-FR').format(Math.round(amount));
@@ -90,10 +94,14 @@ export async function createPayment(data: PaymentCreateRequest): Promise<ActionR
     }
 
     const id = crypto.randomUUID();
+    const resolvedIsoDate = parseDateInputToIso(date) || getLocalTodayIso();
+    const [refYear, refMonth, refDay] = resolvedIsoDate.split('-');
+    const resolvedFrCompactDate =
+      refYear && refMonth && refDay ? `${refDay}${refMonth}${refYear}` : getLocalTodayIso().split('-').reverse().join('');
     const resolvedReference =
       reference && reference.trim() !== ''
         ? reference.trim()
-        : `REG-${(date || new Date().toISOString().slice(0, 10)).slice(0, 10).replace(/-/g, '')}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+        : `REG-${resolvedFrCompactDate}-${String(Math.floor(1000 + Math.random() * 9000))}`;
 
     const insertPayment = db.transaction(() => {
       db.prepare(`

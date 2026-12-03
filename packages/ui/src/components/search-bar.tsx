@@ -26,14 +26,14 @@ export function SearchBar({
   const setViewFormat = useStore((state) => state.setViewFormat)
 
   return (
-    <div className={cn("flex items-center justify-between gap-4", className)}>
-      <div className="relative flex-1 max-w-sm">
+    <div className={cn("flex items-center gap-3 w-full", className)}>
+      <div className="relative flex-1 min-w-[240px]">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <Input
           placeholder={placeholder}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="pl-9 bg-secondary border-border text-foreground"
+          className="pl-9 h-10 rounded-xl bg-slate-50/70 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-700 focus:bg-white dark:focus:bg-slate-900 text-foreground transition-colors"
         />
       </div>
       {viewFormatKey && viewFormat && setViewFormat && (

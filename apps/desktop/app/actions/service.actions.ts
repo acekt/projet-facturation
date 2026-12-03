@@ -77,7 +77,7 @@ export async function createService(data: ServiceCreateRequest): Promise<ActionR
     const tf = buildTenantFilter(activeTenantId);
 
     if (name && name.trim() !== '') {
-      const duplicate = db.prepare(`SELECT id FROM services WHERE lower(name) = lower(?) AND deletedAt IS NULL${tf.sql}`).get(name.trim(), ...tf.params);
+      const duplicate = db.prepare(`SELECT id FROM services WHERE lower(trim(name)) = lower(trim(?)) AND deletedAt IS NULL${tf.sql}`).get(name.trim(), ...tf.params);
       if (duplicate) return { success: false, error: 'Un service avec ce nom existe déjà' };
     }
 

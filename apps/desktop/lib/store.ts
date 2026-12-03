@@ -59,6 +59,7 @@ export const useStore = create<AppState>()(
         viewFormat: state.viewFormat,
         invoiceDraft: state.invoiceDraft,
         quoteDraft: state.quoteDraft,
+        readNotificationIds: state.readNotificationIds,
       }),
     }
   )

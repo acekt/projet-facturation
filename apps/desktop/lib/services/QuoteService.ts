@@ -21,8 +21,8 @@ const insertInvoiceStmt = db.prepare(`
 `);
 
 const insertItemStmt = db.prepare(`
-  INSERT INTO invoice_items (id, invoiceId, serviceId, description, quantity, unitPrice, total, tenant_id)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  INSERT INTO invoice_items (id, invoiceId, serviceId, description, quantity, unitPrice, total, tenant_id, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `);
 
 const updateQuoteStatusStmt = db.prepare(`UPDATE quotes SET status = ? WHERE id = ?`);
@@ -85,12 +85,57 @@ export const QuoteService = {
       throw new QuoteServiceError('Impossible de convertir : ce devis a expiré.', 400);
     }
 
-    const items = db.prepare("SELECT * FROM quote_items WHERE quoteId = ? AND (deletedAt IS NULL OR deletedAt = '')").all(quoteId) as DbQuoteItem[];
+    let items = db.prepare("SELECT * FROM quote_items WHERE quoteId = ? AND (deletedAt IS NULL OR deletedAt = '')").all(quoteId) as DbQuoteItem[];
+    if (items.length === 0) {
+      items = db.prepare("SELECT * FROM quote_items WHERE quoteId = ?").all(quoteId) as DbQuoteItem[];
+    }
+    if (items.length === 0 && (Number(quote.subtotal) > 0 || Number(quote.total) > 0)) {
+      const fallbackAmount = Math.round(Number(quote.subtotal) || Number(quote.taxBase) || Number(quote.total) || 0);
+      const fallbackDesc = (quote.subject || "").trim() || `Prestation commerciale (${quote.number})`;
+      const fallbackId = crypto.randomUUID();
+      const targetTenant = quote.tenant_id || activeTenantId;
+      db.prepare(`
+        INSERT INTO quote_items (id, quoteId, description, quantity, unitPrice, total, tenant_id, updated_at)
+        VALUES (?, ?, ?, 1, ?, ?, ?, ?)
+      `).run(fallbackId, quoteId, fallbackDesc, fallbackAmount, fallbackAmount, targetTenant, new Date().toISOString());
+      items = db.prepare("SELECT * FROM quote_items WHERE quoteId = ? AND (deletedAt IS NULL OR deletedAt = '')").all(quoteId) as DbQuoteItem[];
+    }
 
-    const settings = db.prepare('SELECT invoicePrefix, companyCode FROM settings WHERE id = 1').get() as DbSettings | undefined;
+    const settings = db.prepare('SELECT invoicePrefix, companyCode, mentionsLegales FROM settings WHERE id = 1').get() as (DbSettings & { mentionsLegales?: string | null }) | undefined;
     if (!settings) {
       throw new QuoteServiceError('Settings not found', 500);
     }
+
+    const targetTenantId = quote.tenant_id || activeTenantId;
+
+    // Contrôle préalable strict des stocks sur les équipements suivis avant conversion
+    for (const item of items) {
+      const svcId = resolveValidServiceId(db, item.serviceId);
+      const svcRow = svcId
+        ? (db.prepare('SELECT id, name, trackStock, stockQuantity FROM services WHERE id = ? AND deletedAt IS NULL').get(svcId) as { id: string; name: string; trackStock: number; stockQuantity: number } | undefined)
+        : (db.prepare('SELECT id, name, trackStock, stockQuantity FROM services WHERE LOWER(name) = LOWER(?) AND deletedAt IS NULL LIMIT 1').get((item.description || '').trim()) as { id: string; name: string; trackStock: number; stockQuantity: number } | undefined);
+
+      if (svcRow && Boolean(svcRow.trackStock)) {
+        const available = Number(svcRow.stockQuantity ?? 0);
+        const requested = Number(item.quantity ?? 0);
+        if (requested > available) {
+          throw new QuoteServiceError(
+            `Conversion bloquée : stock insuffisant pour "${svcRow.name}" (demandé : ${requested}, disponible : ${available}).`,
+            400
+          );
+        }
+      }
+    }
+
+    const defaultInvoiceNotes =
+      settings.mentionsLegales && !/proposition commerciale valable/i.test(settings.mentionsLegales)
+        ? settings.mentionsLegales
+        : "Paiement à 30 jours à compter de la date d'émission. Tout retard de paiement donnera lieu au versement de pénalités de retard selon la réglementation en vigueur.";
+
+    const resolvedInvoiceNotes =
+      !quote.notes || /proposition commerciale valable/i.test(quote.notes)
+        ? defaultInvoiceNotes
+        : quote.notes;
 
     const invoiceId = crypto.randomUUID();
     const todayDate = new Date();
@@ -98,7 +143,6 @@ export const QuoteService = {
     dueDateObj.setDate(todayDate.getDate() + 30);
     const todayStr = todayDate.toISOString().split('T')[0];
     const dueDateStr = dueDateObj.toISOString().split('T')[0];
-    const targetTenantId = quote.tenant_id || activeTenantId;
 
     const convert = db.transaction(() => {
       let userName = null;
@@ -128,26 +172,51 @@ export const QuoteService = {
         Math.round(quote.cssAmount),
         Math.round(quote.total),
         INVOICE_STATUS.UNPAID,
-        quote.notes,
+        resolvedInvoiceNotes,
         quote.subject ?? null,
         resolveValidLocalUserId(db, userId) || userId,
         targetTenantId
       );
 
       const resolvedUserId = resolveValidLocalUserId(db, userId) || userId;
+      const nowIso = new Date().toISOString();
+      const createdItems: Array<{
+        id: string;
+        invoiceId: string;
+        serviceId: string | null;
+        description: string;
+        quantity: number;
+        unitPrice: number;
+        total: number;
+      }> = [];
 
       for (const item of items) {
         const svcId = resolveValidServiceId(db, item.serviceId);
+        const newItemId = crypto.randomUUID();
+        const unitPrice = Math.round(Number(item.unitPrice) || 0);
+        const lineTotal = Math.round(Number(item.total) || (Number(item.quantity) || 1) * unitPrice);
+
         insertItemStmt.run(
-          crypto.randomUUID(),
+          newItemId,
           invoiceId,
           svcId,
           item.description,
           item.quantity,
-          Math.round(item.unitPrice),
-          Math.round(item.total),
-          targetTenantId
+          unitPrice,
+          lineTotal,
+          targetTenantId,
+          nowIso
         );
+
+        createdItems.push({
+          id: newItemId,
+          invoiceId,
+          serviceId: svcId,
+          description: item.description,
+          quantity: Number(item.quantity) || 1,
+          unitPrice,
+          total: lineTotal,
+        });
 
         if (svcId) {
           try {
@@ -166,12 +235,13 @@ export const QuoteService = {
       updateQuoteStatusStmt.run(QUOTE_STATUS.CONVERTI, quoteId);
 
       const logDetails = `Devis converti en facture: ${number}`;
-      insertAuditLogStmt.run(crypto.randomUUID(), userId, userName || userId, 'CREATE', 'invoice', invoiceId, logDetails, new Date().toISOString(), targetTenantId);
+      insertAuditLogStmt.run(crypto.randomUUID(), userId, userName || userId, 'CREATE', 'invoice', invoiceId, logDetails, nowIso, targetTenantId);
 
       return {
         invoiceId,
         invoiceNumber: number,
-        quoteId
+        quoteId,
+        items: createdItems,
       };
     });
 

@@ -60,6 +60,11 @@ export async function createClient(data: ClientCreateRequest): Promise<ActionRes
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const tf = buildTenantFilter(activeTenantId);
 
+    if (name && name.trim() !== '') {
+      const duplicateName = db.prepare(`SELECT id FROM clients WHERE lower(trim(name)) = lower(trim(?)) AND deletedAt IS NULL${tf.sql}`).get(name.trim(), ...tf.params);
+      if (duplicateName) return { success: false, error: 'Un client avec ce nom existe déjà' };
+    }
+
     if (email && email.trim() !== '') {
       const duplicate = db.prepare(`SELECT id FROM clients WHERE lower(email) = lower(?) AND deletedAt IS NULL${tf.sql}`).get(email.trim(), ...tf.params);
       if (duplicate) return { success: false, error: 'Un client avec cette adresse email existe déjà' };
@@ -130,17 +135,18 @@ export async function deleteClient(id: string): Promise<ActionResponse<boolean>>
     const activeInvoices = db.prepare(`
       SELECT COUNT(*) as count, COALESCE(SUM(total), 0) as totalUnpaid 
       FROM invoices 
-      WHERE clientId = ? AND status IN ('UNPAID', 'PARTIALLY_PAID') AND deletedAt IS NULL${tf.sql}
+      WHERE clientId = ? AND UPPER(status) IN ('UNPAID', 'PARTIALLY_PAID', 'PENDING', 'PARTIAL', 'SENT', 'OVERDUE') AND deletedAt IS NULL${tf.sql}
     `).get(id, ...tf.params) as { count: number; totalUnpaid: number } | undefined;
 
     if (activeInvoices && activeInvoices.count > 0) {
+      const formattedDebt = activeInvoices.totalUnpaid.toLocaleString('fr-FR');
       return {
         success: false,
-        error: `Impossible de supprimer ce client : ${activeInvoices.count} facture(s) impayée(s) en cours (Total restant : ${Math.round(activeInvoices.totalUnpaid).toLocaleString('fr-FR')} FCFA). Veuillez d'abord régulariser ces factures.`
+        error: `Impossible de supprimer ce client : ${activeInvoices.count} facture(s) impayée(s) en cours (${formattedDebt} FCFA). Veuillez d'abord régulariser ces factures ou passer le client en statut Inactif.`
       };
     }
 
-    db.prepare("UPDATE clients SET deletedAt = datetime('now') WHERE id = ?").run(id);
+    db.prepare("UPDATE clients SET deletedAt = datetime('now'), status = 'inactive' WHERE id = ?").run(id);
     logAudit('DELETE', 'client', id, `Client supprimé: ${client.name}`, session.userId, session.name || session.username || null, activeTenantId);
     
     return { success: true, data: true };

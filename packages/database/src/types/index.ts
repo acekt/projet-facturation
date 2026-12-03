@@ -97,6 +97,7 @@ export interface IService {
 export interface IQuoteItem {
   id: string;
   quoteId: string;
+  serviceId?: string | null;
   description: string;
   quantity: number;
   unitPrice: number;
@@ -142,6 +143,7 @@ export interface IQuote {
 export interface IInvoiceItem {
   id: string;
   invoiceId: string;
+  serviceId?: string | null;
   description: string;
   quantity: number;
   unitPrice: number;
@@ -264,6 +266,7 @@ export interface ISettings {
   smtpUser?: string | null;
   smtpPass?: string | null;
   smtpSecure?: number | boolean | null;
+  smtpFromEmail?: string | null;
   tenant_id?: string | null;
 }
 
@@ -327,6 +330,13 @@ export interface QuotesPipelineMetrics {
   ht: number;
 }
 
+export interface PaymentMethodDistribution {
+  method: string;
+  amount: number;
+  percentage?: number;
+  count?: number;
+}
+
 export interface IDashboardMetrics {
   totalRevenue: number;
   growth: string;
@@ -352,10 +362,8 @@ export interface IDashboardMetrics {
     label?: string;
     value?: number;
   }>;
-  paymentMethodData?: Array<{
-    method: string;
-    amount: number;
-  }>;
+  paymentMethodData?: PaymentMethodDistribution[];
+  paymentMethods?: PaymentMethodDistribution[];
   activityTimeline?: Array<{
     id: string;
     action: string;
@@ -367,6 +375,7 @@ export interface IDashboardMetrics {
   forecastMetrics?: ForecastMetrics;
   stockMetrics?: StockDashboardMetrics;
   quotesPipelineAmount?: QuotesPipelineMetrics;
+  pendingQuotesAmount?: number;
 }
 
 export interface IPlan {

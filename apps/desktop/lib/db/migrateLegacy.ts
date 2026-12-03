@@ -335,7 +335,7 @@ export function migrateLegacyDatabase(
       }
     }
 
-    // Table services
+    // Table services -> invoice_items.serviceId, quote_items.serviceId, credit_note_items.serviceId, stock_movements.serviceId
     if (tableExists('services')) {
       try {
         const legacyServices = db.prepare('SELECT id FROM services').all() as Array<{ id: unknown }>;
@@ -344,6 +344,10 @@ export function migrateLegacyDatabase(
           if (!isValidUuid(oldId)) {
             const newId = crypto.randomUUID();
             db.prepare('UPDATE services SET id = ? WHERE id = ?').run(newId, oldId);
+            if (tableExists('invoice_items')) db.prepare('UPDATE invoice_items SET serviceId = ? WHERE serviceId = ?').run(newId, oldId);
+            if (tableExists('quote_items')) db.prepare('UPDATE quote_items SET serviceId = ? WHERE serviceId = ?').run(newId, oldId);
+            if (tableExists('credit_note_items')) db.prepare('UPDATE credit_note_items SET serviceId = ? WHERE serviceId = ?').run(newId, oldId);
+            if (tableExists('stock_movements')) db.prepare('UPDATE stock_movements SET serviceId = ? WHERE serviceId = ?').run(newId, oldId);
             report.idRemappedCount++;
           }
         }

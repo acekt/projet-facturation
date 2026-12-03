@@ -83,13 +83,16 @@ export const LedgerRepository = {
       sql += ' AND paymentMethod = ?';
       params.push(filters.paymentMethod);
     }
-    if (filters.search) {
-      sql += ' AND (description LIKE ? OR reference LIKE ? OR counterparty LIKE ?)';
-      const searchParam = `%${filters.search}%`;
-      params.push(searchParam, searchParam, searchParam);
+    if (filters.search?.trim()) {
+      const trimmed = filters.search.trim();
+      const searchParam = `%${trimmed}%`;
+      const frMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      const isoSearchParam = frMatch ? `%${frMatch[3]}-${frMatch[2]}-${frMatch[1]}%` : searchParam;
+      sql += " AND (description LIKE ? OR reference LIKE ? OR counterparty LIKE ? OR date LIKE ? OR strftime('%d/%m/%Y', date) LIKE ? OR date LIKE ?)";
+      params.push(searchParam, searchParam, searchParam, searchParam, searchParam, isoSearchParam);
     }
 
-    sql += ' ORDER BY date DESC, createdAt DESC';
+    sql += " ORDER BY date DESC, datetime(replace(createdAt, 'T', ' ')) DESC, rowid DESC";
 
     const stmt = db.prepare(sql);
     return stmt.all(...params) as LedgerEntry[];
@@ -121,14 +124,34 @@ export const LedgerRepository = {
       baseSql += ' AND date <= ?';
       params.push(filters.endDate);
     }
+    if (filters.type) {
+      baseSql += ' AND type = ?';
+      params.push(filters.type);
+    }
+    if (filters.category) {
+      baseSql += ' AND category = ?';
+      params.push(filters.category);
+    }
+    if (filters.paymentMethod) {
+      baseSql += ' AND paymentMethod = ?';
+      params.push(filters.paymentMethod);
+    }
+    if (filters.search?.trim()) {
+      const trimmed = filters.search.trim();
+      const like = `%${trimmed}%`;
+      const frMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      const isoLike = frMatch ? `%${frMatch[3]}-${frMatch[2]}-${frMatch[1]}%` : like;
+      baseSql += " AND (description LIKE ? OR counterparty LIKE ? OR reference LIKE ? OR date LIKE ? OR strftime('%d/%m/%Y', date) LIKE ? OR date LIKE ?)";
+      params.push(like, like, like, like, like, isoLike);
+    }
 
     // Totals and counts
     const summaryStmt = db.prepare(`
       SELECT
         COALESCE(SUM(CASE WHEN type = 'IN' THEN amount ELSE 0 END), 0) as totalIn,
         COALESCE(SUM(CASE WHEN type = 'OUT' THEN amount ELSE 0 END), 0) as totalOut,
-        SUM(CASE WHEN type = 'IN' THEN 1 ELSE 0 END) as countIn,
-        SUM(CASE WHEN type = 'OUT' THEN 1 ELSE 0 END) as countOut
+        COALESCE(SUM(CASE WHEN type = 'IN' THEN 1 ELSE 0 END), 0) as countIn,
+        COALESCE(SUM(CASE WHEN type = 'OUT' THEN 1 ELSE 0 END), 0) as countOut
       ${baseSql}
     `);
     const summaryResult = summaryStmt.get(...params) as { totalIn: number; totalOut: number; countIn: number; countOut: number };

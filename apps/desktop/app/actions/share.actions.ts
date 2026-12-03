@@ -7,6 +7,7 @@ import type { ActionResponse } from "@/lib/types/api";
 import { resolveActiveTenantId } from "@/lib/api/tenant";
 import { sendDocumentEmailSchema, smtpTestSchema } from "@/lib/validations";
 import { sendSmtpMail, verifySmtpConnection } from "@/lib/services/SmtpMailer";
+import { getServerEnv } from "@/lib/env";
 import type { DbSettings } from "@/lib/types/api";
 import { getErrorMessage } from "@/lib/utils/action-error";
 
@@ -68,14 +69,15 @@ export async function logDocumentShareAction(
 }
 
 /**
- * Teste la connexion au serveur SMTP directement depuis les paramètres.
+ * Teste la connexion au serveur SMTP directement via la configuration serveur (.env / settings).
  */
-export async function testSmtpConnectionAction(input: {
-  smtpHost: string;
-  smtpPort: number;
-  smtpUser: string;
-  smtpPass: string;
+export async function testSmtpConnectionAction(input?: {
+  smtpHost?: string;
+  smtpPort?: number;
+  smtpUser?: string;
+  smtpPass?: string;
   smtpSecure?: boolean | number | null;
+  smtpFromEmail?: string | null;
 }): Promise<ActionResponse<{ verified: boolean }>> {
   try {
     const session = await getSession();
@@ -83,28 +85,36 @@ export async function testSmtpConnectionAction(input: {
       return { success: false, error: "Action réservée à l'administrateur" };
     }
 
+    const { smtp } = getServerEnv();
+
+    const host = input?.smtpHost?.trim() || smtp.host;
+    const port = Number(input?.smtpPort || smtp.port || 587);
+    const user = input?.smtpUser?.trim() || smtp.user;
+    const pass = input?.smtpPass || smtp.pass;
+    const secure = input?.smtpSecure !== undefined ? Boolean(input.smtpSecure) : smtp.secure;
+
     const parsed = smtpTestSchema.safeParse({
-      smtpHost: input.smtpHost?.trim(),
-      smtpPort: Number(input.smtpPort || 587),
-      smtpUser: input.smtpUser?.trim(),
-      smtpPass: input.smtpPass,
-      smtpSecure: Boolean(input.smtpSecure),
+      smtpHost: host,
+      smtpPort: port,
+      smtpUser: user,
+      smtpPass: pass,
+      smtpSecure: secure,
     });
 
     if (!parsed.success) {
       const firstErr =
         Object.values(parsed.error.flatten().fieldErrors)[0]?.[0] ||
-        "Paramètres SMTP incomplets";
+        "Paramètres SMTP serveur incomplets";
       return { success: false, error: firstErr };
     }
 
-    const { smtpHost, smtpPort, smtpUser, smtpPass, smtpSecure } = parsed.data;
+    const validData = parsed.data;
     await verifySmtpConnection({
-      host: smtpHost,
-      port: smtpPort,
-      secure: Boolean(smtpSecure) || smtpPort === 465,
-      user: smtpUser,
-      pass: smtpPass,
+      host: validData.smtpHost,
+      port: validData.smtpPort,
+      secure: Boolean(validData.smtpSecure) || validData.smtpPort === 465,
+      user: validData.smtpUser,
+      pass: validData.smtpPass,
     });
 
     return { success: true, data: { verified: true } };
@@ -119,7 +129,7 @@ export async function testSmtpConnectionAction(input: {
 
 /**
  * Envoie un document commercial par Email directement depuis l'application (avec PDF A4 attaché)
- * via la configuration SMTP de l'entreprise, et journalise l'envoi dans audit_logs.
+ * via la configuration SMTP serveur (12-Factor / .env), et journalise l'envoi dans audit_logs.
  */
 export async function sendDocumentEmailInAppAction(
   payload: SendDocumentEmailPayload
@@ -139,28 +149,25 @@ export async function sendDocumentEmailInAppAction(
     }
 
     const valid = parsed.data;
-    const settings = db
-      .prepare("SELECT * FROM settings WHERE id = 1")
-      .get() as DbSettings | undefined;
+    const { smtp } = getServerEnv();
 
-    if (
-      !settings ||
-      !settings.smtpHost?.trim() ||
-      !settings.smtpUser?.trim() ||
-      !settings.smtpPass
-    ) {
+    if (!smtp.isConfigured) {
       return {
         success: false,
         code: "SMTP_NOT_CONFIGURED",
         error:
-          "Le serveur d'envoi Email (SMTP) n'est pas encore configuré dans Paramètres > Entreprise.",
+          "Le service d'envoi Email (SMTP) n'est pas configuré. Veuillez définir SMTP_HOST, SMTP_USER et SMTP_PASS dans les variables d'environnement serveur (.env.local).",
       };
     }
 
-    const smtpPort = Number(settings.smtpPort || 587);
-    const smtpSecure = Boolean(settings.smtpSecure) || smtpPort === 465;
-    const companyName = settings.companyName?.trim() || "Facturier";
-    const senderEmail = settings.email?.trim() || settings.smtpUser.trim();
+    const settings = db
+      .prepare("SELECT companyName, email FROM settings WHERE id = 1")
+      .get() as { companyName?: string; email?: string } | undefined;
+
+    const companyName = settings?.companyName?.trim() || "Facturier";
+    const senderEmail = smtp.from || settings?.email?.trim() || smtp.user;
+    const commercialEmail = settings?.email?.trim();
+    const replyToEmail = commercialEmail && commercialEmail !== senderEmail ? commercialEmail : null;
     const fromHeader = `"${companyName.replace(/"/g, "")}" <${senderEmail}>`;
 
     const attachments =
@@ -176,16 +183,17 @@ export async function sendDocumentEmailInAppAction(
 
     const mailRes = await sendSmtpMail(
       {
-        host: settings.smtpHost.trim(),
-        port: smtpPort,
-        secure: smtpSecure,
-        user: settings.smtpUser.trim(),
-        pass: settings.smtpPass,
+        host: smtp.host,
+        port: smtp.port,
+        secure: smtp.secure,
+        user: smtp.user,
+        pass: smtp.pass,
       },
       {
         from: fromHeader,
         to: valid.to.trim(),
         cc: valid.cc?.trim() || null,
+        replyTo: replyToEmail,
         subject: valid.subject.trim(),
         text: valid.textBody,
         html: valid.htmlBody || null,

@@ -28,6 +28,7 @@ export interface DbSettings {
   smtpUser?: string | null;
   smtpPass?: string | null;
   smtpSecure?: number | boolean | null;
+  smtpFromEmail?: string | null;
   tenant_id?: string;
 }
 
@@ -53,6 +54,12 @@ export interface InitialSettingsInput {
   swiftCode?: string | null;
   iban?: string | null;
   sessionTimeout?: number | null;
+  smtpHost?: string | null;
+  smtpPort?: number | null;
+  smtpUser?: string | null;
+  smtpPass?: string | null;
+  smtpSecure?: number | boolean | null;
+  smtpFromEmail?: string | null;
   tenant_id?: string | null;
 }
 

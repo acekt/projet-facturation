@@ -28,13 +28,25 @@ const ACTION_MAP: Record<string, { label: string; variant: FormattedAuditLog["ac
   QUOTE_STATUS_UPDATE: { label: "Modification", variant: "warning" },
   QUOTE_DELETE: { label: "Suppression", variant: "destructive" },
   CREDIT_NOTE_CREATE: { label: "Création", variant: "info" },
+  CREDIT_NOTE_REFUND: { label: "Remboursement", variant: "warning" },
+  CREDIT_NOTE_UPDATE: { label: "Modification", variant: "warning" },
+  CREDIT_NOTE_DELETE: { label: "Suppression", variant: "destructive" },
   CLIENT_CREATE: { label: "Création", variant: "info" },
   CLIENT_UPDATE: { label: "Modification", variant: "warning" },
+  CLIENT_STATUS_UPDATE: { label: "Statut client", variant: "warning" },
   CLIENT_DELETE: { label: "Suppression", variant: "destructive" },
   SERVICE_CREATE: { label: "Création", variant: "info" },
   SERVICE_UPDATE: { label: "Modification", variant: "warning" },
   SERVICE_DELETE: { label: "Suppression", variant: "destructive" },
+  STOCK_IN: { label: "Entrée stock", variant: "success" },
+  STOCK_OUT: { label: "Sortie stock", variant: "warning" },
   SETTINGS_UPDATE: { label: "Modification", variant: "warning" },
+  PASSWORD_CHANGED: { label: "Mot de passe", variant: "info" },
+  LOGIN_SUCCESS: { label: "Connexion", variant: "success" },
+  LOGIN_FAILED: { label: "Échec connexion", variant: "destructive" },
+  LOGIN_LOCKED: { label: "Compte verrouillé", variant: "destructive" },
+  LOGIN_BLOCKED: { label: "Accès bloqué", variant: "destructive" },
+  SUSPICIOUS_BRUTE_FORCE: { label: "Alerte sécurité", variant: "destructive" },
 }
 
 const ENTITY_MAP: Record<string, string> = {
@@ -52,7 +64,9 @@ const ENTITY_MAP: Record<string, string> = {
   service: "Service",
   settings: "Paramètres",
   user: "Utilisateur",
-  auth: "Utilisateur",
+  auth: "Authentification",
+  security: "Sécurité",
+  system: "Système",
   tenant: "Espace fiscal",
 }
 

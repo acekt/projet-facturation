@@ -9,8 +9,14 @@ export const migration0010: Migration = {
       CREATE INDEX IF NOT EXISTS idx_ledger_tenant_active_date 
         ON ledger_entries(tenant_id, deletedAt, date DESC, type);
 
+      CREATE INDEX IF NOT EXISTS idx_ledger_tenant_date_type 
+        ON ledger_entries(tenant_id, date, type);
+
       CREATE INDEX IF NOT EXISTS idx_ledger_tenant_category 
         ON ledger_entries(tenant_id, deletedAt, category);
+
+      CREATE INDEX IF NOT EXISTS idx_invoices_tenant_status_date 
+        ON invoices(tenant_id, status, date);
 
       CREATE INDEX IF NOT EXISTS idx_stock_movements_service_date 
         ON stock_movements(tenant_id, serviceId, createdAt DESC);

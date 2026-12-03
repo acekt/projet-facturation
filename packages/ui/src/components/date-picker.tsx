@@ -5,7 +5,7 @@ import { format, isValid } from "date-fns"
 import { fr } from "date-fns/locale"
 import { CalendarIcon } from "lucide-react"
 
-import { cn } from "@workspace/ui/lib/utils"
+import { cn, parseDateInputToIso } from "@workspace/ui/lib/utils"
 import { Button } from "@workspace/ui/components/button"
 import { Calendar } from "@workspace/ui/components/calendar"
 import {
@@ -39,8 +39,9 @@ export function DatePicker({
 
   const selected: Date | undefined = React.useMemo(() => {
     if (!value) return undefined
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-      const [y, m, d] = value.split("-").map(Number)
+    const iso = parseDateInputToIso(value)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+      const [y, m, d] = iso.split("-").map(Number)
       const dt = new Date(y, m - 1, d)
       return isValid(dt) ? dt : undefined
     }

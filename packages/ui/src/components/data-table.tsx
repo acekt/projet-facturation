@@ -2,37 +2,44 @@
 
 import * as React from "react"
 import { cn, formatCurrency } from "../lib/utils"
-import { Card, CardContent } from "@workspace/ui/components/card"
 
 export function DataTable({
   children,
   className,
-}: {
-  children: React.ReactNode
-  className?: string
-}) {
+  ...props
+}: React.ComponentProps<"table">) {
   return (
-    <Card className={cn("border border-border shadow-sm overflow-x-auto", className)}>
-      <CardContent className="p-0 overflow-x-auto">
-        <table className="w-full caption-bottom text-sm">{children}</table>
-      </CardContent>
-    </Card>
+    <div
+      data-slot="data-table-container"
+      className={cn(
+        "flex flex-col flex-1 min-h-0 overflow-hidden bg-transparent",
+        className
+      )}
+    >
+      <div
+        data-slot="data-table-scroll-container"
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-auto overscroll-contain relative"
+      >
+        <table className="w-full caption-bottom text-sm" {...props}>
+          {children}
+        </table>
+      </div>
+    </div>
   )
 }
 
 export function DataTableHead({
   children,
   className,
-}: {
-  children: React.ReactNode
-  className?: string
-}) {
+  ...props
+}: React.ComponentProps<"thead">) {
   return (
     <thead
       className={cn(
-        "bg-secondary/50 border-b border-border text-muted-foreground",
+        "sticky top-0 z-10 bg-slate-50/90 dark:bg-slate-900/90 backdrop-blur-xs border-b border-slate-200/70 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-500",
         className
       )}
+      {...props}
     >
       {children}
     </thead>
@@ -42,12 +49,10 @@ export function DataTableHead({
 export function DataTableBody({
   children,
   className,
-}: {
-  children: React.ReactNode
-  className?: string
-}) {
+  ...props
+}: React.ComponentProps<"tbody">) {
   return (
-    <tbody className={cn("divide-y divide-border", className)}>
+    <tbody className={cn("divide-y divide-border", className)} {...props}>
       {children}
     </tbody>
   )
@@ -60,7 +65,10 @@ export function DataTableRow({
 }: React.ComponentProps<"tr">) {
   return (
     <tr
-      className={cn("hover:bg-muted/50 transition-colors", className)}
+      className={cn(
+        "hover:bg-blue-50/40 dark:hover:bg-slate-800/50 transition-colors duration-150",
+        className
+      )}
       {...props}
     >
       {children}
@@ -76,12 +84,14 @@ export function DataTableHeaderCell({
   children,
   className,
   align = "left",
+  scope = "col",
   ...props
 }: CellProps) {
   return (
     <th
+      scope={scope}
       className={cn(
-        "px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider",
+        "px-3.5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap",
         align === "right" && "text-right",
         align === "center" && "text-center",
         className
@@ -103,7 +113,7 @@ export function DataTableCell({
   return (
     <td
       className={cn(
-        "px-4 py-3 text-sm text-foreground align-middle",
+        "px-3.5 py-2.5 text-sm font-medium text-foreground align-middle",
         align === "right" && "text-right",
         align === "center" && "text-center",
         truncate && "truncate max-w-[260px]",
@@ -112,6 +122,77 @@ export function DataTableCell({
       {...props}
     >
       {children}
+    </td>
+  )
+}
+
+export function ReferenceCell({
+  children,
+  className,
+  align = "left",
+  ...props
+}: React.ComponentProps<"td"> & { align?: "left" | "center" | "right" }) {
+  return (
+    <td
+      className={cn(
+        "px-3.5 py-2.5 text-xs font-mono font-semibold tracking-normal tabular-nums whitespace-nowrap text-foreground align-middle",
+        align === "right" && "text-right",
+        align === "center" && "text-center",
+        className
+      )}
+      {...props}
+    >
+      {children}
+    </td>
+  )
+}
+
+export function DateCell({
+  children,
+  className,
+  align = "left",
+  ...props
+}: React.ComponentProps<"td"> & { align?: "left" | "center" | "right" }) {
+  return (
+    <td
+      className={cn(
+        "px-3.5 py-2.5 text-xs font-normal tabular-nums whitespace-nowrap text-muted-foreground align-middle",
+        align === "right" && "text-right",
+        align === "center" && "text-center",
+        className
+      )}
+      {...props}
+    >
+      {children}
+    </td>
+  )
+}
+
+export function TruncatedTextCell({
+  children,
+  className,
+  align = "left",
+  title,
+  ...props
+}: React.ComponentProps<"td"> & { align?: "left" | "center" | "right" }) {
+  const resolvedTitle =
+    title ??
+    (typeof children === "string" || typeof children === "number"
+      ? String(children)
+      : undefined)
+
+  return (
+    <td
+      title={resolvedTitle}
+      className={cn(
+        "px-3.5 py-2.5 text-sm text-foreground align-middle min-w-[140px] max-w-[260px]",
+        align === "right" && "text-right",
+        align === "center" && "text-center",
+        className
+      )}
+      {...props}
+    >
+      <div className="line-clamp-2 leading-snug break-words">{children}</div>
     </td>
   )
 }
@@ -125,7 +206,7 @@ export function AmountCell({
   return (
     <td
       className={cn(
-        "px-4 py-3 text-sm font-mono font-medium text-foreground align-middle text-right tabular-nums",
+        "px-3.5 py-2.5 text-sm text-right font-sans tabular-nums font-bold tracking-normal whitespace-nowrap text-foreground align-middle",
         className
       )}
       {...props}
@@ -143,7 +224,7 @@ export function ActionsCell({
   return (
     <td
       className={cn(
-        "px-4 py-3 text-sm align-middle text-right",
+        "px-3.5 py-2.5 text-sm align-middle text-right whitespace-nowrap",
         className
       )}
       {...props}

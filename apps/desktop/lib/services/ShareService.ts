@@ -184,8 +184,44 @@ export class ShareService {
     const tpsAmt = Number(document.tpsAmount || 0);
     const tvaAmt = Number(document.tvaAmount || 0);
 
-    const paragraphsHtml = plainBody
-      .split("\n")
+    // Filtrage des lignes de montants financiers bruts pour supprimer le doublon avec le tableau récapitulatif
+    const isFinancialSummaryLine = (line: string): boolean => {
+      const clean = line.replace(/[*_]/g, "").trim().toLowerCase();
+      return (
+        clean.startsWith("montant net ht") ||
+        clean.startsWith("net ht") ||
+        clean.startsWith("css") ||
+        clean.startsWith("tps") ||
+        clean.startsWith("tva") ||
+        clean.startsWith("montant total ttc") ||
+        clean.startsWith("total ttc") ||
+        clean.startsWith("reste à payer") ||
+        clean.startsWith("total réglé") ||
+        clean.startsWith("acompte")
+      );
+    };
+
+    const rawLines = plainBody.split("\n");
+    const filteredLines: string[] = [];
+    let prevWasBlank = false;
+
+    for (const rawLine of rawLines) {
+      if (isFinancialSummaryLine(rawLine)) {
+        continue;
+      }
+      const isBlank = !rawLine.trim();
+      if (isBlank) {
+        if (!prevWasBlank) {
+          filteredLines.push("");
+          prevWasBlank = true;
+        }
+      } else {
+        filteredLines.push(rawLine);
+        prevWasBlank = false;
+      }
+    }
+
+    const paragraphsHtml = filteredLines
       .map((line) =>
         line.trim()
           ? `<p style="margin: 0 0 8px 0; color: #1e293b; font-size: 14px; line-height: 1.5;">${escapeHtml(line)}</p>`
@@ -216,6 +252,28 @@ export class ShareService {
         </tr>`;
     }
 
+    let paymentRowsHtml = "";
+    if (kind === "invoice") {
+      const inv = document as Invoice;
+      const totalPaid = (inv.payments || []).reduce(
+        (sum, p) => sum + ((p as any).deletedAt ? 0 : p.amount),
+        0
+      );
+      const remaining = Math.max(0, document.total - totalPaid);
+      if (totalPaid > 0) {
+        paymentRowsHtml += `
+          <tr>
+            <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px;">Total Réglé</td>
+            <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; color: #166534; font-size: 13px; font-weight: 600;">− ${escapeHtml(formatCurrency(totalPaid))}</td>
+          </tr>`;
+      }
+      paymentRowsHtml += `
+        <tr style="background: #f0fdf4;">
+          <td style="padding: 10px 12px; color: #166534; font-size: 14px; font-weight: 700;">Reste à payer</td>
+          <td style="padding: 10px 12px; text-align: right; color: #166534; font-size: 14px; font-weight: 700;">${escapeHtml(formatCurrency(remaining))}</td>
+        </tr>`;
+    }
+
     return `<!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -242,6 +300,7 @@ export class ShareService {
             <td style="padding: 10px 12px; color: #1e3a8a; font-size: 14px; font-weight: 700;">Total TTC</td>
             <td style="padding: 10px 12px; text-align: right; color: #1e3a8a; font-size: 14px; font-weight: 700;">${escapeHtml(formatCurrency(document.total))}</td>
           </tr>
+          ${paymentRowsHtml}
         </tbody>
       </table>
 

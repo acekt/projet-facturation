@@ -9,27 +9,28 @@ export const SetupService = {
     return (countResult?.c || 0) > 0;
   },
 
-  initializeApp(data: any, hashedPassword: string): { userId: string; tenantId: string; cleanName: string; cleanEmail: string } {
+  initializeApp(data: any, hashedPassword: string): { userId: string; tenantId: string; cleanName: string; cleanEmail: string; cleanUsername: string } {
     const userId = crypto.randomUUID();
     const defaultTenantId = crypto.randomUUID();
     const cleanEmail = data.email.toLowerCase().trim();
+    const cleanUsername = (data.username || cleanEmail).toLowerCase().trim();
     const cleanName = data.name.trim();
 
     let finalUserId: string = userId;
     let finalTenantId: string = defaultTenantId;
 
     const setupTransaction = db.transaction(() => {
-      const existingUser = db.prepare('SELECT id, tenant_id FROM users WHERE LOWER(email) = ? OR LOWER(username) = ?').get(cleanEmail, cleanEmail) as { id: string; tenant_id?: string | null } | undefined;
+      const existingUser = db.prepare('SELECT id, tenant_id FROM users WHERE LOWER(email) = ? OR LOWER(username) = ?').get(cleanEmail, cleanUsername) as { id: string; tenant_id?: string | null } | undefined;
 
       if (existingUser) {
         finalUserId = existingUser.id;
         finalTenantId = existingUser.tenant_id || defaultTenantId;
-        db.prepare('UPDATE users SET password = ?, name = ?, role = "admin", is_active = 1, phone = ?, tenant_id = ? WHERE id = ?')
-          .run(hashedPassword, cleanName, data.phone || null, finalTenantId, finalUserId);
+        db.prepare('UPDATE users SET password = ?, name = ?, username = ?, role = "admin", is_active = 1, phone = ?, tenant_id = ? WHERE id = ?')
+          .run(hashedPassword, cleanName, cleanUsername, data.phone || null, finalTenantId, finalUserId);
       } else {
         UserRepository.create({
           id: userId,
-          username: cleanEmail,
+          username: cleanUsername,
           email: cleanEmail,
           password: hashedPassword,
           name: cleanName,
@@ -70,6 +71,6 @@ export const SetupService = {
 
     setupTransaction();
 
-    return { userId: finalUserId, tenantId: finalTenantId, cleanName, cleanEmail };
+    return { userId: finalUserId, tenantId: finalTenantId, cleanName, cleanEmail, cleanUsername };
   }
 };

@@ -72,7 +72,10 @@ export function pruneBackups(dir: string, keepCount: number = 7): void {
           time: fs.statSync(full).mtime.getTime(),
         };
       })
-      .sort((a, b) => b.time - a.time);
+      .sort((a, b) => {
+        if (b.time !== a.time) return b.time - a.time;
+        return b.name.localeCompare(a.name);
+      });
 
     if (backupFiles.length > keepCount) {
       const toDelete = backupFiles.slice(keepCount);
@@ -100,15 +103,23 @@ export function listBackups(dir: string): BackupMetadata[] {
     .map((f) => {
       const full = path.join(dir, f);
       const stat = fs.statSync(full);
-      const parts = f.replace('.sqlite', '').split('_');
+      const base = f.replace('.sqlite', '');
+      const parts = base.split('_');
       const label = parts.length >= 2 ? parts[1] : 'unknown';
+      const isoSuffix = parts.length >= 3 ? parts.slice(2).join('_') : '';
       return {
         filename: f,
         filepath: full,
         sizeBytes: stat.size,
         createdAt: stat.mtime.toISOString(),
         label,
+        _isoSuffix: isoSuffix,
       };
     })
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    .sort((a, b) => {
+      const diff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      if (diff !== 0) return diff;
+      return b._isoSuffix.localeCompare(a._isoSuffix);
+    })
+    .map(({ _isoSuffix: _ignored, ...rest }) => rest);
 }

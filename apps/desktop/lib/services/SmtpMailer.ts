@@ -20,6 +20,7 @@ export interface SmtpMailOptions {
   from: string;
   to: string;
   cc?: string | null;
+  replyTo?: string | null;
   subject: string;
   text: string;
   html?: string | null;
@@ -50,6 +51,7 @@ function buildMimeMessage(options: SmtpMailOptions): string {
   const headers: string[] = [
     `Date: ${new Date().toUTCString()}`,
     `From: ${options.from}`,
+    ...(options.replyTo ? [`Reply-To: ${options.replyTo}`] : []),
     `To: ${options.to}`,
     ...(options.cc ? [`Cc: ${options.cc}`] : []),
     `Subject: ${encodeMimeHeader(options.subject)}`,
@@ -140,6 +142,7 @@ async function runNativeSmtpSession(
         from: mailOptions.from,
         to: mailOptions.to,
         cc: mailOptions.cc || undefined,
+        replyTo: mailOptions.replyTo || undefined,
         subject: mailOptions.subject,
         text: mailOptions.text,
         html: mailOptions.html || undefined,

@@ -1,4 +1,5 @@
 import { toast } from 'sonner'
+import { DEFAULT_COMPANY_LOGO_DATA_URI } from './constants/company-logo'
 
 /**
  * electron-print.ts — Utilitaire d'impression/export natif Electron
@@ -51,6 +52,10 @@ export function buildPrintHtml(contentHtml: string, includePrintScript = true): 
   </script>`
     : ''
 
+  const sanitizedContent = (contentHtml || '')
+    .replace(/src=["']\/logo\.png["']/g, `src="${DEFAULT_COMPANY_LOGO_DATA_URI}"`)
+    .replace(/src=["']logo\.png["']/g, `src="${DEFAULT_COMPANY_LOGO_DATA_URI}"`);
+
   return `<!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -97,7 +102,7 @@ export function buildPrintHtml(contentHtml: string, includePrintScript = true): 
 
     @page {
       size: A4 portrait;
-      margin: 10mm 0mm;
+      margin: 0;
     }
 
     @media print {
@@ -113,18 +118,19 @@ export function buildPrintHtml(contentHtml: string, includePrintScript = true): 
         print-color-adjust: exact !important;
       }
 
-      /* Feuille A4 multi-pages : hauteur extensible sans coupure */
+      /* Feuille A4 portrait : format physique 210mm x 296.5mm sur 1 seule page */
       .doc-a4 {
         position: relative !important;
         left: 0 !important;
         top: 0 !important;
         width: 210mm !important;
-        min-height: 277mm !important;
-        height: auto !important;
-        padding: 8mm 12mm !important;
+        min-height: 296mm !important;
+        max-height: 296.5mm !important;
+        height: 296.5mm !important;
+        padding: 12mm 14mm !important;
         margin: 0 auto !important;
         box-shadow: none !important;
-        overflow: visible !important;
+        overflow: hidden !important;
       }
 
       .doc-a4 thead {
@@ -161,10 +167,40 @@ export function buildPrintHtml(contentHtml: string, includePrintScript = true): 
   </style>
 </head>
 <body>
-  ${contentHtml}
+  ${sanitizedContent}
 ${printScript}
 </body>
 </html>`
+}
+
+/**
+ * Prépare et force le décodage en mémoire de toutes les images du document A4
+ * avant capture outerHTML et rendu PDF.
+ */
+async function prepareElementImagesForPrint(element: HTMLElement): Promise<void> {
+  const images = Array.from(element.querySelectorAll('img'));
+  await Promise.all(
+    images.map(async (img) => {
+      const src = img.getAttribute('src') || '';
+      if (src === '/logo.png' || src.endsWith('/logo.png')) {
+        img.src = DEFAULT_COMPANY_LOGO_DATA_URI;
+      }
+      try {
+        if (!img.complete) {
+          await new Promise<void>((resolve) => {
+            img.onload = () => resolve();
+            img.onerror = () => resolve();
+            setTimeout(resolve, 300);
+          });
+        }
+        if (typeof img.decode === 'function') {
+          await img.decode().catch(() => {});
+        }
+      } catch {
+        // non bloquant
+      }
+    })
+  );
 }
 
 /**
@@ -198,6 +234,7 @@ export async function printElement(elementId: string): Promise<void> {
     return;
   }
 
+  await prepareElementImagesForPrint(element);
   const htmlDoc = buildPrintHtml(element.outerHTML, /* includePrintScript */ true);
 
   // Envoi asynchrone au Main Process via IPC
@@ -230,6 +267,7 @@ export async function exportElementToPdfBase64(
     throw new Error(`[exportElementToPdfBase64] Élément #${elementId} introuvable dans le DOM.`);
   }
 
+  await prepareElementImagesForPrint(element);
   const htmlDoc = buildPrintHtml(element.outerHTML, false);
 
   if (typeof window !== "undefined" && window.electron?.renderPdfBuffer) {
@@ -281,6 +319,7 @@ export async function exportElementToPdfDialog(
     throw new Error(`[exportElementToPdfDialog] Élément #${elementId} introuvable dans le DOM.`);
   }
 
+  await prepareElementImagesForPrint(element);
   const htmlDoc = buildPrintHtml(element.outerHTML, false);
 
   if (typeof window !== "undefined" && window.electron?.exportPDF) {

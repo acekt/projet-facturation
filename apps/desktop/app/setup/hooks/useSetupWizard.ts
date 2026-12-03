@@ -5,8 +5,17 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { useStore } from '@/lib/store';
 import { setupApp } from '@/app/actions/setup.actions';
+import {
+  OHADA_LEGAL_FORMS,
+  GABONESE_BANKS,
+  TAX_REGIMES,
+  PAYMENT_DELAYS,
+  PAYMENT_MODES,
+  GABON_CITIES,
+  SESSION_TIMEOUT_OPTIONS,
+} from '@/lib/constants/company';
 
-export const POPULAR_LEGAL_FORMS = ['SARL', 'SA', 'SAS', 'SUARL', 'Entreprise Individuelle'] as const;
+export const POPULAR_LEGAL_FORMS = ['SARL', 'SA', 'SAS', 'SUARL', 'EI', 'GIE'] as const;
 
 /**
  * Validation stricte anti-valeurs fictives (J7 / P7).
@@ -14,10 +23,9 @@ export const POPULAR_LEGAL_FORMS = ['SARL', 'SA', 'SAS', 'SUARL', 'Entreprise In
  */
 export function isValidGabonNif(nif: string): boolean {
   const trimmed = nif.trim().toUpperCase();
-  if (!trimmed) return true; // Facultatif à la saisie, mais si fourni, doit être valide
+  if (!trimmed) return true;
   const dummyPattern = /^(TODO|NA|N\/A|TEST|DUMMY|EXEMPLE|00000000|12345678|NIF-)/i;
   if (dummyPattern.test(trimmed)) return false;
-  // Format DGI standard : 6 à 9 caractères alphanumériques
   const formatRegex = /^[0-9A-Z]{6,12}$/;
   return formatRegex.test(trimmed);
 }
@@ -27,7 +35,6 @@ export function isValidGabonRccm(rccm: string): boolean {
   if (!trimmed) return true;
   const dummyPattern = /^(TODO|NA|N\/A|TEST|DUMMY|EXEMPLE|0000|1234|RCCM-)/i;
   if (dummyPattern.test(trimmed)) return false;
-  // Format OHADA / Gabon : au moins 6 caractères alphanumériques avec / ou -
   return trimmed.length >= 6 && !trimmed.includes(' ');
 }
 
@@ -36,7 +43,6 @@ export function isValidIban(iban: string): boolean {
   if (!trimmed) return true;
   const dummyPattern = /^(TODO|NA|N\/A|TEST|DUMMY|123456789)/i;
   if (dummyPattern.test(trimmed)) return false;
-  // IBAN Gabon (GA + 25 chars = 27) ou format IBAN générique (15-34 chars)
   const ibanRegex = /^[A-Z]{2}[0-9A-Z]{13,32}$/;
   return ibanRegex.test(trimmed);
 }
@@ -54,6 +60,8 @@ export function useSetupWizard() {
   const [companyName, setCompanyName] = React.useState('');
   const [legalForm, setLegalForm] = React.useState('SARL');
   const [isCustomLegalForm, setIsCustomLegalForm] = React.useState(false);
+  const [customLegalFormValue, setCustomLegalFormValue] = React.useState('');
+  const [city, setCity] = React.useState<string>('Libreville');
   const [nif, setNif] = React.useState('');
   const [rccm, setRccm] = React.useState('');
   const [address, setAddress] = React.useState('');
@@ -62,25 +70,32 @@ export function useSetupWizard() {
   const [logo, setLogo] = React.useState<string | null>(null);
 
   // 2. Facturation & Fiscalité
-  const [companyCode, setCompanyCode] = React.useState('FAC');
+  const [companyCode, setCompanyCode] = React.useState('GM');
   const [isCodeCustom, setIsCodeCustom] = React.useState(false);
+  const [taxRegime, setTaxRegime] = React.useState<string>('standard');
   const [tvaRate, setTvaRate] = React.useState<number>(18.0);
   const [cssRate, setCssRate] = React.useState<number>(1.0);
-  const [tpsRate, setTpsRate] = React.useState<number>(9.5);
+  const [tpsRate, setTpsRate] = React.useState<number>(0.0);
+  const [paymentDelay, setPaymentDelay] = React.useState<string>('À 30 jours');
   const [mentionsLegales, setMentionsLegales] = React.useState('');
 
   // 3. Banque
   const [bankName, setBankName] = React.useState('');
+  const [isCustomBank, setIsCustomBank] = React.useState(false);
+  const [customBankValue, setCustomBankValue] = React.useState('');
   const [bankAgency, setBankAgency] = React.useState('');
   const [accountNumber, setAccountNumber] = React.useState('');
   const [swiftCode, setSwiftCode] = React.useState('');
   const [iban, setIban] = React.useState('');
+  const [paymentMode, setPaymentMode] = React.useState<string>('Virement Bancaire');
 
   // 4. Sécurité
   const [sessionTimeout, setSessionTimeout] = React.useState<number>(60);
 
   // 5. Administrateur
   const [name, setName] = React.useState('');
+  const [username, setUsername] = React.useState('admin');
+  const [isUsernameCustom, setIsUsernameCustom] = React.useState(false);
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [phone, setPhone] = React.useState('');
@@ -95,7 +110,7 @@ export function useSetupWizard() {
       } else if (words.length === 1 && words[0].length >= 2) {
         acronym = words[0].replace(/[^a-zA-Z0-9]/g, '').slice(0, 3).toUpperCase();
       } else {
-        acronym = 'FAC';
+        acronym = 'GM';
       }
       if (acronym.length >= 2) {
         setCompanyCode(acronym);
@@ -103,7 +118,19 @@ export function useSetupWizard() {
     }
   };
 
-  const [customLegalFormValue, setCustomLegalFormValue] = React.useState('');
+  const handleAdminNameChange = (val: string) => {
+    setName(val);
+    if (!isUsernameCustom) {
+      const parts = val.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      if (parts.length >= 2) {
+        setUsername(`${parts[0][0]}.${parts[parts.length - 1]}`.replace(/[^a-z0-9.]/g, ''));
+      } else if (parts.length === 1 && parts[0].length >= 2) {
+        setUsername(parts[0].replace(/[^a-z0-9]/g, ''));
+      } else {
+        setUsername('admin');
+      }
+    }
+  };
 
   const handleSelectLegalForm = (form: string) => {
     if (form === 'Autre') {
@@ -112,6 +139,40 @@ export function useSetupWizard() {
     } else {
       setIsCustomLegalForm(false);
       setLegalForm(form);
+    }
+  };
+
+  const handleSelectTaxRegime = (regimeId: string) => {
+    setTaxRegime(regimeId);
+    const found = TAX_REGIMES.find((r) => r.id === regimeId);
+    if (found && regimeId !== 'custom') {
+      setTvaRate(found.tva);
+      setCssRate(found.css);
+      setTpsRate(found.tps);
+    }
+  };
+
+  const handleSelectBank = (bank: string) => {
+    if (bank === 'Autre') {
+      setIsCustomBank(true);
+      setBankName(customBankValue);
+    } else {
+      setIsCustomBank(false);
+      setBankName(bank);
+      const found = GABONESE_BANKS.find((b) => b.name === bank);
+      if (found) {
+        setSwiftCode(found.swift);
+        if (!accountNumber.trim()) {
+          setAccountNumber(found.ribPrefix);
+        }
+      }
+    }
+  };
+
+  const handleSelectCity = (selectedCity: string) => {
+    setCity(selectedCity);
+    if (!address.trim() || GABON_CITIES.some((c) => address.trim() === c)) {
+      setAddress(selectedCity ? `${selectedCity}, Gabon` : '');
     }
   };
 
@@ -145,9 +206,9 @@ export function useSetupWizard() {
   const billingProgress = React.useMemo(() => {
     let score = 70;
     if (companyCode.trim()) score += 15;
-    if (tvaRate > 0 && cssRate > 0) score += 15;
+    if (tvaRate > 0 || tpsRate > 0 || taxRegime === 'exempt') score += 15;
     return Math.min(100, score);
-  }, [companyCode, tvaRate, cssRate]);
+  }, [companyCode, tvaRate, tpsRate, taxRegime]);
 
   const bankProgress = React.useMemo(() => {
     if (!bankName.trim() && !accountNumber.trim() && !iban.trim()) return 0;
@@ -229,8 +290,12 @@ export function useSetupWizard() {
   };
 
   const cleanCompanyCode = (companyCode || 'GM').trim().toUpperCase();
-  const computedInvoicePrefix = `FAC-${cleanCompanyCode}-`;
-  const computedQuotePrefix = `DEV-${cleanCompanyCode}-`;
+  const computedInvoicePrefix = `FAC`;
+  const computedQuotePrefix = `DEV`;
+
+  const previewInvoiceNumber = `FAC-001/${cleanCompanyCode}/2026`;
+  const previewQuoteNumber = `DEV-001/${cleanCompanyCode}/2026`;
+  const previewCreditNoteNumber = `AVR-001/${cleanCompanyCode}/2026`;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -251,6 +316,7 @@ export function useSetupWizard() {
     try {
       const res = await setupApp({
         name: name.trim(),
+        username: username.trim() || undefined,
         email: email.trim(),
         password,
         phone: phone.trim() || null,
@@ -309,6 +375,11 @@ export function useSetupWizard() {
     setLegalForm,
     isCustomLegalForm,
     setIsCustomLegalForm,
+    customLegalFormValue,
+    setCustomLegalFormValue,
+    city,
+    setCity,
+    handleSelectCity,
     nif,
     setNif,
     rccm,
@@ -325,16 +396,28 @@ export function useSetupWizard() {
     setCompanyCode,
     isCodeCustom,
     setIsCodeCustom,
+    taxRegime,
+    setTaxRegime,
+    handleSelectTaxRegime,
     tvaRate,
     setTvaRate,
     cssRate,
     setCssRate,
     tpsRate,
     setTpsRate,
+    paymentDelay,
+    setPaymentDelay,
+    paymentMode,
+    setPaymentMode,
     mentionsLegales,
     setMentionsLegales,
     bankName,
     setBankName,
+    isCustomBank,
+    setIsCustomBank,
+    customBankValue,
+    setCustomBankValue,
+    handleSelectBank,
     bankAgency,
     setBankAgency,
     accountNumber,
@@ -347,6 +430,11 @@ export function useSetupWizard() {
     setSessionTimeout,
     name,
     setName,
+    handleAdminNameChange,
+    username,
+    setUsername,
+    isUsernameCustom,
+    setIsUsernameCustom,
     email,
     setEmail,
     password,
@@ -357,8 +445,6 @@ export function useSetupWizard() {
     handleSelectLegalForm,
     handleLogoUpload,
     handleNextStep,
-    customLegalFormValue,
-    setCustomLegalFormValue,
     handleSubmit,
     identityProgress,
     billingProgress,
@@ -370,5 +456,8 @@ export function useSetupWizard() {
     cleanCompanyCode,
     computedInvoicePrefix,
     computedQuotePrefix,
+    previewInvoiceNumber,
+    previewQuoteNumber,
+    previewCreditNoteNumber,
   };
 }

@@ -60,6 +60,7 @@ export async function getQuoteById(id: string): Promise<ActionResponse<QuoteResp
       items: items.map((item): QuoteItem => ({
         id: item.id,
         quoteId: item.quoteId,
+        serviceId: item.serviceId ?? undefined,
         description: item.description,
         quantity: item.quantity,
         unitPrice: item.unitPrice,
@@ -109,6 +110,34 @@ export async function createQuote(data: QuoteCreateRequest): Promise<ActionRespo
       return { success: false, error: 'Client introuvable ou supprimé. Impossible de créer un devis pour ce client.' };
     }
 
+    // Contrôle d'unicité stricte des prestations sur le document
+    const seenServiceIds = new Map<string, number>();
+    const seenDescriptions = new Map<string, number>();
+    for (let i = 0; i < validData.items.length; i++) {
+      const it = validData.items[i];
+      const lineNum = i + 1;
+      const rawSvcId = it.serviceId ? String(it.serviceId).trim() : null;
+      const normDesc = it.description ? it.description.trim().toLowerCase() : "";
+
+      if (rawSvcId) {
+        if (seenServiceIds.has(rawSvcId)) {
+          return {
+            success: false,
+            error: `Un même service ne peut pas être ajouté plusieurs fois sur le devis (Ligne ${lineNum} fait doublon avec Ligne ${seenServiceIds.get(rawSvcId)}). Veuillez regrouper la quantité sur une seule ligne.`,
+          };
+        }
+        seenServiceIds.set(rawSvcId, lineNum);
+      } else if (normDesc) {
+        if (seenDescriptions.has(normDesc)) {
+          return {
+            success: false,
+            error: `La prestation « ${it.description} » figure déjà sur la Ligne ${seenDescriptions.get(normDesc)}. Veuillez regrouper la quantité sur une seule ligne.`,
+          };
+        }
+        seenDescriptions.set(normDesc, lineNum);
+      }
+    }
+
     const baseRates = getTaxRates();
     const rates = {
       cssRate: validData.applyCss === false ? 0 : (validData.applyCss === true ? (baseRates.cssRate || 1) : baseRates.cssRate),
@@ -155,7 +184,31 @@ export async function createQuote(data: QuoteCreateRequest): Promise<ActionRespo
       }
 
       logAudit('CREATE', 'quote', id, `Nouveau devis créé: ${number}`, session.userId, session.name || session.username || null, activeTenantId);
-      return { id, number, items: validData.items };
+      return {
+        id,
+        number,
+        clientId: validData.clientId,
+        clientName: validData.clientName,
+        clientEmail: cleanClientEmail,
+        date: validData.date,
+        validUntil: cleanValidUntil,
+        subtotal: computed.subtotal,
+        discount: computed.discount,
+        taxBase: computed.taxBase,
+        tvaAmount: computed.tvaAmount,
+        tpsAmount: computed.tpsAmount,
+        cssAmount: computed.cssAmount,
+        total: computed.total,
+        status: 'EN_ATTENTE',
+        notes: validData.notes ?? null,
+        subject: validData.subject ?? null,
+        items: validData.items.map((it: any) => ({
+          ...it,
+          quantity: Number(it.quantity) || 1,
+          unitPrice: Math.round(Number(it.unitPrice) || 0),
+          total: Math.round((Number(it.quantity) || 1) * (Number(it.unitPrice) || 0)),
+        })),
+      };
     });
 
     const result = insertQuoteTx(validData.items);
@@ -166,7 +219,7 @@ export async function createQuote(data: QuoteCreateRequest): Promise<ActionRespo
   }
 }
 
-export async function updateQuote(id: string, data: QuoteCreateRequest): Promise<ActionResponse<{ id: string, items?: any[] }>> {
+export async function updateQuote(id: string, data: QuoteCreateRequest): Promise<ActionResponse<{ id: string, number?: string, items?: any[] }>> {
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
@@ -189,6 +242,34 @@ export async function updateQuote(id: string, data: QuoteCreateRequest): Promise
     }
 
     const validData = validation.data;
+
+    // Contrôle d'unicité stricte des prestations sur le document
+    const seenServiceIds = new Map<string, number>();
+    const seenDescriptions = new Map<string, number>();
+    for (let i = 0; i < validData.items.length; i++) {
+      const it = validData.items[i];
+      const lineNum = i + 1;
+      const rawSvcId = it.serviceId ? String(it.serviceId).trim() : null;
+      const normDesc = it.description ? it.description.trim().toLowerCase() : "";
+
+      if (rawSvcId) {
+        if (seenServiceIds.has(rawSvcId)) {
+          return {
+            success: false,
+            error: `Un même service ne peut pas être ajouté plusieurs fois sur le devis (Ligne ${lineNum} fait doublon avec Ligne ${seenServiceIds.get(rawSvcId)}). Veuillez regrouper la quantité sur une seule ligne.`,
+          };
+        }
+        seenServiceIds.set(rawSvcId, lineNum);
+      } else if (normDesc) {
+        if (seenDescriptions.has(normDesc)) {
+          return {
+            success: false,
+            error: `La prestation « ${it.description} » figure déjà sur la Ligne ${seenDescriptions.get(normDesc)}. Veuillez regrouper la quantité sur une seule ligne.`,
+          };
+        }
+        seenDescriptions.set(normDesc, lineNum);
+      }
+    }
     const baseRates = getTaxRates();
     const rates = {
       cssRate: validData.applyCss === false ? 0 : (validData.applyCss === true ? (baseRates.cssRate || 1) : baseRates.cssRate),
@@ -234,12 +315,12 @@ export async function updateQuote(id: string, data: QuoteCreateRequest): Promise
 
       for (const item of quoteItems) {
         const itemId = item.id && existingIds.has(item.id) ? item.id : null;
-        const svcId = item.serviceId || null;
+        const svcId = resolveValidServiceId(db, item.serviceId);
         if (itemId) {
           updateItemStmt.run(svcId, item.description, item.quantity, Math.round(item.unitPrice), Math.round(item.quantity * item.unitPrice), itemId, id);
           updatedIds.add(itemId);
         } else {
-          const newId = item.id || crypto.randomUUID();
+          const newId = crypto.randomUUID();
           insertItemStmt.run(newId, id, svcId, item.description, item.quantity, Math.round(item.unitPrice), Math.round(item.quantity * item.unitPrice), activeTenantId);
           updatedIds.add(newId);
         }
@@ -266,7 +347,7 @@ export async function updateQuote(id: string, data: QuoteCreateRequest): Promise
       }
 
       logAudit('UPDATE', 'quote', id, `Devis modifié: ${existingQuote.number || id}`, session.userId, session.name || session.username || null, activeTenantId);
-      return { id, items: validData.items };
+      return { id, number: existingQuote.number, items: validData.items };
     });
 
     const result = updateQuoteTx(validData.items);

@@ -104,6 +104,22 @@ export function getActiveCreditNotesCount(creditNotes: CreditNote[] = []): numbe
 }
 
 /**
+ * Prédicat canonique : Avoir en attente d'imputation / remboursement (statut 'open')
+ */
+export function isOpenCreditNote(creditNote: CreditNote): boolean {
+  if (creditNote.deletedAt) return false;
+  const status = (creditNote.status || "").toLowerCase();
+  return ["open", "pending", "en_attente", "a_rembourser"].includes(status);
+}
+
+/**
+ * Nombre d'avoirs en attente d'imputation ou de remboursement
+ */
+export function getOpenCreditNotesCount(creditNotes: CreditNote[] = []): number {
+  return creditNotes.filter((c) => isOpenCreditNote(c)).length;
+}
+
+/**
  * Total des clients actifs
  */
 export function getActiveClientsCount(clients: Client[] = []): number {

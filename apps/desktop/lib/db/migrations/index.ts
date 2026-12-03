@@ -12,6 +12,7 @@ import { migration0007 } from './0007_selective_taxes_and_cleanup';
 import { migration0008 } from './0008_smtp_settings';
 import { migration0009 } from './0009_ux_stock_audit_ledger_excellence';
 import { migration0010 } from './0010_high_load_indexes';
+import { migration0011 } from './0011_smtp_from_email';
 
 export const ALL_MIGRATIONS: Migration[] = [
   migration0001,
@@ -24,6 +25,7 @@ export const ALL_MIGRATIONS: Migration[] = [
   migration0008,
   migration0009,
   migration0010,
+  migration0011,
 ];
 
 /**

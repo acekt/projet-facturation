@@ -65,15 +65,15 @@ export async function getPaginatedAuditLogs(
     if (actionFilter && actionFilter !== 'ALL') {
       const act = actionFilter.toUpperCase();
       if (act === 'CREATE') {
-        baseSql += ` AND (upper(a.action) = 'CREATE' OR upper(a.action) LIKE '%_CREATE')`;
+        baseSql += ` AND (upper(a.action) = 'CREATE' OR upper(a.action) LIKE '%_CREATE' OR upper(a.action) = 'STOCK_IN')`;
       } else if (act === 'UPDATE') {
-        baseSql += ` AND (upper(a.action) = 'UPDATE' OR upper(a.action) LIKE '%_UPDATE' OR upper(a.action) LIKE '%_CANCEL' OR upper(a.action) LIKE '%_CONVERT')`;
+        baseSql += ` AND (upper(a.action) = 'UPDATE' OR upper(a.action) LIKE '%_UPDATE' OR upper(a.action) LIKE '%_CANCEL' OR upper(a.action) LIKE '%_CONVERT' OR upper(a.action) LIKE '%_REFUND' OR upper(a.action) = 'STOCK_OUT' OR upper(a.action) = 'PASSWORD_CHANGED')`;
       } else if (act === 'DELETE') {
         baseSql += ` AND (upper(a.action) = 'DELETE' OR upper(a.action) LIKE '%_DELETE')`;
       } else if (act === 'SHARE') {
         baseSql += ` AND upper(a.action) = 'SHARE'`;
       } else if (act === 'LOGIN') {
-        baseSql += ` AND (upper(a.action) = 'LOGIN' OR upper(a.action) = 'USER_LOGIN' OR upper(a.action) = 'LOGOUT' OR upper(a.action) = 'USER_LOGOUT')`;
+        baseSql += ` AND (upper(a.action) LIKE 'LOGIN%' OR upper(a.action) LIKE 'USER_LOGIN%' OR upper(a.action) LIKE 'LOGOUT%' OR upper(a.action) LIKE 'USER_LOGOUT%' OR upper(a.action) = 'SUSPICIOUS_BRUTE_FORCE')`;
       } else {
         baseSql += ` AND upper(a.action) = ?`;
         params.push(act);
@@ -88,8 +88,8 @@ export async function getPaginatedAuditLogs(
         baseSql += ` AND lower(a.entityType) IN ('ledger', 'ledger_entry')`;
       } else if (ent === 'stock') {
         baseSql += ` AND lower(a.entityType) IN ('stock', 'stock_movement')`;
-      } else if (ent === 'user') {
-        baseSql += ` AND lower(a.entityType) IN ('user', 'auth')`;
+      } else if (ent === 'user' || ent === 'auth') {
+        baseSql += ` AND lower(a.entityType) IN ('user', 'auth', 'security')`;
       } else {
         baseSql += ` AND lower(a.entityType) = ?`;
         params.push(ent);

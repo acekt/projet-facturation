@@ -130,7 +130,7 @@ export async function updateUser(id: string, data: z.infer<typeof userUpdateSche
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const tf = buildTenantFilter(activeTenantId);
-    const targetUser = db.prepare(`SELECT id, email FROM users WHERE id = ?${tf.sql}`).get(id, ...tf.params) as { id: string; email?: string } | undefined;
+    const targetUser = db.prepare(`SELECT id, email, role, is_active FROM users WHERE id = ?${tf.sql}`).get(id, ...tf.params) as { id: string; email?: string; role?: string; is_active?: number } | undefined;
     if (!targetUser) return { success: false, error: 'User not found' };
 
     const validation = userUpdateSchema.safeParse(data);
@@ -142,6 +142,24 @@ export async function updateUser(id: string, data: z.infer<typeof userUpdateSche
 
     if (id === session.userId && role && role !== 'admin') {
       return { success: false, error: 'Impossible de rétrograder votre propre rôle administrateur' };
+    }
+
+    // Protection du dernier administrateur actif de l'entreprise
+    const isCurrentlyActiveAdmin = targetUser.role === 'admin' && targetUser.is_active !== 0;
+    const isBeingDemotedOrDisabled =
+      (role !== undefined && role !== 'admin') ||
+      (is_active !== undefined && !is_active);
+
+    if (isCurrentlyActiveAdmin && isBeingDemotedOrDisabled) {
+      const otherAdmins = db
+        .prepare(`SELECT COUNT(*) as count FROM users WHERE role = 'admin' AND is_active = 1 AND deletedAt IS NULL AND id != ?${tf.sql}`)
+        .get(id, ...tf.params) as { count: number };
+      if ((otherAdmins?.count || 0) === 0) {
+        return {
+          success: false,
+          error: "Action refusée : impossible de rétrograder ou désactiver le dernier administrateur actif de l'entreprise.",
+        };
+      }
     }
 
     if (password && password !== '') {
@@ -200,8 +218,20 @@ export async function deleteUser(id: string): Promise<ActionResponse<boolean>> {
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const tf = buildTenantFilter(activeTenantId);
-    const targetUser = db.prepare(`SELECT id, name, username, email FROM users WHERE id = ?${tf.sql}`).get(id, ...tf.params) as { id: string; name?: string; username?: string; email?: string } | undefined;
+    const targetUser = db.prepare(`SELECT id, name, username, email, role, is_active FROM users WHERE id = ?${tf.sql}`).get(id, ...tf.params) as { id: string; name?: string; username?: string; email?: string; role?: string; is_active?: number } | undefined;
     if (!targetUser) return { success: false, error: 'User not found' };
+
+    if (targetUser.role === 'admin' && targetUser.is_active !== 0) {
+      const otherAdmins = db
+        .prepare(`SELECT COUNT(*) as count FROM users WHERE role = 'admin' AND is_active = 1 AND deletedAt IS NULL AND id != ?${tf.sql}`)
+        .get(id, ...tf.params) as { count: number };
+      if ((otherAdmins?.count || 0) === 0) {
+        return {
+          success: false,
+          error: "Action refusée : impossible de supprimer le dernier administrateur actif de l'entreprise.",
+        };
+      }
+    }
 
     db.prepare('UPDATE users SET is_active = 0, deletedAt = CURRENT_TIMESTAMP WHERE id = ?').run(id);
     logAudit('DELETE', 'user', id, `Utilisateur désactivé/supprimé: ${targetUser?.name || targetUser?.username || targetUser?.email || id}`, session.userId, session.name || session.username || null, activeTenantId);

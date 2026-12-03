@@ -50,7 +50,7 @@ export const MetricsRepository = {
         MAX(0, i.total - COALESCE((SELECT SUM(amount) FROM payments WHERE invoiceId = i.id AND deletedAt IS NULL), 0)${creditNotesSubquery})
       ), 0), 0) as total
       FROM invoices i
-      WHERE ${dateFilter} AND i.deletedAt IS NULL AND i.status IN ('${INVOICE_STATUS.UNPAID}', '${INVOICE_STATUS.PARTIALLY_PAID}')${tf.sql}
+      WHERE ${dateFilter} AND i.deletedAt IS NULL AND UPPER(i.status) IN ('UNPAID', 'PARTIALLY_PAID', 'PARTIAL', 'OVERDUE', 'PENDING', 'SENT', 'OPEN')${tf.sql}
     `;
     const params: unknown[] = [...tf.params];
     if (role !== ROLES.ADMIN) {
@@ -67,7 +67,7 @@ export const MetricsRepository = {
 
     let query = `
       SELECT COALESCE(ROUND(SUM(MAX(0, i.total - COALESCE((SELECT SUM(amount) FROM payments WHERE invoiceId = i.id AND deletedAt IS NULL), 0) - COALESCE((SELECT SUM(total) FROM credit_notes WHERE invoiceId = i.id AND COALESCE(deletedAt, '') = ''), 0))), 0), 0) as total FROM invoices i
-      WHERE dueDate < date('now') AND status IN ('${INVOICE_STATUS.UNPAID}', '${INVOICE_STATUS.PARTIALLY_PAID}') AND deletedAt IS NULL${tf.sql}
+      WHERE dueDate < date('now') AND UPPER(status) IN ('UNPAID', 'PARTIALLY_PAID', 'PARTIAL', 'OVERDUE', 'PENDING', 'SENT', 'OPEN') AND deletedAt IS NULL${tf.sql}
     `;
     const params: unknown[] = [...tf.params];
     if (role !== ROLES.ADMIN) {
@@ -78,7 +78,13 @@ export const MetricsRepository = {
     return row?.total ?? 0;
   },
 
-  getInvoiceCounts(userId: string, role: string, dateFilter: 'month' | 'quarter' | 'year' | 'all' = 'month', tenantId?: string | null) {
+  getInvoiceCounts(
+    userId: string,
+    role: string,
+    dateFilter: 'month' | 'quarter' | 'year' | 'all' | 'custom' = 'month',
+    tenantId?: string | null,
+    customBounds?: { start: string; end: string }
+  ) {
     const activeTenantId = resolveActiveTenantId(userId, tenantId);
     const tf = buildTenantFilter(activeTenantId);
 
@@ -89,6 +95,10 @@ export const MetricsRepository = {
       dateSql = "date >= date('now', '-3 months')";
     } else if (dateFilter === 'year') {
       dateSql = "strftime('%Y', date) = strftime('%Y', 'now')";
+    } else if (dateFilter === 'custom' && customBounds?.start && customBounds?.end) {
+      const safeStart = customBounds.start.replace(/[^0-9-]/g, '');
+      const safeEnd = customBounds.end.replace(/[^0-9-]/g, '');
+      dateSql = `date >= '${safeStart}' AND date <= '${safeEnd}'`;
     } else if (dateFilter === 'all') {
       dateSql = "1=1";
     }
@@ -144,7 +154,12 @@ export const MetricsRepository = {
     return row?.count ?? 0;
   },
 
-  getTopClients(userId: string, role: string, tenantId?: string | null) {
+  getTopClients(
+    userId: string,
+    role: string,
+    tenantId?: string | null,
+    customBounds?: { start: string; end: string }
+  ) {
     const activeTenantId = resolveActiveTenantId(userId, tenantId);
     const tf = buildTenantFilter(activeTenantId);
 
@@ -154,6 +169,10 @@ export const MetricsRepository = {
       WHERE deletedAt IS NULL AND status != '${INVOICE_STATUS.CANCELLED}'${tf.sql}
     `;
     const params: unknown[] = [...tf.params];
+    if (customBounds?.start && customBounds?.end) {
+      query += ' AND date >= ? AND date <= ?';
+      params.push(customBounds.start, customBounds.end);
+    }
     if (role !== ROLES.ADMIN) {
       query += ' AND created_by = ?';
       params.push(userId);
@@ -162,18 +181,35 @@ export const MetricsRepository = {
     return db.prepare(query).all(...params) as Array<{ clientName: string; totalRevenue: number }>;
   },
 
-  getUserPerformance(role: string, tenantId?: string | null) {
+  getUserPerformance(
+    role: string,
+    tenantId?: string | null,
+    customBounds?: { start: string; end: string }
+  ) {
     if (role !== ROLES.ADMIN) return [];
     const tf = buildTenantFilter(tenantId, 'u');
+    const dateJoinClause = customBounds?.start && customBounds?.end
+      ? ' AND i.date >= ? AND i.date <= ?'
+      : '';
+    const params: unknown[] = customBounds?.start && customBounds?.end
+      ? [customBounds.start, customBounds.end, ...tf.params]
+      : [...tf.params];
+
     return db.prepare(`
       SELECT u.name,
              COUNT(i.id) as docsCount,
              COALESCE(ROUND(COALESCE(SUM(i.total), 0), 0), 0) as totalRevenue
       FROM users u
-      LEFT JOIN invoices i ON i.created_by = u.id AND i.deletedAt IS NULL AND i.status != '${INVOICE_STATUS.CANCELLED}'
-      WHERE u.role IN ('${ROLES.USER}', '${ROLES.OPERATOR}')${tf.sql}
+      LEFT JOIN invoices i ON (
+        i.created_by = u.id
+        OR i.created_by = u.username
+        OR i.created_by = 'usr-' || REPLACE(u.username, '.', '-')
+        OR LOWER(i.created_by) = LOWER(u.name)
+      ) AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE')${dateJoinClause}
+      WHERE u.deletedAt IS NULL AND u.role IN ('${ROLES.USER}', '${ROLES.OPERATOR}')${tf.sql}
       GROUP BY u.id, u.name
-    `).all(...tf.params) as Array<{ name: string; docsCount: number; totalRevenue: number }>;
+      ORDER BY totalRevenue DESC, docsCount DESC, u.name ASC
+    `).all(...params) as Array<{ name: string; docsCount: number; totalRevenue: number }>;
   },
 
   getDailyRevenueGrouped(userId: string, role: string, startDateStr: string, tenantId?: string | null) {
@@ -184,7 +220,7 @@ export const MetricsRepository = {
       SELECT p.date, COALESCE(ROUND(SUM(p.amount), 0), 0) as total
       FROM payments p
       JOIN invoices i ON p.invoiceId = i.id
-      WHERE p.date >= ? AND p.deletedAt IS NULL AND i.deletedAt IS NULL AND i.status IN ('${INVOICE_STATUS.PAID}', '${INVOICE_STATUS.PARTIALLY_PAID}')${tf.sql}
+      WHERE p.date >= ? AND p.deletedAt IS NULL AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
     `;
     const params: unknown[] = [startDateStr, ...tf.params];
     if (role !== ROLES.ADMIN) {
@@ -203,7 +239,7 @@ export const MetricsRepository = {
       SELECT strftime('%m', p.date) as monthStr, COALESCE(ROUND(SUM(p.amount), 0), 0) as total
       FROM payments p
       JOIN invoices i ON p.invoiceId = i.id
-      WHERE strftime('%Y', p.date) = strftime('%Y', 'now') AND p.deletedAt IS NULL AND i.deletedAt IS NULL AND i.status IN ('${INVOICE_STATUS.PAID}', '${INVOICE_STATUS.PARTIALLY_PAID}')${tf.sql}
+      WHERE strftime('%Y', p.date) = strftime('%Y', 'now') AND p.deletedAt IS NULL AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
     `;
     const params: unknown[] = [...tf.params];
     if (role !== ROLES.ADMIN) {
@@ -214,37 +250,298 @@ export const MetricsRepository = {
     return db.prepare(query).all(...params) as Array<{ monthStr: string; total: number }>;
   },
 
-  getPaymentMethodDistribution(userId: string, role: string, tenantId?: string | null) {
+  getPaymentMethodDistribution(
+    userId: string,
+    role: string,
+    tenantId?: string | null,
+    dateFilterOrBounds?: string | { start: string; end: string },
+    customBounds?: { start: string; end: string }
+  ) {
     const activeTenantId = resolveActiveTenantId(userId, tenantId);
-    const tf = buildTenantFilter(activeTenantId, 'i');
+    const tfI = buildTenantFilter(activeTenantId, 'i');
+    const tf = buildTenantFilter(activeTenantId);
 
-    let countQuery = `
-      SELECT COUNT(*) as count
-      FROM payments p
-      JOIN invoices i ON p.invoiceId = i.id
-      WHERE p.deletedAt IS NULL AND i.deletedAt IS NULL AND i.status IN ('${INVOICE_STATUS.PAID}', '${INVOICE_STATUS.PARTIALLY_PAID}')${tf.sql}
-    `;
-    let groupQuery = `
-      SELECT p.paymentMethod, COUNT(*) as count
-      FROM payments p
-      JOIN invoices i ON p.invoiceId = i.id
-      WHERE p.deletedAt IS NULL AND i.deletedAt IS NULL AND i.status IN ('${INVOICE_STATUS.PAID}', '${INVOICE_STATUS.PARTIALLY_PAID}')${tf.sql}
-    `;
+    let effectiveDateFilter = "1=1";
+    let bounds: { start: string; end: string } | undefined;
 
-    const params: unknown[] = [...tf.params];
-    if (role !== ROLES.ADMIN) {
-      const userClause = ' AND i.created_by = ?';
-      countQuery += userClause;
-      groupQuery += userClause;
-      params.push(userId);
+    if (typeof dateFilterOrBounds === 'string') {
+      effectiveDateFilter = dateFilterOrBounds;
+      bounds = customBounds;
+    } else if (typeof dateFilterOrBounds === 'object' && dateFilterOrBounds !== null) {
+      bounds = dateFilterOrBounds;
+      effectiveDateFilter = "1=1";
     }
-    groupQuery += ' GROUP BY p.paymentMethod';
 
-    const totalRow = db.prepare(countQuery).get(...params) as DbCount | undefined;
-    const totalCount = totalRow?.count || 1; // Prevent division by zero
+    let pDateClause = effectiveDateFilter;
+    let lDateClause = effectiveDateFilter.replace(/\bp\./g, '').replace(/\bi\./g, '');
+    const pDateParams: unknown[] = [];
+    const lDateParams: unknown[] = [];
 
-    const methods = db.prepare(groupQuery).all(...params) as Array<{ paymentMethod: string; count: number }>;
-    return { totalCount, methods };
+    if (bounds?.start && bounds?.end) {
+      pDateClause = '(p.date >= ? AND p.date <= ?)';
+      lDateClause = '(date >= ? AND date <= ?)';
+      pDateParams.push(bounds.start, bounds.end);
+      lDateParams.push(bounds.start, bounds.end);
+    }
+
+    // 1. Query payments table (joined to invoices for tenant/status filtering)
+    let payQuery = `
+      SELECT 
+        p.paymentMethod, 
+        COALESCE(ROUND(SUM(p.amount), 0), 0) as totalAmount,
+        COUNT(*) as count
+      FROM payments p
+      JOIN invoices i ON p.invoiceId = i.id
+      WHERE ${pDateClause}
+        AND p.deletedAt IS NULL 
+        AND i.deletedAt IS NULL 
+        AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tfI.sql}
+    `;
+    const payParams: unknown[] = [...pDateParams, ...tfI.params];
+    if (role !== ROLES.ADMIN) {
+      payQuery += ' AND i.created_by = ?';
+      payParams.push(userId);
+    }
+    payQuery += ' GROUP BY p.paymentMethod';
+
+    let rows = db.prepare(payQuery).all(...payParams) as Array<{ paymentMethod: string; totalAmount: number; count: number }>;
+
+    // 2. Fallback to ledger_entries (type = 'IN') if payments returned no data
+    const payTotal = rows.reduce((acc, r) => acc + Number(r.totalAmount || 0), 0);
+    if (payTotal === 0) {
+      let ledgerQuery = `
+        SELECT
+          paymentMethod,
+          COALESCE(ROUND(SUM(amount), 0), 0) as totalAmount,
+          COUNT(*) as count
+        FROM ledger_entries
+        WHERE ${lDateClause}
+          AND type = 'IN'
+          AND deletedAt IS NULL${tf.sql}
+      `;
+      const ledgerParams: unknown[] = [...lDateParams, ...tf.params];
+      if (role !== ROLES.ADMIN) {
+        ledgerQuery += ' AND created_by = ?';
+        ledgerParams.push(userId);
+      }
+      ledgerQuery += ' GROUP BY paymentMethod';
+      const ledgerRows = db.prepare(ledgerQuery).all(...ledgerParams) as Array<{ paymentMethod: string; totalAmount: number; count: number }>;
+      if (ledgerRows.length > 0 && ledgerRows.some((r) => Number(r.totalAmount || 0) > 0)) {
+        rows = ledgerRows;
+      }
+    }
+
+    // 3. Normalize into canonical payment method names
+    const canonicalMap = new Map<string, { amount: number; count: number }>();
+    function normalize(name: string): string {
+      const s = (name || '').toLowerCase();
+      if (s.includes('virement')) return 'Virement';
+      if (s.includes('chèque') || s.includes('cheque')) return 'Chèque';
+      if (s.includes('airtel')) return 'Airtel Money';
+      if (s.includes('moov')) return 'Moov Money';
+      if (s.includes('espèce') || s.includes('espece') || s.includes('cash')) return 'Espèces';
+      return name?.trim() || 'Autre';
+    }
+
+    for (const r of rows) {
+      const m = normalize(r.paymentMethod);
+      const ex = canonicalMap.get(m) || { amount: 0, count: 0 };
+      canonicalMap.set(m, {
+        amount: ex.amount + Math.round(Number(r.totalAmount || 0)),
+        count: ex.count + Number(r.count || 0),
+      });
+    }
+
+    const grandTotal = Array.from(canonicalMap.values()).reduce((sum, item) => sum + item.amount, 0);
+    const totalCount = Array.from(canonicalMap.values()).reduce((sum, item) => sum + item.count, 0);
+
+    const order = ['Virement', 'Chèque', 'Airtel Money', 'Moov Money', 'Espèces'];
+    const activeItems: Array<{ method: string; amount: number; count: number }> = [];
+    for (const name of order) {
+      const data = canonicalMap.get(name);
+      if (data && data.amount > 0) {
+        activeItems.push({ method: name, amount: data.amount, count: data.count });
+      }
+    }
+    for (const [key, data] of canonicalMap.entries()) {
+      if (!order.includes(key) && data.amount > 0) {
+        activeItems.push({ method: key, amount: data.amount, count: data.count });
+      }
+    }
+
+    if (grandTotal === 0 || activeItems.length === 0) {
+      return { totalAmount: 0, totalCount: 0, methods: [] };
+    }
+
+    // 4. Exact percentage distribution using Hamilton (Largest Remainder) method: sum is strictly 100%
+    let sumFloor = 0;
+    const withPercentages = activeItems.map((item) => {
+      const rawPct = (item.amount / grandTotal) * 100;
+      const floorPct = Math.floor(rawPct);
+      const rem = rawPct - floorPct;
+      sumFloor += floorPct;
+      return { ...item, floorPct, rem, percentage: floorPct };
+    });
+
+    const diff = 100 - sumFloor;
+    withPercentages.sort((a, b) => b.rem - a.rem);
+    for (let i = 0; i < withPercentages.length; i++) {
+      if (i < diff) {
+        withPercentages[i].percentage = withPercentages[i].floorPct + 1;
+      }
+    }
+
+    // Sort according to canonical business order
+    withPercentages.sort((a, b) => {
+      const idxA = order.indexOf(a.method);
+      const idxB = order.indexOf(b.method);
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      if (idxA !== -1) return -1;
+      if (idxB !== -1) return 1;
+      return b.amount - a.amount;
+    });
+
+    const methods = withPercentages.map(({ method, amount, percentage, count }) => ({
+      method,
+      paymentMethod: method,
+      amount,
+      percentage,
+      count,
+    }));
+
+    return { totalAmount: grandTotal, totalCount, methods };
+  },
+
+  getRangeDailySeries(
+    userId: string,
+    role: string,
+    startDateStr: string,
+    endDateStr: string,
+    tenantId?: string | null
+  ) {
+    const activeTenantId = resolveActiveTenantId(userId, tenantId);
+    const tfI = buildTenantFilter(activeTenantId, 'i');
+    const tf = buildTenantFilter(activeTenantId);
+
+    let payQuery = `
+      SELECT p.date as keyStr, COALESCE(ROUND(SUM(p.amount), 0), 0) as total
+      FROM payments p
+      JOIN invoices i ON p.invoiceId = i.id
+      WHERE p.date >= ? AND p.date <= ? AND p.deletedAt IS NULL AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tfI.sql}
+    `;
+    const payParams: unknown[] = [startDateStr, endDateStr, ...tfI.params];
+    if (role !== ROLES.ADMIN) {
+      payQuery += ' AND i.created_by = ?';
+      payParams.push(userId);
+    }
+    payQuery += ' GROUP BY keyStr';
+    const payments = db.prepare(payQuery).all(...payParams) as Array<{ keyStr: string; total: number }>;
+
+    const ledger = db.prepare(`
+      SELECT date as keyStr,
+             COALESCE(SUM(CASE WHEN type = 'IN' THEN amount ELSE 0 END), 0) as income,
+             COALESCE(SUM(CASE WHEN type = 'OUT' THEN amount ELSE 0 END), 0) as expense
+      FROM ledger_entries
+      WHERE date >= ? AND date <= ? AND deletedAt IS NULL${tf.sql}
+      GROUP BY keyStr
+    `).all(startDateStr, endDateStr, ...tf.params) as Array<{ keyStr: string; income: number; expense: number }>;
+
+    const invoiced = db.prepare(`
+      SELECT date as keyStr, COALESCE(SUM(total), 0) as total
+      FROM invoices
+      WHERE date >= ? AND date <= ? AND deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
+      GROUP BY keyStr
+    `).all(startDateStr, endDateStr, ...tf.params) as Array<{ keyStr: string; total: number }>;
+
+    return { payments, ledger, invoiced };
+  },
+
+  getRangeMonthlySeries(
+    userId: string,
+    role: string,
+    startDateStr: string,
+    endDateStr: string,
+    tenantId?: string | null
+  ) {
+    const activeTenantId = resolveActiveTenantId(userId, tenantId);
+    const tfI = buildTenantFilter(activeTenantId, 'i');
+    const tf = buildTenantFilter(activeTenantId);
+
+    let payQuery = `
+      SELECT strftime('%Y-%m', p.date) as keyStr, COALESCE(ROUND(SUM(p.amount), 0), 0) as total
+      FROM payments p
+      JOIN invoices i ON p.invoiceId = i.id
+      WHERE p.date >= ? AND p.date <= ? AND p.deletedAt IS NULL AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tfI.sql}
+    `;
+    const payParams: unknown[] = [startDateStr, endDateStr, ...tfI.params];
+    if (role !== ROLES.ADMIN) {
+      payQuery += ' AND i.created_by = ?';
+      payParams.push(userId);
+    }
+    payQuery += ' GROUP BY keyStr';
+    const payments = db.prepare(payQuery).all(...payParams) as Array<{ keyStr: string; total: number }>;
+
+    const ledger = db.prepare(`
+      SELECT strftime('%Y-%m', date) as keyStr,
+             COALESCE(SUM(CASE WHEN type = 'IN' THEN amount ELSE 0 END), 0) as income,
+             COALESCE(SUM(CASE WHEN type = 'OUT' THEN amount ELSE 0 END), 0) as expense
+      FROM ledger_entries
+      WHERE date >= ? AND date <= ? AND deletedAt IS NULL${tf.sql}
+      GROUP BY keyStr
+    `).all(startDateStr, endDateStr, ...tf.params) as Array<{ keyStr: string; income: number; expense: number }>;
+
+    const invoiced = db.prepare(`
+      SELECT strftime('%Y-%m', date) as keyStr, COALESCE(SUM(total), 0) as total
+      FROM invoices
+      WHERE date >= ? AND date <= ? AND deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
+      GROUP BY keyStr
+    `).all(startDateStr, endDateStr, ...tf.params) as Array<{ keyStr: string; total: number }>;
+
+    return { payments, ledger, invoiced };
+  },
+
+  getRangeYearlySeries(
+    userId: string,
+    role: string,
+    startDateStr: string,
+    endDateStr: string,
+    tenantId?: string | null
+  ) {
+    const activeTenantId = resolveActiveTenantId(userId, tenantId);
+    const tfI = buildTenantFilter(activeTenantId, 'i');
+    const tf = buildTenantFilter(activeTenantId);
+
+    let payQuery = `
+      SELECT strftime('%Y', p.date) as keyStr, COALESCE(ROUND(SUM(p.amount), 0), 0) as total
+      FROM payments p
+      JOIN invoices i ON p.invoiceId = i.id
+      WHERE p.date >= ? AND p.date <= ? AND p.deletedAt IS NULL AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tfI.sql}
+    `;
+    const payParams: unknown[] = [startDateStr, endDateStr, ...tfI.params];
+    if (role !== ROLES.ADMIN) {
+      payQuery += ' AND i.created_by = ?';
+      payParams.push(userId);
+    }
+    payQuery += ' GROUP BY keyStr';
+    const payments = db.prepare(payQuery).all(...payParams) as Array<{ keyStr: string; total: number }>;
+
+    const ledger = db.prepare(`
+      SELECT strftime('%Y', date) as keyStr,
+             COALESCE(SUM(CASE WHEN type = 'IN' THEN amount ELSE 0 END), 0) as income,
+             COALESCE(SUM(CASE WHEN type = 'OUT' THEN amount ELSE 0 END), 0) as expense
+      FROM ledger_entries
+      WHERE date >= ? AND date <= ? AND deletedAt IS NULL${tf.sql}
+      GROUP BY keyStr
+    `).all(startDateStr, endDateStr, ...tf.params) as Array<{ keyStr: string; income: number; expense: number }>;
+
+    const invoiced = db.prepare(`
+      SELECT strftime('%Y', date) as keyStr, COALESCE(SUM(total), 0) as total
+      FROM invoices
+      WHERE date >= ? AND date <= ? AND deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
+      GROUP BY keyStr
+    `).all(startDateStr, endDateStr, ...tf.params) as Array<{ keyStr: string; total: number }>;
+
+    return { payments, ledger, invoiced };
   },
 
   getRecentActivity(userId: string, role: string, tenantId?: string | null) {
@@ -344,7 +641,7 @@ export const MetricsRepository = {
     const query = `
       SELECT date, COALESCE(SUM(total), 0) as total
       FROM invoices
-      WHERE date >= ? AND deletedAt IS NULL AND status != '${INVOICE_STATUS.CANCELLED}'${tf.sql}
+      WHERE date >= ? AND deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
       GROUP BY date
     `;
     return db.prepare(query).all(startDateStr, ...tf.params) as Array<{ date: string; total: number }>;
@@ -355,10 +652,55 @@ export const MetricsRepository = {
     const query = `
       SELECT strftime('%m', date) as monthStr, COALESCE(SUM(total), 0) as total
       FROM invoices
-      WHERE strftime('%Y', date) = strftime('%Y', 'now') AND deletedAt IS NULL AND status != '${INVOICE_STATUS.CANCELLED}'${tf.sql}
+      WHERE strftime('%Y', date) = strftime('%Y', 'now') AND deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
       GROUP BY monthStr
     `;
     return db.prepare(query).all(...tf.params) as Array<{ monthStr: string; total: number }>;
+  },
+
+  getYearlyRevenueGrouped(userId: string, role: string, tenantId?: string | null) {
+    const activeTenantId = resolveActiveTenantId(userId, tenantId);
+    const tf = buildTenantFilter(activeTenantId, 'i');
+
+    let query = `
+      SELECT strftime('%Y', p.date) as yearStr, COALESCE(ROUND(SUM(p.amount), 0), 0) as total
+      FROM payments p
+      JOIN invoices i ON p.invoiceId = i.id
+      WHERE p.deletedAt IS NULL AND i.deletedAt IS NULL AND UPPER(i.status) IN ('PAID', 'PARTIALLY_PAID', 'PARTIAL', 'PAYEE')${tf.sql}
+    `;
+    const params: unknown[] = [...tf.params];
+    if (role !== ROLES.ADMIN) {
+      query += ' AND i.created_by = ?';
+      params.push(userId);
+    }
+    query += ' GROUP BY yearStr ORDER BY yearStr ASC';
+    return db.prepare(query).all(...params) as Array<{ yearStr: string; total: number }>;
+  },
+
+  getYearlyLedgerGrouped(activeTenantId?: string | null) {
+    const tf = buildTenantFilter(activeTenantId);
+    const query = `
+      SELECT strftime('%Y', date) as yearStr,
+             COALESCE(SUM(CASE WHEN type = 'IN' THEN amount ELSE 0 END), 0) as income,
+             COALESCE(SUM(CASE WHEN type = 'OUT' THEN amount ELSE 0 END), 0) as expense
+      FROM ledger_entries
+      WHERE deletedAt IS NULL${tf.sql}
+      GROUP BY yearStr
+      ORDER BY yearStr ASC
+    `;
+    return db.prepare(query).all(...tf.params) as Array<{ yearStr: string; income: number; expense: number }>;
+  },
+
+  getYearlyInvoicedGrouped(activeTenantId?: string | null) {
+    const tf = buildTenantFilter(activeTenantId);
+    const query = `
+      SELECT strftime('%Y', date) as yearStr, COALESCE(SUM(total), 0) as total
+      FROM invoices
+      WHERE deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
+      GROUP BY yearStr
+      ORDER BY yearStr ASC
+    `;
+    return db.prepare(query).all(...tf.params) as Array<{ yearStr: string; total: number }>;
   },
 
   getForecastMetrics(
@@ -368,7 +710,8 @@ export const MetricsRepository = {
     averageMonthlyExpenses: number,
     totalPaidRevenue: number,
     pendingRevenue: number,
-    tenantId?: string | null
+    tenantId?: string | null,
+    customBounds?: { start: string; end: string }
   ): ForecastMetrics {
     const activeTenantId = resolveActiveTenantId(userId, tenantId);
     const tf = buildTenantFilter(activeTenantId, 'i');
@@ -384,7 +727,7 @@ export const MetricsRepository = {
       ), 0), 0) as total
       FROM invoices i
       WHERE i.deletedAt IS NULL
-        AND i.status IN ('${INVOICE_STATUS.UNPAID}', '${INVOICE_STATUS.PARTIALLY_PAID}')
+        AND UPPER(i.status) IN ('UNPAID', 'PARTIALLY_PAID', 'PARTIAL', 'OVERDUE', 'PENDING', 'SENT', 'OPEN')
         AND date(i.dueDate) >= date('now')
         AND date(i.dueDate) <= date('now', '+30 days')
         ${tf.sql}
@@ -434,6 +777,10 @@ export const MetricsRepository = {
       ${tfQuotes.sql}
     `;
     const conversionParams: unknown[] = [...tfQuotes.params];
+    if (customBounds?.start && customBounds?.end) {
+      conversionQuery += ' AND q.date >= ? AND q.date <= ?';
+      conversionParams.push(customBounds.start, customBounds.end);
+    }
     if (role !== ROLES.ADMIN) {
       conversionQuery += ' AND q.created_by = ?';
       conversionParams.push(userId);

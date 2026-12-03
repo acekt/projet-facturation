@@ -14,16 +14,16 @@ interface EmptyStateProps {
 
 export function EmptyState({ icon: Icon, title, description, actionLabel, onAction }: EmptyStateProps) {
   return (
-    <div className="text-center py-20 bg-card rounded-2xl border border-dashed border-border shadow-sm">
-      <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center mx-auto mb-4 border border-border/50">
-        <Icon className="w-8 h-8 text-muted-foreground opacity-50" />
+    <div className="flex flex-col items-center justify-center text-center py-12 px-4">
+      <div className="w-14 h-14 bg-muted/70 rounded-full flex items-center justify-center mx-auto mb-4">
+        <Icon className="w-7 h-7 text-muted-foreground opacity-60" />
       </div>
-      <h3 className="text-lg font-semibold text-foreground tracking-tight uppercase">{title}</h3>
-      <p className="text-xs text-muted-foreground max-w-xs mx-auto mt-2 font-bold leading-relaxed uppercase tracking-widest">
+      <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
+      <p className="text-sm font-normal text-slate-500 dark:text-slate-400 max-w-md text-center mt-1.5 leading-relaxed">
         {description}
       </p>
       {actionLabel && onAction && (
-        <Button onClick={onAction} variant="outline" className="mt-8 gap-2 font-semibold text-[10px] uppercase tracking-widest h-10 px-6">
+        <Button onClick={onAction} variant="outline" className="mt-5 gap-2 font-medium text-xs h-9 px-5">
           {actionLabel}
         </Button>
       )}

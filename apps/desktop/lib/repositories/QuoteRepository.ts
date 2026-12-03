@@ -12,6 +12,7 @@ export const QuoteRepository = {
       SELECT q.*,
              (SELECT json_group_array(json_object(
                'id', id,
+               'serviceId', serviceId,
                'description', description,
                'quantity', quantity,
                'unitPrice', unitPrice,

@@ -112,9 +112,9 @@
 }
 
 @theme inline {
-  /* Police système robuste — fonctionne 100% hors-ligne, sans Google Fonts */
-  --font-sans: 'Segoe UI', 'Helvetica Neue', system-ui, -apple-system, sans-serif;
-  --font-mono: 'Cascadia Code', 'Consolas', 'SF Mono', ui-monospace, monospace;
+  /* Pile typographique système déterministe et 100% locale (offline-first, sans faux-gras) */
+  --font-sans: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+  --font-mono: 'Cascadia Mono', 'Cascadia Code', 'Consolas', ui-monospace, monospace;
 
   /* Brand colors for PDF & App Design System */
   --color-brand-primary: #003399;
@@ -175,6 +175,12 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+  html, body {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
   body {
     @apply bg-background text-foreground;
