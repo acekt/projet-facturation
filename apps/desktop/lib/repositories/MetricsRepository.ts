@@ -67,7 +67,7 @@ export const MetricsRepository = {
 
     let query = `
       SELECT COALESCE(ROUND(SUM(MAX(0, i.total - COALESCE((SELECT SUM(amount) FROM payments WHERE invoiceId = i.id AND deletedAt IS NULL), 0) - COALESCE((SELECT SUM(total) FROM credit_notes WHERE invoiceId = i.id AND COALESCE(deletedAt, '') = ''), 0))), 0), 0) as total FROM invoices i
-      WHERE dueDate < date('now') AND UPPER(status) IN ('UNPAID', 'PARTIALLY_PAID', 'PARTIAL', 'OVERDUE', 'PENDING', 'SENT', 'OPEN') AND deletedAt IS NULL${tf.sql}
+      WHERE dueDate < date('now', 'localtime') AND UPPER(status) IN ('UNPAID', 'PARTIALLY_PAID', 'PARTIAL', 'OVERDUE', 'PENDING', 'SENT', 'OPEN') AND deletedAt IS NULL${tf.sql}
     `;
     const params: unknown[] = [...tf.params];
     if (role !== ROLES.ADMIN) {
@@ -144,7 +144,7 @@ export const MetricsRepository = {
     const activeTenantId = resolveActiveTenantId(userId, tenantId);
     const tf = buildTenantFilter(activeTenantId);
 
-    let query = `SELECT COUNT(*) as count FROM quotes WHERE UPPER(status) NOT IN ('CONVERTI', 'REFUSE', 'EXPIRE', 'EXPIRED', 'REJECTED', 'DRAFT', 'BROUILLON', 'INVOICED', 'ARCHIVED', 'CANCELLED') AND deletedAt IS NULL AND (validUntil IS NULL OR date(validUntil) >= date('now'))${tf.sql}`;
+    let query = `SELECT COUNT(*) as count FROM quotes WHERE UPPER(status) NOT IN ('CONVERTI', 'REFUSE', 'EXPIRE', 'EXPIRED', 'REJECTED', 'DRAFT', 'BROUILLON', 'INVOICED', 'ARCHIVED', 'CANCELLED') AND deletedAt IS NULL AND (validUntil IS NULL OR date(validUntil) >= date('now', 'localtime'))${tf.sql}`;
     const params: unknown[] = [...tf.params];
     if (role !== ROLES.ADMIN) {
       query += ' AND created_by = ?';
@@ -728,7 +728,7 @@ export const MetricsRepository = {
       FROM invoices i
       WHERE i.deletedAt IS NULL
         AND UPPER(i.status) IN ('UNPAID', 'PARTIALLY_PAID', 'PARTIAL', 'OVERDUE', 'PENDING', 'SENT', 'OPEN')
-        AND date(i.dueDate) >= date('now')
+        AND date(i.dueDate) >= date('now', 'localtime')
         AND date(i.dueDate) <= date('now', '+30 days')
         ${tf.sql}
     `;
@@ -748,7 +748,7 @@ export const MetricsRepository = {
       FROM quotes q
       WHERE UPPER(q.status) NOT IN ('CONVERTI', 'REFUSE', 'EXPIRE', 'EXPIRED', 'REJECTED', 'DRAFT', 'BROUILLON', 'INVOICED', 'ARCHIVED', 'CANCELLED')
         AND q.deletedAt IS NULL
-        AND (q.validUntil IS NULL OR date(q.validUntil) >= date('now'))
+        AND (q.validUntil IS NULL OR date(q.validUntil) >= date('now', 'localtime'))
         ${tfQuotes.sql}
     `;
     const quotesParams: unknown[] = [...tfQuotes.params];
@@ -861,7 +861,7 @@ export const MetricsRepository = {
       FROM quotes
       WHERE UPPER(status) NOT IN ('CONVERTI', 'REFUSE', 'EXPIRE', 'EXPIRED', 'REJECTED', 'DRAFT', 'BROUILLON', 'INVOICED', 'ARCHIVED', 'CANCELLED')
         AND deletedAt IS NULL
-        AND (validUntil IS NULL OR date(validUntil) >= date('now'))
+        AND (validUntil IS NULL OR date(validUntil) >= date('now', 'localtime'))
         ${tf.sql}
     `;
     const params: unknown[] = [...tf.params];

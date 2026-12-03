@@ -4,14 +4,16 @@ import * as React from "react"
 import { Plus, DownloadCloud } from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
 import { useStore, type Invoice, type CreditNote } from "@/lib/store"
-import { formatCurrency } from "@/lib/utils"
+import { formatCurrency, getLocalTodayIso } from "@/lib/utils"
 import { isInvoicePendingPayment } from "@/lib/utils/counters"
 import { toast } from "sonner"
 import { exportInvoicesToExcel } from "@/lib/services/ExportService"
 import { getInvoices, deleteInvoice } from "@/app/actions/invoice.actions"
 import { getQuotes } from "@/app/actions/quote.actions"
 import { getCreditNotes } from "@/app/actions/credit-note.actions"
-import { createPayment, getPayments } from "@/app/actions/payment.actions"
+import { createPayment, getPayments, deletePayment } from "@/app/actions/payment.actions"
+import { toUserMessage } from "@/lib/utils/action-error"
+import { Permissions } from "@/lib/permissions"
 import { FullScreenDocumentViewer } from "@/components/fullscreen-document-viewer"
 import { Pagination } from "@workspace/ui/components/pagination-custom"
 import { PageHeader } from "@/components/features/common/PageHeader"
@@ -62,7 +64,7 @@ export function InvoicesPage({ onCreateInvoice, onEditInvoice }: InvoicesPagePro
   const [paymentInvoice, setPaymentInvoice] = React.useState<Invoice | null>(null)
   const [paymentMethod, setPaymentMethod] = React.useState("Espèces")
   const [paymentAmount, setPaymentAmount] = React.useState(""), [paymentType, setPaymentType] = React.useState("full")
-  const [paymentDate, setPaymentDate] = React.useState(new Date().toISOString().split("T")[0])
+  const [paymentDate, setPaymentDate] = React.useState(getLocalTodayIso())
   const [paymentReference, setPaymentReference] = React.useState(""), [isRecordingPayment, setIsRecordingPayment] = React.useState(false)
   const [invoiceToDeleteId, setInvoiceToDeleteId] = React.useState<string | null>(null)
   const [invoiceToCancel, setInvoiceToCancel] = React.useState<Invoice | null>(null)
@@ -75,7 +77,7 @@ export function InvoicesPage({ onCreateInvoice, onEditInvoice }: InvoicesPagePro
     if (["DRAFT", "BROUILLON", "CANCELLED", "ANNULEE", "PAID", "PAYEE"].includes(st)) return false
     if (!isInvoicePendingPayment(inv, creditNotes)) return false
     if (st === "OVERDUE") return true
-    const todayStr = new Date().toISOString().split("T")[0]
+    const todayStr = getLocalTodayIso()
     return Boolean(inv.dueDate && inv.dueDate < todayStr)
   }, [creditNotes])
 
@@ -155,11 +157,8 @@ export function InvoicesPage({ onCreateInvoice, onEditInvoice }: InvoicesPagePro
     try {
       const response = await deleteInvoice(id)
       if (!response.success) {
-        if (response.error?.includes("Forbidden")) {
-          toast.error("Action refusée : Vous manquez de droits pour supprimer cette facture.")
-        } else {
-          throw new Error("Delete failed")
-        }
+        // Mission 09, lot 4 (C9) : le message du serveur est affiché tel quel (codes techniques traduits).
+        toast.error(toUserMessage(response.error, "La suppression du brouillon a échoué."))
         return
       }
       toast.success("Facture supprimée")
@@ -183,11 +182,7 @@ export function InvoicesPage({ onCreateInvoice, onEditInvoice }: InvoicesPagePro
     try {
       const response = await deleteInvoice(invoiceToCancel.id, deleteAssociatedQuote)
       if (!response.success) {
-        if (response.error?.includes("Forbidden")) {
-          toast.error("Action refusée : Vous manquez de droits pour annuler/supprimer cette facture.")
-        } else {
-          throw new Error("Failed to cancel invoice")
-        }
+        toast.error(toUserMessage(response.error, "L'annulation de la facture a échoué."))
         return
       }
 
@@ -222,7 +217,7 @@ export function InvoicesPage({ onCreateInvoice, onEditInvoice }: InvoicesPagePro
     setPaymentAmount(getInvoiceNetRemaining(invoice).toString())
     setPaymentType("full")
     setPaymentMethod("Espèces")
-    setPaymentDate(new Date().toISOString().split("T")[0])
+    setPaymentDate(getLocalTodayIso())
     setPaymentReference("")
     setPaymentDialogOpen(true)
   }
@@ -269,11 +264,14 @@ export function InvoicesPage({ onCreateInvoice, onEditInvoice }: InvoicesPagePro
         invoiceId: paymentInvoice.id,
         amount: Math.round(amount),
         paymentMethod,
-        date: paymentDate || new Date().toISOString().split("T")[0],
+        date: paymentDate || getLocalTodayIso(),
         reference: paymentReference?.trim() || undefined,
       })
 
-      if (!response.success) throw new Error("Failed to record payment")
+      if (!response.success) {
+        toast.error(toUserMessage(response.error, "L'enregistrement du paiement a échoué."))
+        return
+      }
 
       toast.success("Paiement enregistré")
       const updatedInvoices = await getInvoices()
@@ -289,6 +287,25 @@ export function InvoicesPage({ onCreateInvoice, onEditInvoice }: InvoicesPagePro
     } finally {
       setIsRecordingPayment(false)
     }
+  }
+
+  // Mission 09, lot 4 (C5) : annulation d'un paiement enregistré par erreur (administrateur, motif obligatoire).
+  const handleCancelPayment = async (paymentId: string, reason: string): Promise<boolean> => {
+    const response = await deletePayment(paymentId, reason)
+    if (!response.success) {
+      toast.error(toUserMessage(response.error, "L'annulation du paiement a échoué."))
+      return false
+    }
+    toast.success("Paiement annulé. La facture, le livre des comptes et le journal d'audit sont à jour.")
+    const updatedInvoices = await getInvoices()
+    if (updatedInvoices.success && updatedInvoices.data) {
+      setInvoices(updatedInvoices.data)
+      setInvoiceForDetails((current) => (current ? updatedInvoices.data!.find((i) => i.id === current.id) ?? null : null))
+    }
+    const updatedPayments = await getPayments()
+    if (updatedPayments.success && updatedPayments.data) setPayments(updatedPayments.data)
+    useStore.getState().invalidateLedgerCache()
+    return true
   }
 
   if (!isDataLoaded) {
@@ -400,6 +417,7 @@ export function InvoicesPage({ onCreateInvoice, onEditInvoice }: InvoicesPagePro
         onOpenChange={(open) => !open && setInvoiceForDetails(null)}
         invoice={invoiceForDetails}
         creditNotes={creditNotes}
+        onCancelPayment={Permissions.cancelPayment(user?.role) ? handleCancelPayment : undefined}
         onOpenPreview={(inv) => {
           setInvoiceForDetails(null)
           setSelectedInvoice(inv)

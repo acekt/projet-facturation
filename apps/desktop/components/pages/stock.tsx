@@ -52,6 +52,9 @@ type StockSortOption = "name_asc" | "stock_asc" | "stock_desc" | "value_desc"
 const ITEMS_PER_PAGE = 9
 
 export function StockPage() {
+  // Entrées et sorties manuelles : administrateur et opérateur (même règle que le serveur, ADR-0090 amendement 1).
+  const currentUser = useStore((state) => state.user)
+  const canRecordMovements = currentUser?.role === "admin" || currentUser?.role === "user"
   const cachedCatalog = useStore((state) => state.stockCatalog)
   const setStockCatalog = useStore((state) => state.setStockCatalog)
   const refreshStockData = useStore((state) => state.refreshStockData)
@@ -340,6 +343,7 @@ export function StockPage() {
                   <AmountCell className="py-2" amount={valuation} />
                   <ActionsCell className="py-2">
                     <div className="inline-flex items-center justify-end gap-1.5">
+                      {canRecordMovements && (<>
                       <Button
                         variant="outline"
                         size="sm"
@@ -374,6 +378,7 @@ export function StockPage() {
                       >
                         <ArrowUp className="w-3 h-3" /> Entrée
                       </Button>
+                      </>)}
                       <Button
                         variant="ghost"
                         size="sm"

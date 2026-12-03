@@ -17,7 +17,8 @@ import { useShallow } from "zustand/react/shallow";
 import { getErrorMessage } from "@/lib/utils/action-error";
 import { toast } from "sonner";
 import { exportQuotesToExcel } from "@/lib/services/ExportService";
-import { getQuotes, deleteQuote, convertQuoteToInvoice } from "@/app/actions/quote.actions";
+import { getQuotes, deleteQuote, convertQuoteToInvoice, updateQuoteStatus } from "@/app/actions/quote.actions";
+import { toUserMessage } from "@/lib/utils/action-error";
 import { getInvoices } from "@/app/actions/invoice.actions";
 import { FullScreenDocumentViewer } from "@/components/fullscreen-document-viewer";
 import { CreationSuccessModal } from "@/components/features/common/CreationSuccessModal";
@@ -155,7 +156,11 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
     setIsDeleting(true);
     try {
       const response = await deleteQuote(id);
-      if (!response.success) throw new Error(response.error || "Delete failed");
+      if (!response.success) {
+        // Mission 09 (C9) : le message du serveur est affiché, codes techniques traduits.
+        toast.error(toUserMessage(response.error, "La suppression du devis a échoué."));
+        return;
+      }
       toast.success("Devis supprimé");
       setQuoteToDeleteId(null);
       const updatedQuotes = await getQuotes();
@@ -200,12 +205,23 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
     }
   };
 
+  // Mission 09, lot 2 : un devis peut être marqué envoyé ou refusé (transition contrôlée et tracée par le serveur).
+  const handleChangeQuoteStatus = async (quoteId: string, status: "ENVOYE" | "REFUSE") => {
+    const response = await updateQuoteStatus(quoteId, status);
+    if (!response.success) {
+      toast.error(toUserMessage(response.error, "Le changement de statut du devis a échoué."));
+      return;
+    }
+    toast.success(status === "ENVOYE" ? "Devis marqué comme envoyé." : "Devis marqué comme refusé.");
+    const updated = await getQuotes();
+    if (updated.success && updated.data) setQuotes(updated.data);
+  };
   const handleConvertToInvoice = async (quoteId: string) => {
     try {
       const targetQuote = quotes.find((q) => q.id === quoteId);
       const response = await convertQuoteToInvoice(quoteId);
       if (!response.success || !response.data) {
-        throw new Error(response.error || "Conversion failed");
+        throw new Error(toUserMessage(response.error, "La conversion du devis a échoué."));
       }
 
       const [newQuotes, newInvoices] = await Promise.all([
@@ -373,6 +389,7 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
               onDownloadPDF={handleDownloadPDF}
               onEdit={(id) => onCreateQuote(id)}
               onConvertToInvoice={handleConvertToInvoice}
+              onChangeStatus={handleChangeQuoteStatus}
               onDelete={(id) => setQuoteToDeleteId(id)}
               onCreateQuote={() => onCreateQuote()}
             />

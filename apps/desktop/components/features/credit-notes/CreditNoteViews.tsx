@@ -45,6 +45,8 @@ export interface InvoiceStatusInfo {
   total: number
   paidAmount: number
   remainingAmount: number
+  /** Total des avoirs non annulés de la facture (mission 09, lot 1 : distingue imputation et remboursement). */
+  creditedAmount?: number
   dueDate?: string
   invoiceNumber?: string
 }
@@ -67,6 +69,10 @@ export function getEffectiveCreditNoteCategory(
     return "cancelled"
   }
   if (st === "open" || st === "pending" || st === "en_attente" || st === "a_rembourser") {
+    // Mission 09, lot 1 : un avoir ouvert sur une facture sans trop-perçu est imputé sur la créance.
+    if (invoiceInfo && typeof invoiceInfo.creditedAmount === "number" && invoiceInfo.paidAmount + invoiceInfo.creditedAmount - invoiceInfo.total <= 0) {
+      return "applied"
+    }
     return "open"
   }
   const nature = getCreditNoteNatureInfo(note, invoiceInfo)
@@ -95,6 +101,24 @@ export function getCreditNoteNatureInfo(
   const isExplicitCredit = reason.includes("crédit") || reason.includes("valoir") || reason.includes("avance")
 
   if (st === "open" || st === "pending" || st === "en_attente" || st === "a_rembourser") {
+    // Mission 09, lot 1 (C2) : seul un trop-perçu donne lieu à remboursement.
+    if (invoiceInfo && typeof invoiceInfo.creditedAmount === "number") {
+      const overpaid = invoiceInfo.paidAmount + invoiceInfo.creditedAmount - invoiceInfo.total
+      if (overpaid > 0) {
+        return {
+          type: "refund",
+          label: "À rembourser (trop-perçu)",
+          badgeClass: "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/20",
+          description: "Le client a payé plus que le montant net de la facture : le trop-perçu peut lui être remboursé.",
+        }
+      }
+      return {
+        type: "deduction",
+        label: "Imputé sur facture",
+        badgeClass: "bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/20",
+        description: "Déduit de ce que le client doit (aucune somme à lui rembourser).",
+      }
+    }
     return {
       type: "refund",
       label: "En attente / À rembourser",
@@ -147,6 +171,8 @@ interface CreditNoteViewsProps {
   onPreview: (note: CreditNote) => void
   onDownloadPDF: (note: CreditNote) => void
   onRefund?: (note: CreditNote) => void
+  /** Mission 09, lot 1 : remboursement réservé à l'administrateur et limité au trop-perçu réel. */
+  canRefund?: (note: CreditNote) => boolean
 }
 
 interface CreditNoteActionDropdownProps {
@@ -156,6 +182,8 @@ interface CreditNoteActionDropdownProps {
   onDownloadPDF: (note: CreditNote) => void
   onShare: (note: CreditNote) => void
   onRefund?: (note: CreditNote) => void
+  /** Mission 09, lot 1 : remboursement réservé à l'administrateur et limité au trop-perçu réel. */
+  canRefund?: (note: CreditNote) => boolean
   isDownloading: string | null
 }
 
@@ -166,6 +194,7 @@ function CreditNoteActionDropdown({
   onDownloadPDF,
   onShare,
   onRefund,
+  canRefund,
   isDownloading,
 }: CreditNoteActionDropdownProps) {
   const isOpenNote = (note.status || "").toLowerCase() === "open"
@@ -194,7 +223,7 @@ function CreditNoteActionDropdown({
         >
           <Eye className="w-4 h-4 text-muted-foreground" /> Aperçu du document (A4)
         </DropdownMenuItem>
-        {isOpenNote && onRefund && (
+        {isOpenNote && onRefund && (!canRefund || canRefund(note)) && (
           <DropdownMenuItem
             className="gap-2.5 cursor-pointer font-semibold text-amber-700 dark:text-amber-400 focus:text-amber-700"
             onClick={() => setTimeout(() => { onRefund(note) }, 0)}
@@ -230,6 +259,7 @@ export function CreditNoteViews({
   onPreview,
   onDownloadPDF,
   onRefund,
+  canRefund,
 }: CreditNoteViewsProps) {
   const [sharingCreditNote, setSharingCreditNote] = React.useState<CreditNote | null>(null)
 
@@ -297,6 +327,7 @@ export function CreditNoteViews({
                         onDownloadPDF={onDownloadPDF}
                         onShare={setSharingCreditNote}
                         onRefund={onRefund}
+                        canRefund={canRefund}
                         isDownloading={isDownloading}
                       />
                     </ActionsCell>
@@ -372,7 +403,7 @@ export function CreditNoteViews({
                               </p>
                               {invoiceInfo && (
                                 <StatusBadge
-                                  variant={getInvoiceStatusVariant(invoiceInfo)}
+                                  variant={getInvoiceStatusVariant(invoiceInfo as Parameters<typeof getInvoiceStatusVariant>[0])}
                                   amount={invoiceInfo.status === "PAID" ? invoiceInfo.total : undefined}
                                   paidAmount={invoiceInfo.paidAmount}
                                   remainingAmount={invoiceInfo.remainingAmount}
@@ -397,6 +428,7 @@ export function CreditNoteViews({
                             onDownloadPDF={onDownloadPDF}
                             onShare={setSharingCreditNote}
                             onRefund={onRefund}
+                            canRefund={canRefund}
                             isDownloading={isDownloading}
                           />
                         </div>
@@ -462,6 +494,7 @@ export function CreditNoteViews({
                         onDownloadPDF={onDownloadPDF}
                         onShare={setSharingCreditNote}
                         onRefund={onRefund}
+                        canRefund={canRefund}
                         isDownloading={isDownloading}
                       />
                     </div>

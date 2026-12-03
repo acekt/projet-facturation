@@ -1,6 +1,8 @@
 import db from '@/lib/db';
 import { DbQuote } from '@/lib/types/api';
 import { ROLES } from '@/lib/constants';
+import { getLocalTodayIso } from '@/lib/utils';
+import { effectiveQuoteStatus } from '@/lib/utils/quote-validity';
 import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
 
 export const QuoteRepository = {
@@ -22,24 +24,17 @@ export const QuoteRepository = {
       WHERE q.deletedAt IS NULL${tf.sql}
     `;
     const params: unknown[] = [...tf.params];
-
-    if (role !== ROLES.ADMIN) {
-      sql += ` AND q.created_by = ?`;
-      params.push(userId);
-    }
+    // Mission 09, lot 5 (décision du 2026-11-24) : l'équipe voit tous les documents de l'organisation ; les écritures restent réservées à leur auteur (ou à l'administrateur).
+    void role;
 
     sql += ` ORDER BY createdAt DESC`;
 
     const quotes = db.prepare(sql).all(...params) as (DbQuote & { items: string })[];
     
-    // RÈGLE MÉTIER CRITIQUE : forcer le statut à EXPIRED si validUntil est dépassé
-    const now = new Date();
-    return quotes.map(quote => {
-      if (quote.validUntil && quote.status !== 'CONVERTI' && new Date(quote.validUntil) < now) {
-        return { ...quote, status: 'EXPIRED' };
-      }
-      return quote;
-    });
+    // Statut effectif : un devis en cours (en attente ou envoyé) est expiré à partir du lendemain de sa date de
+    // validité, à l'heure locale. Un devis converti, refusé ou brouillon garde son statut (mission 09, lot 2, C7).
+    const today = getLocalTodayIso();
+    return quotes.map((quote) => ({ ...quote, status: effectiveQuoteStatus(quote.status, quote.validUntil, today) }));
   },
 
   findById(id: string, userId?: string, role?: string, tenantId?: string | null): (DbQuote & { created_by?: string }) | undefined {
@@ -56,11 +51,8 @@ export const QuoteRepository = {
 
     const quote = db.prepare(sql).get(...params) as (DbQuote & { created_by?: string }) | undefined;
     
-    if (quote && quote.validUntil && quote.status !== 'CONVERTI' && new Date(quote.validUntil) < new Date()) {
-      return { ...quote, status: 'EXPIRED' };
-    }
-    
-    return quote;
+    if (!quote) return quote;
+    return { ...quote, status: effectiveQuoteStatus(quote.status, quote.validUntil) };
   },
 
   findWithStatus(id: string, userId?: string, role?: string, tenantId?: string | null): (DbQuote & { created_by?: string }) | undefined {

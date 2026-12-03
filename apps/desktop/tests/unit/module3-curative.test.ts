@@ -92,11 +92,11 @@ describe('Module 3 Curatif — Cohérence Métier, Avoirs & Multi-Tenancy', () =
       // Tentative d'accès direct par ID
       const directInvoice = await getInvoiceById(invoiceA.id);
       expect(directInvoice.success).toBe(false);
-      expect(directInvoice.error).toContain('not found');
+      expect(directInvoice.error).toMatch(/not found|introuvable/i); // mission 09, lot 5 : message en français
 
       const directCN = await getCreditNoteById(creditNotesA.data![0].id);
       expect(directCN.success).toBe(false);
-      expect(directCN.error).toContain('not found');
+      expect(directCN.error).toMatch(/not found|introuvable/i); // mission 09, lot 5 : message en français
     });
   });
 

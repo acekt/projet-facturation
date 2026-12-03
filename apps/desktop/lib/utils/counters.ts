@@ -113,6 +113,30 @@ export function isOpenCreditNote(creditNote: CreditNote): boolean {
 }
 
 /**
+ * Trop-perçu d'une facture : paiements + avoirs − total TTC (0 si le client n'a pas payé plus que le net dû).
+ * Mission 09, lot 1 (C2).
+ */
+export function getInvoiceOverpayment(invoice: Invoice, creditNotes: CreditNote[] = []): number {
+  const paid = (invoice.payments || []).reduce((sum, p) => sum + (p.amount || 0), 0);
+  const credited = creditNotes
+    .filter((c) => c.invoiceId === invoice.id && !c.deletedAt && (c.status || "").toLowerCase() !== "cancelled")
+    .reduce((sum, c) => sum + (c.total || 0), 0);
+  return Math.max(0, Math.round(paid + credited - (invoice.total || 0)));
+}
+
+/**
+ * Prédicat canonique : avoir dont le REMBOURSEMENT est réellement dû (mission 09, lot 1, C2).
+ * Un avoir ouvert sur une facture non soldée réduit ce que le client doit : il est « imputé », pas « à rembourser ».
+ * Seul le trop-perçu (paiements + avoirs > total) donne lieu à un remboursement, que le serveur plafonne.
+ */
+export function isCreditNoteRefundDue(creditNote: CreditNote, invoices: Invoice[] = [], creditNotes: CreditNote[] = []): boolean {
+  if (!isOpenCreditNote(creditNote)) return false;
+  const invoice = invoices.find((i) => i.id === creditNote.invoiceId);
+  if (!invoice) return false;
+  return getInvoiceOverpayment(invoice, creditNotes) > 0;
+}
+
+/**
  * Nombre d'avoirs en attente d'imputation ou de remboursement
  */
 export function getOpenCreditNotesCount(creditNotes: CreditNote[] = []): number {

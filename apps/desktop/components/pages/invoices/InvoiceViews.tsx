@@ -42,6 +42,7 @@ import {
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { INVOICE_STATUS } from "@/lib/constants";
 import type { Invoice, User, CreditNote } from "@/lib/store";
+import { Permissions } from "@/lib/permissions";
 
 interface InvoiceViewsProps {
   invoices: Invoice[];
@@ -168,13 +169,15 @@ export function InvoiceViews({
     const ps = getPaymentStatus(invoice, creditNotes);
 
     const canEditDraft = canModify(invoice) && isDraft && !isCancelled;
-    const canPay = stUpper !== "PAID" && stUpper !== "PAYEE" && ps.remaining > 0 && !isCancelled && !isDraft && canModify(invoice);
+    // Mission 09, lot 4 : droits lus dans lib/permissions.ts, identiques au serveur.
+    // Encaissement : tout membre de l'équipe, quel que soit l'auteur de la facture (décision du 2026-11-24).
+    const canPay = stUpper !== "PAID" && stUpper !== "PAYEE" && ps.remaining > 0 && !isCancelled && !isDraft && Permissions.recordPayment(user?.role);
     const canCredit = canModify(invoice) && !isCancelled && !isDraft && Boolean(onEmitCreditNote);
     const hasBusinessActions = canEditDraft || canPay || canCredit;
 
     const totalPaid = Array.isArray(invoice.payments) ? invoice.payments.reduce((sum, p) => sum + (p.amount || 0), 0) : 0;
-    const canCancelInvoice = canModify(invoice) && !isCancelled && !isDraft && totalPaid === 0 && !isProtected;
-    const canDeleteInvoice = canModify(invoice) && isDraft;
+    const canCancelInvoice = Permissions.cancelIssuedInvoice(user?.role) && !isCancelled && !isDraft && totalPaid === 0 && !isProtected;
+    const canDeleteInvoice = isDraft && Permissions.deleteDraftInvoice(user?.role, invoice.created_by === user?.id);
     const hasRiskActions = canCancelInvoice || canDeleteInvoice;
 
     return (

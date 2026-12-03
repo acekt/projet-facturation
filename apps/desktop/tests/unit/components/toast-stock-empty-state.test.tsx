@@ -102,12 +102,12 @@ describe('UI Fixes — Toasts en bas, Modale Historique Stock & États Vides', (
     expect(dialogContent?.className).toContain('sm:max-w-[940px]');
     expect(dialogContent?.className).toContain('w-[95vw]');
 
-    // Vérifier les 7 intitulés exacts et la colonne NOTES / MOTIF élargie avec pr-4
-    for (const headerText of ['DATE & HEURE', 'TYPE', 'QTÉ', 'AVANT', 'APRÈS', 'RÉF. DOCUMENT', 'NOTES / MOTIF']) {
+    // Vérifier les 8 intitulés exacts (dont PAR : auteur du mouvement, ADR-0090 amendement 1) et la colonne NOTES / MOTIF avec pr-4
+    for (const headerText of ['DATE & HEURE', 'TYPE', 'QTÉ', 'AVANT', 'APRÈS', 'RÉF. DOCUMENT', 'PAR', 'NOTES / MOTIF']) {
       expect(screen.getByText(headerText)).toBeInTheDocument();
     }
     const notesHeader = screen.getByText('NOTES / MOTIF').closest('th');
-    expect(notesHeader?.className).toContain('min-w-[220px]');
+    expect(notesHeader?.className).toContain('min-w-[200px]');
     expect(notesHeader?.className).toContain('pr-4');
 
     // Pagination calibrée à 6 lignes par page : 8 éléments => Page 1 sur 2 (6 lignes de données)

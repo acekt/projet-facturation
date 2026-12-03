@@ -44,8 +44,12 @@ describe("Continuous Audit: UI, RBAC & Security", () => {
   it("Server actions should verify roles for admin actions", () => {
     const actionsDir = join(__dirname, "../../app/actions");
 
+    // Mission 09, lot 4 : les factures lisent leurs droits dans la table commune (lib/permissions.ts).
     const invoiceActions = readFileSync(join(actionsDir, "invoice.actions.ts"), "utf8");
-    expect(invoiceActions).toMatch(/session\.role !== 'admin'/);
+    expect(invoiceActions).toMatch(/Permissions\.cancelIssuedInvoice\(session\.role\)/);
+    expect(invoiceActions).toMatch(/Permissions\.deleteDraftInvoice\(session\.role, isOwner\)/);
+    const permissions = readFileSync(join(__dirname, "../../lib/permissions.ts"), "utf8");
+    expect(permissions).toMatch(/cancelIssuedInvoice: \(role: AppRole\) => isAdmin\(role\)/);
 
     const quoteActions = readFileSync(join(actionsDir, "quote.actions.ts"), "utf8");
     expect(quoteActions).toMatch(/session\.role !== 'admin'/);

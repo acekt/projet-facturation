@@ -55,11 +55,12 @@ export const useStore = create<AppState>()(
     {
       name: "app-storage",
       storage: createJSONStorage(() => localStorage),
+      // Mission 09, lot 5 : rien qui identifie un document ou un client n'est enregistré sur le poste. Les brouillons
+      // de facture et de devis vivent désormais sur le serveur (lots 3 et 5) ; l'état « lu » des notifications est
+      // rangé par utilisateur.
       partialize: (state) => ({
         viewFormat: state.viewFormat,
-        invoiceDraft: state.invoiceDraft,
-        quoteDraft: state.quoteDraft,
-        readNotificationIds: state.readNotificationIds,
+        readNotificationIdsByUser: state.readNotificationIdsByUser,
       }),
     }
   )

@@ -1,11 +1,19 @@
 import db from '@/lib/db';
+import { isQuoteValidityExpired } from '@/lib/utils/quote-validity';
 import crypto from 'crypto';
 import { getNextNumber } from '@/lib/api/numbering';
 import { DbQuote, DbQuoteItem, DbSettings, QuoteConvertResponse, QuoteDuplicateResponse } from '@/lib/types/api';
 import { ROLES, QUOTE_STATUS, INVOICE_STATUS } from '@/lib/constants';
 import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
-import { StockRepository } from '@/lib/repositories/StockRepository';
-import { resolveValidLocalUserId, resolveValidServiceId } from './InvoiceService';
+import {
+  assertActiveClientForInvoice,
+  assertInvoiceDateChronology,
+  deductStockForItems,
+  resolveValidLocalUserId,
+  resolveValidServiceId,
+  validateDocumentItemsAndStock,
+} from './InvoiceService';
+import { getLocalTodayIso } from '@/lib/utils';
 
 export class QuoteServiceError extends Error {
   constructor(public message: string, public status: number) {
@@ -80,8 +88,13 @@ export const QuoteService = {
     if (quote.status === QUOTE_STATUS.CONVERTI) {
       throw new QuoteServiceError('Quote already converted', 400);
     }
+
+    // Mission 09, lot 5 : un brouillon de devis n'est pas convertible (il doit d'abord être généré).
+    if (String(quote.status || '').toLowerCase() === 'draft' || String(quote.status || '').toUpperCase() === 'BROUILLON') {
+      throw new QuoteServiceError("Ce devis est un brouillon : générez-le avant de le convertir en facture.", 400);
+    }
     
-    if (quote.validUntil && new Date() > new Date(quote.validUntil)) {
+    if (isQuoteValidityExpired(quote.validUntil)) {
       throw new QuoteServiceError('Impossible de convertir : ce devis a expiré.', 400);
     }
 
@@ -108,24 +121,14 @@ export const QuoteService = {
 
     const targetTenantId = quote.tenant_id || activeTenantId;
 
-    // Contrôle préalable strict des stocks sur les équipements suivis avant conversion
-    for (const item of items) {
-      const svcId = resolveValidServiceId(db, item.serviceId);
-      const svcRow = svcId
-        ? (db.prepare('SELECT id, name, trackStock, stockQuantity FROM services WHERE id = ? AND deletedAt IS NULL').get(svcId) as { id: string; name: string; trackStock: number; stockQuantity: number } | undefined)
-        : (db.prepare('SELECT id, name, trackStock, stockQuantity FROM services WHERE LOWER(name) = LOWER(?) AND deletedAt IS NULL LIMIT 1').get((item.description || '').trim()) as { id: string; name: string; trackStock: number; stockQuantity: number } | undefined);
-
-      if (svcRow && Boolean(svcRow.trackStock)) {
-        const available = Number(svcRow.stockQuantity ?? 0);
-        const requested = Number(item.quantity ?? 0);
-        if (requested > available) {
-          throw new QuoteServiceError(
-            `Conversion bloquée : stock insuffisant pour "${svcRow.name}" (demandé : ${requested}, disponible : ${available}).`,
-            400
-          );
-        }
-      }
-    }
+    // Mission 09, lot 2 (C3) : la conversion applique EXACTEMENT les contrôles de l'éditeur de facture
+    // (InvoiceService) : client actif, doublons de lignes, stock suffisant des articles suivis, dans l'organisation.
+    assertActiveClientForInvoice(quote.clientId, buildTenantFilter(targetTenantId));
+    validateDocumentItemsAndStock(
+      items.map((it) => ({ serviceId: it.serviceId, description: it.description, quantity: Number(it.quantity) || 1 })),
+      false,
+      targetTenantId
+    );
 
     const defaultInvoiceNotes =
       settings.mentionsLegales && !/proposition commerciale valable/i.test(settings.mentionsLegales)
@@ -141,7 +144,10 @@ export const QuoteService = {
     const todayDate = new Date();
     const dueDateObj = new Date(todayDate);
     dueDateObj.setDate(todayDate.getDate() + 30);
-    const todayStr = todayDate.toISOString().split('T')[0];
+    // Date locale (Libreville), et non UTC : entre minuit et 01:00, l'UTC donnait la veille.
+    const todayStr = getLocalTodayIso();
+    // Mission 09, lot 3 : même garde chronologique que les autres chemins d'émission.
+    assertInvoiceDateChronology(todayStr, targetTenantId ?? null);
     const dueDateStr = dueDateObj.toISOString().split('T')[0];
 
     const convert = db.transaction(() => {
@@ -153,7 +159,7 @@ export const QuoteService = {
           }
       } catch (e) {}
 
-      const number = getNextNumber('invoice');
+      const number = getNextNumber('invoice', todayStr);
 
       insertInvoiceStmt.run(
         invoiceId,
@@ -218,19 +224,16 @@ export const QuoteService = {
           total: lineTotal,
         });
 
-        if (svcId) {
-          try {
-            StockRepository.recordStockMovement({
-              serviceId: svcId,
-              type: 'INVOICE_DEDUCTION',
-              quantity: item.quantity,
-              referenceDoc: number,
-            }, resolvedUserId, targetTenantId);
-          } catch (e) {
-            // Ignore if service does not track stock
-          }
-        }
       }
+
+      // Déduction du stock par la même fonction que l'éditeur : les prestations non suivies sont ignorées,
+      // une vraie erreur de stock annule toute la conversion (plus de « catch » qui l'avalait).
+      deductStockForItems(
+        createdItems.map((it) => ({ serviceId: it.serviceId, quantity: it.quantity })),
+        number,
+        resolvedUserId,
+        targetTenantId
+      );
 
       updateQuoteStatusStmt.run(QUOTE_STATUS.CONVERTI, quoteId);
 

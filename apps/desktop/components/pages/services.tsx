@@ -29,6 +29,7 @@ import { ServiceViews } from "./services/ServiceViews"
 import { CreationSuccessModal } from "@/components/features/common/CreationSuccessModal"
 import { useCommandFilter } from "@/lib/command-navigation"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
+import { useRevealCreated } from "@/hooks/use-reveal-created"
 
 type ServiceTypeFilter = "all" | "physical" | "intellectual"
 type ServiceSortOption = "default" | "alpha_asc" | "alpha_desc" | "price_desc" | "price_asc"
@@ -195,6 +196,9 @@ export function ServicesPage() {
     setCurrentPage(1)
   }, [searchQuery])
 
+  // M08-024 : après création, afficher la page qui contient le nouveau service.
+  const revealCreated = useRevealCreated(filteredServices, itemsPerPage, setCurrentPage, debouncedSearch === searchQuery)
+
   const handleOpenCreate = () => {
     setEditingService(null)
     setFormData(INITIAL_SERVICE_FORM)
@@ -302,6 +306,17 @@ export function ServicesPage() {
 
         addService(response.data as Service)
         void useStore.getState?.()?.refreshStockData?.(true)
+        // M08-024 : lever ce qui masquerait le nouveau service, puis afficher sa page.
+        const created = response.data as Service
+        const createdIsPhysical = Number(created.trackStock) === 1
+        if (searchQuery.trim() !== "") setSearchQuery("")
+        if ((typeFilter === "physical" && !createdIsPhysical) || (typeFilter === "intellectual" && createdIsPhysical)) {
+          setTypeFilter("all")
+        }
+        if (categoryFilter !== "all" && (created.category || "Non classé").trim() !== categoryFilter) {
+          setCategoryFilter("all")
+        }
+        revealCreated(created.id)
         setIsDialogOpen(false)
         setFormData(INITIAL_SERVICE_FORM)
         setSuccessModalData(response.data as Service)

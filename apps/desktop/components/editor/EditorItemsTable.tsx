@@ -17,13 +17,15 @@ import { ServiceFormDialog, type ServiceFormData } from "@/components/pages/serv
 import { createService } from "@/app/actions/service.actions";
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
+import { Permissions } from "@/lib/permissions";
 
 interface ServicePickerProps {
   item: DraftItem;
   services: Service[];
   occupiedServicesMap: Map<string, number>;
   onSelect: (service: Service, occupiedLine?: number) => void;
-  onOpenCreate: () => void;
+  /** Absent : création d'article non proposée (catalogue réservé à l'administrateur, mission 09, lot 4). */
+  onOpenCreate?: () => void;
   disabled?: boolean;
 }
 
@@ -152,6 +154,7 @@ function ServicePicker({
               })
             )}
           </div>
+          {onOpenCreate && (
           <div className="p-2 border-t border-border bg-muted/20">
             <Button
               type="button"
@@ -167,6 +170,7 @@ function ServicePicker({
               <span>Nouveau service</span>
             </Button>
           </div>
+          )}
         </PopoverContent>
       </Popover>
   );
@@ -193,6 +197,8 @@ export function EditorItemsTable({
   const [isCreatingService, setIsCreatingService] = React.useState(false);
   const [targetItemId, setTargetItemId] = React.useState<string | null>(null);
   const addService = useStore((s) => s.addService);
+  // Mission 09, lot 4 : « Nouveau service » n'est proposé qu'à qui peut gérer le catalogue (lib/permissions.ts).
+  const canManageCatalog = Permissions.manageCatalog(useStore((s) => s.user?.role));
 
   const [serviceFormData, setServiceFormData] = React.useState<ServiceFormData>({
     name: "",
@@ -341,10 +347,14 @@ export function EditorItemsTable({
                       onUpdateItem(item.id as string, "description", s.name);
                       onUpdateItem(item.id as string, "unitPrice", s.unitPrice);
                     }}
-                    onOpenCreate={() => {
-                      setTargetItemId(item.id as string);
-                      setIsServiceFormOpen(true);
-                    }}
+                    onOpenCreate={
+                      canManageCatalog
+                        ? () => {
+                            setTargetItemId(item.id as string);
+                            setIsServiceFormOpen(true);
+                          }
+                        : undefined
+                    }
                     disabled={isSubmitting}
                   />
                   {isTrackedStock && matchedService && (

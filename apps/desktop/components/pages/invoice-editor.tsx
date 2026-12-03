@@ -38,7 +38,6 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
   const invoices = useStore((state) => state.invoices);
   const setInvoices = useStore((state) => state.setInvoices);
   const services = useStore((state) => state.services);
-  const setInvoiceDraft = useStore((state) => state.setInvoiceDraft);
   const clearInvoiceDraft = useStore((state) => state.clearInvoiceDraft);
 
   const isNew = !editingId;
@@ -164,30 +163,9 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
     guardNavigation(() => onBackRef.current());
   };
 
-  const handleSaveDraft = () => {
-    const stockWarnings: string[] = [];
-    for (const item of items) {
-      const matched = services.find(
-        (s) =>
-          (item.serviceId && s.id === item.serviceId) ||
-          (item.description && s.name.toLowerCase() === item.description.trim().toLowerCase())
-      );
-      if (matched && Boolean(matched.trackStock)) {
-        const avail = Number(matched.stockQuantity ?? 0);
-        if (Number(item.quantity) > avail) {
-          stockWarnings.push(`${matched.name} (${item.quantity}/${avail})`);
-        }
-      }
-    }
-    setInvoiceDraft(localDraft);
-    if (stockWarnings.length > 0) {
-      toast.warning(
-        `Brouillon enregistré avec alerte de stock : ${stockWarnings.join(", ")}. Réapprovisionnement requis avant validation ferme.`
-      );
-    } else {
-      toast.success("Brouillon enregistré temporairement.");
-    }
-  };
+  // Mission 09, lot 3 : « Enregistrer Brouillon » crée un vrai brouillon sur le serveur (référence provisoire BRO-…,
+  // aucun numéro définitif consommé). Il n'est plus seulement gardé dans le stockage du poste, où il était perdu
+  // à la réouverture de l'éditeur.
 
   const nextInvoiceNumber = React.useMemo(() => {
     if (editingId) {
@@ -629,8 +607,12 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
       useStore.getState().invalidateLedgerCache();
       clearInvoiceDraft();
 
-      if (editingId && isDraft) {
-        toast.success("Brouillon de facture mis à jour avec succès");
+      if (isDraft) {
+        toast.success(
+          editingId
+            ? "Brouillon de facture mis à jour avec succès"
+            : `Brouillon enregistré (${createdSnapshot.number}). Il recevra son numéro définitif à l'émission.`
+        );
         onBackRef.current();
       } else {
         setSuccessModalData(createdSnapshot);
@@ -759,13 +741,7 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
               onPreview={() => setPreviewOpen(true)}
               onSave={() => handleSave("UNPAID")}
               saveLabel={isNew ? "Générer la Facture (Ctrl+S)" : "Valider la Facture (Ctrl+S)"}
-              onSaveDraft={
-                isNew
-                  ? async () => handleSaveDraft()
-                  : !isImmutableFinalized
-                    ? () => handleSave("draft")
-                    : undefined
-              }
+              onSaveDraft={!isImmutableFinalized ? () => handleSave("draft") : undefined}
               saveDraftLabel={isNew ? "Enregistrer Brouillon" : "Enregistrer les modifications (Brouillon)"}
             />
           </div>

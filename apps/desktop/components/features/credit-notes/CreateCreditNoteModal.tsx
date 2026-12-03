@@ -14,7 +14,6 @@ import { createCreditNote, getCreditNotes } from "@/app/actions/credit-note.acti
 import { getInvoices } from "@/app/actions/invoice.actions"
 import { computeTotals } from "@/lib/math-logic"
 import { useStore, type Invoice, type CreditNote } from "@/lib/store"
-import { INVOICE_STATUS } from "@/lib/constants"
 import { formatCurrency } from "@/lib/utils"
 import { toast } from "sonner"
 import { DocumentSuccessModal } from "@/components/features/common/DocumentSuccessModal"
@@ -62,7 +61,9 @@ export function CreateCreditNoteModal({
 
   const eligibleInvoices = React.useMemo(() => {
     return invoices.filter((inv) => {
-      if (inv.status === INVOICE_STATUS.CANCELLED || (inv.status as string) === "draft") return false
+      // Mission 09, lot 1 : statut comparé sans tenir compte de la casse ('CANCELLED' et 'cancelled' coexistent).
+      const invStatus = String(inv.status || "").toUpperCase()
+      if (["CANCELLED", "ANNULEE", "DRAFT", "BROUILLON"].includes(invStatus)) return false
       const credited = creditNotes
         .filter((cn) => cn.invoiceId === inv.id && cn.status !== "cancelled" && !cn.deletedAt)
         .reduce((sum, cn) => sum + Math.round(cn.total || 0), 0)

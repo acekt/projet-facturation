@@ -146,6 +146,8 @@ export const quoteSchema = z.object({
   discount: z.number().int("La remise doit être un entier en XAF").min(0, "La remise ne peut pas être négative").default(0),
   date: z.string({ required_error: "La date d'émission est requise" }).regex(/^\d{4}-\d{2}-\d{2}$/, "Format de date invalide (YYYY-MM-DD)"),
   items: z.array(quoteItemSchema).min(1, "Au moins un article est requis"),
+  /** Mission 09, lot 5 : « draft » = brouillon enregistré (non envoyé, non convertible) ; défaut : « EN_ATTENTE ». */
+  status: z.enum(['draft', 'EN_ATTENTE']).optional(),
   notes: z.string()
     .max(5000, "Les notes ne peuvent pas dépasser 5000 caractères")
     .optional()
@@ -279,8 +281,9 @@ export const serviceSchema = z.object({
   unitPrice: z.number().int("Le prix doit être un entier en XAF (pas de décimales)").min(0, "Le prix ne peut pas être négatif"),
   trackStock: z.number().int().optional().default(0),
   stockItemName: z.string().max(255).optional().nullable(),
-  stockQuantity: z.number().int().optional().default(0),
-  minStockAlert: z.number().int().optional().default(5),
+  // M08-005 : stock et seuil d'alerte jamais négatifs.
+  stockQuantity: z.number().int().min(0, "Le stock ne peut pas être négatif").optional().default(0),
+  minStockAlert: z.number().int().min(0, "Le seuil d'alerte ne peut pas être négatif").optional().default(5),
   unit: z.string().optional().nullable().default("Unité"),
 });
 
@@ -300,8 +303,8 @@ export const serviceUpdateSchema = z.object({
   unitPrice: z.number().int("Le prix doit être un entier en XAF (pas de décimales)").min(0, "Le prix ne peut pas être négatif"),
   trackStock: z.number().int().optional(),
   stockItemName: z.string().max(255).optional().nullable(),
-  stockQuantity: z.number().int().optional(),
-  minStockAlert: z.number().int().optional(),
+  stockQuantity: z.number().int().min(0, "Le stock ne peut pas être négatif").optional(),
+  minStockAlert: z.number().int().min(0, "Le seuil d'alerte ne peut pas être négatif").optional(),
   unit: z.string().optional().nullable(),
 });
 

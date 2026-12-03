@@ -20,6 +20,8 @@ export interface LedgerEntry {
   proofImage?: string | null;
   hasProofImage?: number | boolean;
   created_by?: string | null;
+  /** Nom de l'utilisateur qui a saisi l'écriture (traçabilité, lecture seule). */
+  createdByName?: string | null;
   createdAt: string;
   updatedAt: string;
   deletedAt?: string | null;
@@ -53,7 +55,9 @@ export const LedgerRepository = {
         id, tenant_id, date, type, category, description, amount,
         paymentMethod, reference, counterparty, linkedInvoiceId, linkedPaymentId,
         CASE WHEN proofImage IS NOT NULL AND length(proofImage) > 0 THEN 1 ELSE 0 END AS hasProofImage,
-        created_by, createdAt, updatedAt, deletedAt
+        created_by,
+        (SELECT COALESCE(NULLIF(TRIM(u.name), ''), u.username) FROM users u WHERE u.id = ledger_entries.created_by) AS createdByName,
+        createdAt, updatedAt, deletedAt
       FROM ledger_entries
       WHERE tenant_id = ? AND deletedAt IS NULL
     `;
@@ -215,10 +219,21 @@ export const LedgerRepository = {
     };
   },
 
+  /** Écriture active d'une organisation (contrôles de droits avant suppression). */
+  findById(id: string, tenantId: string): Pick<LedgerEntry, 'id' | 'type' | 'amount' | 'category' | 'description' | 'linkedInvoiceId' | 'linkedPaymentId' | 'created_by'> | undefined {
+    return db.prepare(
+      'SELECT id, type, amount, category, description, linkedInvoiceId, linkedPaymentId, created_by FROM ledger_entries WHERE id = ? AND tenant_id = ? AND deletedAt IS NULL'
+    ).get(id, tenantId) as Pick<LedgerEntry, 'id' | 'type' | 'amount' | 'category' | 'description' | 'linkedInvoiceId' | 'linkedPaymentId' | 'created_by'> | undefined;
+  },
+
   softDelete(id: string, tenantId: string, userId?: string, userName?: string): boolean {
-    const info = db.prepare(`UPDATE ledger_entries SET deletedAt = datetime('now') WHERE id = ? AND tenant_id = ?`).run(id, tenantId);
+    const entry = LedgerRepository.findById(id, tenantId);
+    const info = db.prepare(`UPDATE ledger_entries SET deletedAt = datetime('now') WHERE id = ? AND tenant_id = ? AND deletedAt IS NULL`).run(id, tenantId);
     if (info.changes > 0) {
-      logAudit('DELETE', 'ledger_entry', id, `Suppression de l'écriture ${id}`, userId || 'system', userName || 'System', tenantId);
+      const detail = entry
+        ? `Suppression de l'écriture ${entry.type === 'OUT' ? 'de dépense' : 'de recette'} : ${Math.round(Number(entry.amount) || 0).toLocaleString('fr-FR').replace(/[  ]/g, ' ')} FCFA (${entry.category}${entry.description ? ` — ${entry.description}` : ''})`
+        : `Suppression de l'écriture ${id}`;
+      logAudit('DELETE', 'ledger_entry', id, detail, userId || 'system', userName || 'System', tenantId);
       return true;
     }
     return false;

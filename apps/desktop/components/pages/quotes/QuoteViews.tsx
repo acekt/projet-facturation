@@ -13,6 +13,7 @@ import {
   Edit2,
   Calendar,
   Send,
+  XCircle,
 } from "lucide-react";
 import { ShareDocumentModal } from "@/components/features/share/ShareDocumentModal";
 import { Card, CardContent } from "@workspace/ui/components/card";
@@ -41,6 +42,7 @@ import {
 } from "@workspace/ui/components/data-table";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import type { Quote, User } from "@/lib/store";
+import { isQuoteValidityExpired } from "@/lib/utils/quote-validity";
 
 interface QuoteViewsProps {
   quotes: Quote[];
@@ -55,6 +57,7 @@ interface QuoteViewsProps {
   onConvertToInvoice: (quoteId: string) => void;
   onDelete: (quoteId: string) => void;
   onCreateQuote: () => void;
+  onChangeStatus?: (quoteId: string, status: "ENVOYE" | "REFUSE") => void;
 }
 
 interface QuoteActionDropdownProps {
@@ -66,6 +69,8 @@ interface QuoteActionDropdownProps {
   onConvertToInvoice: (quoteId: string) => void;
   onDelete: (quoteId: string) => void;
   onShare?: (quote: Quote) => void;
+  /** Mission 09, lot 2 : marquer le devis envoyé ou refusé (absent = action non proposée). */
+  onChangeStatus?: (quoteId: string, status: "ENVOYE" | "REFUSE") => void;
   isDownloading: string | null;
   canModify: boolean;
   canDelete: boolean;
@@ -80,18 +85,18 @@ function QuoteActionDropdown({
   onConvertToInvoice,
   onDelete,
   onShare,
+  onChangeStatus,
   isDownloading,
   canModify,
   canDelete,
 }: QuoteActionDropdownProps) {
   const stUpper = String(quote.status || "").toUpperCase();
   const isConverted = stUpper === "CONVERTI";
-  const todayStr = new Date().toISOString().split("T")[0];
-  const isExpiredOrRefused =
-    stUpper === "EXPIRED" ||
-    stUpper === "EXPIRE" ||
-    stUpper === "REFUSE" ||
-    Boolean(quote.validUntil && quote.validUntil < todayStr);
+  // Règle unique de validité (lib/utils/quote-validity.ts) : valable jusqu'à la fin du jour validUntil, heure locale.
+  const isExpired = stUpper === "EXPIRED" || stUpper === "EXPIRE" || isQuoteValidityExpired(quote.validUntil);
+  const isExpiredOrRefused = isExpired || stUpper === "REFUSE";
+  const canMarkSent = Boolean(onChangeStatus) && canModify && stUpper === "EN_ATTENTE" && !isExpired;
+  const canMarkRefused = Boolean(onChangeStatus) && canModify && (stUpper === "EN_ATTENTE" || stUpper === "ENVOYE") && !isExpired;
   const isDraft = stUpper === "DRAFT" || stUpper === "BROUILLON";
   const hasBusinessActions = !isConverted && canModify;
   const canConvertQuote = !isConverted && !isExpiredOrRefused && !isDraft;
@@ -140,6 +145,16 @@ function QuoteActionDropdown({
                 <CheckCircle2 className="w-4 h-4 text-primary" /> Convertir en facture
               </DropdownMenuItem>
             )}
+            {canMarkSent && (
+              <DropdownMenuItem className="gap-2.5 cursor-pointer" onClick={() => setTimeout(() => onChangeStatus?.(quote.id, "ENVOYE"), 0)}>
+                <Send className="w-4 h-4 text-muted-foreground" /> Marquer comme envoyé
+              </DropdownMenuItem>
+            )}
+            {canMarkRefused && (
+              <DropdownMenuItem className="gap-2.5 cursor-pointer" onClick={() => setTimeout(() => onChangeStatus?.(quote.id, "REFUSE"), 0)}>
+                <XCircle className="w-4 h-4 text-muted-foreground" /> Marquer comme refusé
+              </DropdownMenuItem>
+            )}
           </>
         )}
 
@@ -173,6 +188,7 @@ export function QuoteViews({
   onConvertToInvoice,
   onDelete,
   onCreateQuote,
+  onChangeStatus,
 }: QuoteViewsProps) {
   const [sharingQuote, setSharingQuote] = React.useState<Quote | null>(null);
   const isAdmin = user?.role === "admin";
@@ -241,6 +257,7 @@ export function QuoteViews({
                     onDownloadPDF={onDownloadPDF}
                     onEdit={onEdit}
                     onConvertToInvoice={onConvertToInvoice}
+                    onChangeStatus={onChangeStatus}
                     onDelete={onDelete}
                     onShare={setSharingQuote}
                     isDownloading={isDownloading}
@@ -323,6 +340,7 @@ export function QuoteViews({
                       onDownloadPDF={onDownloadPDF}
                       onEdit={onEdit}
                       onConvertToInvoice={onConvertToInvoice}
+                      onChangeStatus={onChangeStatus}
                       onDelete={onDelete}
                       onShare={setSharingQuote}
                       isDownloading={isDownloading}
@@ -389,6 +407,7 @@ export function QuoteViews({
                         onDownloadPDF={onDownloadPDF}
                         onEdit={onEdit}
                         onConvertToInvoice={onConvertToInvoice}
+                        onChangeStatus={onChangeStatus}
                         onDelete={onDelete}
                         onShare={setSharingQuote}
                         isDownloading={isDownloading}

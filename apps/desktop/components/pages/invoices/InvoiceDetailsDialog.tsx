@@ -37,6 +37,7 @@ import {
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { getPaymentBadge, getPaymentStatus } from "./InvoiceViews";
 import type { Invoice, CreditNote } from "@/lib/store";
+import { PAYMENT_CANCEL_REASON_MIN_LENGTH } from "@/lib/permissions";
 
 interface InvoiceDetailsDialogProps {
   isOpen: boolean;
@@ -45,6 +46,8 @@ interface InvoiceDetailsDialogProps {
   creditNotes?: CreditNote[];
   onOpenPreview: (invoice: Invoice) => void;
   onRecordPayment?: (invoice: Invoice) => void;
+  /** Mission 09, lot 4 : annulation d'un paiement (administrateur, motif obligatoire). Absent = action non proposée. */
+  onCancelPayment?: (paymentId: string, reason: string) => Promise<boolean>;
 }
 
 export function InvoiceDetailsDialog({
@@ -54,7 +57,17 @@ export function InvoiceDetailsDialog({
   creditNotes,
   onOpenPreview,
   onRecordPayment,
+  onCancelPayment,
 }: InvoiceDetailsDialogProps) {
+  const [cancellingPaymentId, setCancellingPaymentId] = React.useState<string | null>(null);
+  const [cancelReason, setCancelReason] = React.useState("");
+  const [isCancellingPayment, setIsCancellingPayment] = React.useState(false);
+
+  React.useEffect(() => {
+    setCancellingPaymentId(null);
+    setCancelReason("");
+  }, [invoice?.id, isOpen]);
+
   if (!invoice) return null;
 
   const paymentStatus = getPaymentStatus(invoice, creditNotes);
@@ -246,6 +259,7 @@ export function InvoiceDetailsDialog({
                       <TableHead className="px-3 py-2 h-8">Mode</TableHead>
                       <TableHead className="px-3 py-2 h-8">Référence</TableHead>
                       <TableHead className="px-3 py-2 h-8 text-right">Montant</TableHead>
+                      {onCancelPayment && <TableHead className="px-3 py-2 h-8 w-20" />}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -261,6 +275,20 @@ export function InvoiceDetailsDialog({
                         <TableCell className="px-3 py-2 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
                           +{formatCurrency(p.amount)}
                         </TableCell>
+                        {onCancelPayment && (
+                          <TableCell className="px-3 py-2 text-right">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                              onClick={() => { setCancellingPaymentId(p.id); setCancelReason(""); }}
+                              disabled={isCancellingPayment}
+                            >
+                              Annuler
+                            </Button>
+                          </TableCell>
+                        )}
                       </TableRow>
                     ))}
                   </TableBody>
@@ -271,6 +299,55 @@ export function InvoiceDetailsDialog({
                 Aucun règlement enregistré pour le moment.
               </div>
             )}
+
+            {onCancelPayment && cancellingPaymentId && (() => {
+              const target = payments.find((p) => p.id === cancellingPaymentId);
+              if (!target) return null;
+              const reasonOk = cancelReason.trim().length >= PAYMENT_CANCEL_REASON_MIN_LENGTH;
+              return (
+                <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 space-y-2" role="group" aria-label="Annulation du paiement">
+                  <p className="text-xs font-semibold text-destructive">
+                    Annuler le paiement de {formatCurrency(target.amount)}{target.reference ? ` (${target.reference})` : ""} ?
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Le paiement et son écriture au livre des comptes seront annulés, le statut de la facture recalculé, et l&apos;annulation tracée au journal d&apos;audit avec votre motif.
+                  </p>
+                  <label htmlFor="cancel-payment-reason" className="text-xs font-medium">Motif (obligatoire)</label>
+                  <textarea
+                    id="cancel-payment-reason"
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                    rows={2}
+                    maxLength={300}
+                    placeholder="Ex. : montant saisi par erreur, paiement enregistré sur la mauvaise facture…"
+                    className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-xs"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <Button type="button" variant="outline" size="sm" className="h-8 text-xs" disabled={isCancellingPayment} onClick={() => setCancellingPaymentId(null)}>
+                      Garder le paiement
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      className="h-8 text-xs"
+                      disabled={!reasonOk || isCancellingPayment}
+                      onClick={async () => {
+                        setIsCancellingPayment(true);
+                        try {
+                          const ok = await onCancelPayment(target.id, cancelReason.trim());
+                          if (ok) { setCancellingPaymentId(null); setCancelReason(""); }
+                        } finally {
+                          setIsCancellingPayment(false);
+                        }
+                      }}
+                    >
+                      {isCancellingPayment ? "Annulation…" : "Confirmer l'annulation"}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Avoirs rattachés si existants */}

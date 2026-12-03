@@ -144,7 +144,7 @@ describe('Module 3 Préventif — Performance, Indexation, Multi-Tenant & Audit 
       // Tentative de lecture directe par ID de la facture du Tenant Alpha
       const invoiceDirectRes = await getInvoiceById(invoiceId);
       expect(invoiceDirectRes.success).toBe(false);
-      expect(invoiceDirectRes.error).toContain('not found');
+      expect(invoiceDirectRes.error).toMatch(/not found|introuvable/i); // mission 09, lot 5 : message en français
     });
   });
 

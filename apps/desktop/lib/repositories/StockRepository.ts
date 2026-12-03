@@ -2,11 +2,19 @@ import db from '@/lib/db';
 import crypto from 'crypto';
 import { resolveActiveTenantId, buildTenantFilter } from '@/lib/api/tenant';
 
+export type StockMovementType = 'INVENTORY_IN' | 'INVENTORY_OUT' | 'INVOICE_DEDUCTION' | 'CREDIT_NOTE_RESTOCK';
+
+/** Mouvements saisis à la main (page Stock) : seuls autorisés depuis l'action serveur (M08-002). */
+export const MANUAL_STOCK_MOVEMENT_TYPES: readonly StockMovementType[] = ['INVENTORY_IN', 'INVENTORY_OUT'];
+
+/** Tous les types connus ; les deux types documentaires ne sont produits que par les services Facture, Devis et Avoir. */
+const KNOWN_STOCK_MOVEMENT_TYPES: readonly StockMovementType[] = ['INVENTORY_IN', 'INVENTORY_OUT', 'INVOICE_DEDUCTION', 'CREDIT_NOTE_RESTOCK'];
+
 export interface StockMovement {
   id: string;
   tenant_id: string;
   serviceId: string;
-  type: 'INVENTORY_IN' | 'INVENTORY_OUT' | 'INVOICE_DEDUCTION' | 'CREDIT_NOTE_RESTOCK';
+  type: StockMovementType;
   quantity: number;
   previousStock: number;
   newStock: number;
@@ -27,7 +35,8 @@ export const StockRepository = {
   getStockMovements(serviceId: string, userId: string, tenantId?: string | null) {
     const activeTenantId = resolveActiveTenantId(userId, tenantId);
     const tf = buildTenantFilter(activeTenantId);
-    return db.prepare(`SELECT * FROM stock_movements WHERE serviceId = ? AND deletedAt IS NULL${tf.sql} ORDER BY datetime(replace(createdAt, 'T', ' ')) DESC, rowid DESC`).all(serviceId, ...tf.params);
+    // Traçabilité : nom de l'auteur de chaque mouvement (lecture seule).
+    return db.prepare(`SELECT stock_movements.*, (SELECT COALESCE(NULLIF(TRIM(u.name), ''), u.username) FROM users u WHERE u.id = stock_movements.created_by) AS createdByName FROM stock_movements WHERE serviceId = ? AND deletedAt IS NULL${tf.sql} ORDER BY datetime(replace(createdAt, 'T', ' ')) DESC, rowid DESC`).all(serviceId, ...tf.params);
   },
 
   getLowStockAlerts(userId: string, tenantId?: string | null) {
@@ -39,7 +48,7 @@ export const StockRepository = {
   recordStockMovement(
     data: {
       serviceId: string;
-      type: 'INVENTORY_IN' | 'INVENTORY_OUT' | 'INVOICE_DEDUCTION' | 'CREDIT_NOTE_RESTOCK';
+      type: StockMovementType;
       quantity: number;
       referenceDoc?: string;
       notes?: string;
@@ -52,10 +61,21 @@ export const StockRepository = {
        throw new Error('Tenant ID is required to record stock movement');
     }
 
-    const service = db.prepare('SELECT name, stockItemName, stockQuantity, trackStock FROM services WHERE id = ? AND tenant_id = ?').get(data.serviceId, activeTenantId) as { name: string; stockItemName?: string | null; stockQuantity: number; trackStock: number };
+    // M08-009 : un type inconnu n'est jamais enregistré.
+    if (!KNOWN_STOCK_MOVEMENT_TYPES.includes(data.type)) {
+      throw new Error('Type de mouvement de stock inconnu.');
+    }
+
+    const service = db.prepare('SELECT name, stockItemName, stockQuantity, trackStock, deletedAt FROM services WHERE id = ? AND tenant_id = ?').get(data.serviceId, activeTenantId) as { name: string; stockItemName?: string | null; stockQuantity: number; trackStock: number; deletedAt?: string | null };
 
     if (!service) {
       throw new Error('Service not found');
+    }
+
+    // M08-010 : aucun mouvement MANUEL sur un article supprimé. Les mouvements documentaires
+    // (facture d'un devis antérieur, avoir) restent possibles pour garder le stock cohérent.
+    if (service.deletedAt && MANUAL_STOCK_MOVEMENT_TYPES.includes(data.type)) {
+      throw new Error('Cet article a été supprimé : aucun mouvement de stock manuel n\'est possible.');
     }
 
     if (service.trackStock !== 1) {

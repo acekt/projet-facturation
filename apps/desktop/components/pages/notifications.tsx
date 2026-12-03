@@ -17,8 +17,8 @@ import {
 } from "lucide-react"
 import { useStore, type Invoice } from "@/lib/store"
 import { useShallow } from "zustand/react/shallow"
-import { formatCurrency, formatDate } from "@/lib/utils"
-import { isInvoicePendingPayment, isOpenCreditNote, getInvoiceNetRemaining } from "@/lib/utils/counters"
+import { formatCurrency, formatDate, getLocalTodayIso } from "@/lib/utils"
+import { isInvoicePendingPayment, isCreditNoteRefundDue, getInvoiceNetRemaining } from "@/lib/utils/counters"
 import { dispatchCommandNavigation, useCommandFilter } from "@/lib/command-navigation"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@workspace/ui/components/card"
 import { Button } from "@workspace/ui/components/button"
@@ -84,7 +84,7 @@ export function buildActiveNotifications(params: {
   totalOpenCreditNotesAmount: number
 } {
   const { invoices = [], creditNotes = [], services = [], stockCatalog = [], lowStockAlerts = [] } = params
-  const todayStr = new Date().toISOString().split("T")[0]
+  const todayStr = getLocalTodayIso()
 
   // 1. Factures en retard
   const overdueInvoices = (invoices || []).filter((inv: Invoice) => {
@@ -116,8 +116,9 @@ export function buildActiveNotifications(params: {
     }
   }
 
-  // 3. Avoirs ouverts à rembourser
-  const openCreditNotes = (creditNotes || []).filter((cn) => isOpenCreditNote(cn))
+  // 3. Avoirs à rembourser : seulement ceux dont la facture est en trop-perçu (mission 09, lot 1).
+  //    Un avoir sur une facture non soldée est imputé sur la créance : rien à rembourser.
+  const openCreditNotes = (creditNotes || []).filter((cn) => isCreditNoteRefundDue(cn, invoices || [], creditNotes || []))
 
   const allNotifications: ActiveNotificationItem[] = []
   let totalOverdueAmount = 0

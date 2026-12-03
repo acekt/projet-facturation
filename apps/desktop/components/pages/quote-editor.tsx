@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { toUserMessage } from "@/lib/utils/action-error";
 import { motion } from "framer-motion";
 import { useStore, type DraftItem, type Quote, type Client } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
@@ -30,14 +31,13 @@ interface QuoteEditorProps {
 }
 
 export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
-  const { clients, settings, quotes, setQuotes, services, setQuoteDraft, clearQuoteDraft } = useStore(
+  const { clients, settings, quotes, setQuotes, services, clearQuoteDraft } = useStore(
     useShallow((state) => ({
       clients: state.clients,
       settings: state.settings,
       quotes: state.quotes,
       setQuotes: state.setQuotes,
       services: state.services,
-      setQuoteDraft: state.setQuoteDraft,
       clearQuoteDraft: state.clearQuoteDraft,
     }))
   );
@@ -136,30 +136,8 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
     guardNavigation(onBack);
   };
 
-  const handleSaveDraft = () => {
-    const stockWarnings: string[] = [];
-    for (const item of items) {
-      const matched = services.find(
-        (s) =>
-          (item.serviceId && s.id === item.serviceId) ||
-          (item.description && s.name.toLowerCase() === item.description.trim().toLowerCase())
-      );
-      if (matched && Boolean(matched.trackStock)) {
-        const avail = Number(matched.stockQuantity ?? 0);
-        if (Number(item.quantity) > avail) {
-          stockWarnings.push(`${matched.name} (${item.quantity}/${avail})`);
-        }
-      }
-    }
-    setQuoteDraft(localDraft);
-    if (stockWarnings.length > 0) {
-      toast.warning(
-        `Brouillon enregistré avec alerte de stock : ${stockWarnings.join(", ")}.`
-      );
-    } else {
-      toast.success("Brouillon enregistré temporairement.");
-    }
-  };
+  // Mission 09, lot 5 : « Enregistrer Brouillon » crée un vrai brouillon de devis sur le serveur (statut « draft »).
+  // Il n'est plus gardé seulement sur le poste, où il était perdu à la réouverture de l'éditeur.
 
   const initialMentionsLegales = React.useRef(settings.mentionsLegales);
 
@@ -561,6 +539,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
         subject: subject?.trim() || undefined,
         validUntil: validUntil && validUntil.trim() !== "" ? validUntil.trim() : null,
         discount: Math.max(0, Math.round(Number(discount) || 0)),
+        status: String(targetStatus).toLowerCase() === "draft" ? "draft" : "EN_ATTENTE",
         applyCss,
         applyTps,
         applyTva,
@@ -570,7 +549,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
         ? await updateQuote(editingId, payload)
         : await createQuote(payload);
 
-      if (!response.success) throw new Error(response.error || "Failed to save quote");
+      if (!response.success) throw new Error(toUserMessage(response.error, "L'enregistrement du devis a échoué."));
 
       const createdSnapshot = {
         id: response.data?.id || editingId || crypto.randomUUID(),
@@ -619,7 +598,10 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
         setQuotes(newQuotes.data);
       }
       clearQuoteDraft();
-      if (!editingId) {
+      if (String(targetStatus).toLowerCase() === "draft") {
+        toast.success(`Brouillon de devis enregistré (${createdSnapshot.number}). Générez-le pour pouvoir l'envoyer ou le convertir.`);
+        onBackRef.current();
+      } else if (!editingId) {
         setSuccessModalData(createdSnapshot);
         setShowSuccessModal(true);
       } else {
@@ -628,7 +610,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
       }
     } catch (error) {
       console.error("[QuoteEditor] handleSave error:", error);
-      toast.error("Erreur lors de l'enregistrement du devis");
+      toast.error(error instanceof Error ? error.message : "Erreur lors de l'enregistrement du devis");
     } finally {
       setIsSubmitting(false);
       submitLockRef.current = false;
@@ -714,7 +696,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
               onPreview={() => setPreviewOpen(true)}
               onSave={() => handleSave("EN_ATTENTE")}
               saveLabel={status === "CONVERTI" ? "Devis Converti (Lecture seule)" : "Enregistrer le Devis (Ctrl+S)"}
-              onSaveDraft={isNew ? async () => handleSaveDraft() : undefined}
+              onSaveDraft={isNew || String(status).toLowerCase() === "draft" ? () => handleSave("draft" as Quote["status"]) : undefined}
             />
           </div>
         </div>

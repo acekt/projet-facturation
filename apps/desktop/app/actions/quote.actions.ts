@@ -18,6 +18,20 @@ import { getErrorMessage } from '@/lib/utils/action-error';
 import type { QuoteCreateRequest, QuoteResponse, QuoteItem, DbClient, DbQuoteItem } from '@/lib/types/api';
 import type { ActionResponse } from '@/lib/types/api';
 
+/**
+ * Contrôle du client d'un devis (mission 09, lot 2) : il doit exister, ne pas être supprimé et être ACTIF.
+ * Un devis pour un client inactif ne pourrait de toute façon pas être converti en facture.
+ */
+function checkQuoteClient(clientId: string, tf: { sql: string; params: unknown[] }): string | null {
+  const client = db.prepare(`SELECT id, status FROM clients WHERE id = ? AND deletedAt IS NULL${tf.sql}`).get(clientId, ...tf.params) as { id: string; status?: string | null } | undefined;
+  if (!client) return 'Client introuvable ou supprimé. Impossible de créer un devis pour ce client.';
+  const status = String(client.status || '').toLowerCase();
+  if (status === 'inactive' || status === 'inactif') {
+    return "Ce client est actuellement inactif. Veuillez le réactiver dans la fiche Clients avant d'émettre un document.";
+  }
+  return null;
+}
+
 export async function getQuotes(): Promise<ActionResponse<QuoteResponse[]>> {
   try {
     const session = await getSession();
@@ -45,11 +59,10 @@ export async function getQuoteById(id: string): Promise<ActionResponse<QuoteResp
     if (!session) return { success: false, error: 'Unauthorized' };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
-    const quote = QuoteRepository.findById(id, session.userId, session.role, activeTenantId);
+    // Mission 09, lot 5 (décision du 2026-11-24) : l'équipe voit tous les documents de l'organisation ; les écritures restent réservées à leur auteur (ou à l'administrateur).
+    const quote = QuoteRepository.findById(id, undefined, undefined, activeTenantId);
     if (!quote) {
-      const existsInTenant = QuoteRepository.findById(id, undefined, undefined, activeTenantId);
-      if (existsInTenant) return { success: false, error: 'Forbidden: You can only access your own quotes' };
-      return { success: false, error: 'Quote not found' };
+      return { success: false, error: 'Devis introuvable.' };
     }
 
     const items = db.prepare("SELECT * FROM quote_items WHERE quoteId = ? AND (deletedAt IS NULL OR deletedAt = '')").all(id) as DbQuoteItem[];
@@ -105,10 +118,12 @@ export async function createQuote(data: QuoteCreateRequest): Promise<ActionRespo
 
     const tf = buildTenantFilter(activeTenantId);
 
-    const client = db.prepare(`SELECT id FROM clients WHERE id = ? AND deletedAt IS NULL${tf.sql}`).get(validData.clientId, ...tf.params) as DbClient | undefined;
-    if (!client) {
-      return { success: false, error: 'Client introuvable ou supprimé. Impossible de créer un devis pour ce client.' };
-    }
+    const clientError = checkQuoteClient(validData.clientId, tf);
+    if (clientError) return { success: false, error: clientError };
+
+    // Mission 09, lot 5 : « Enregistrer Brouillon » crée un vrai brouillon (statut « draft »), au lieu de le garder
+    // seulement sur le poste, où il était perdu à la réouverture de l'éditeur.
+    const initialStatus = validData.status === 'draft' ? 'draft' : 'EN_ATTENTE';
 
     // Contrôle d'unicité stricte des prestations sur le document
     const seenServiceIds = new Map<string, number>();
@@ -162,7 +177,7 @@ export async function createQuote(data: QuoteCreateRequest): Promise<ActionRespo
       `).run(
         id, number, validData.clientId, validData.clientName, cleanClientEmail, validData.date,
         computed.subtotal, computed.discount, computed.taxBase, computed.tvaAmount, computed.tpsAmount, computed.cssAmount,
-        computed.total, validData.notes ?? null, validData.subject ?? null, cleanValidUntil, 'EN_ATTENTE', resolveValidLocalUserId(db, session.userId) || session.userId, activeTenantId
+        computed.total, validData.notes ?? null, validData.subject ?? null, cleanValidUntil, initialStatus, resolveValidLocalUserId(db, session.userId) || session.userId, activeTenantId
       );
 
       const insertItemStmt = db.prepare(`
@@ -199,7 +214,7 @@ export async function createQuote(data: QuoteCreateRequest): Promise<ActionRespo
         tpsAmount: computed.tpsAmount,
         cssAmount: computed.cssAmount,
         total: computed.total,
-        status: 'EN_ATTENTE',
+        status: initialStatus,
         notes: validData.notes ?? null,
         subject: validData.subject ?? null,
         items: validData.items.map((it: any) => ({
@@ -242,6 +257,16 @@ export async function updateQuote(id: string, data: QuoteCreateRequest): Promise
     }
 
     const validData = validation.data;
+
+    // Mission 09, lot 2 : même contrôle du client qu'à la création (existant, non supprimé, actif).
+    const clientError = checkQuoteClient(validData.clientId, buildTenantFilter(activeTenantId));
+    if (clientError) return { success: false, error: clientError };
+
+    // Mission 09, lot 5 : un brouillon devient « En attente » quand on le génère ; les autres statuts ne changent pas
+    // par une simple modification (envoyé, refusé et converti suivent leurs propres actions).
+    const nextQuoteStatus = String(existingQuote.status || '').toLowerCase() === 'draft' && validData.status === 'EN_ATTENTE'
+      ? 'EN_ATTENTE'
+      : existingQuote.status;
 
     // Contrôle d'unicité stricte des prestations sur le document
     const seenServiceIds = new Map<string, number>();
@@ -286,12 +311,12 @@ export async function updateQuote(id: string, data: QuoteCreateRequest): Promise
         UPDATE quotes
         SET clientId = ?, clientName = ?, clientEmail = ?, date = ?,
             subtotal = ?, discount = ?, taxBase = ?, tvaAmount = ?, tpsAmount = ?, cssAmount = ?,
-            total = ?, notes = ?, subject = ?, validUntil = ?
+            total = ?, notes = ?, subject = ?, validUntil = ?, status = ?
         WHERE id = ?
       `).run(
         validData.clientId, validData.clientName, cleanClientEmail, validData.date,
         computed.subtotal, computed.discount, computed.taxBase, computed.tvaAmount, computed.tpsAmount, computed.cssAmount,
-        computed.total, validData.notes ?? null, validData.subject ?? null, cleanValidUntil, id
+        computed.total, validData.notes ?? null, validData.subject ?? null, cleanValidUntil, nextQuoteStatus, id
       );
 
       // Diff par ID avec soft delete (Plan Correctif A2 / D2)

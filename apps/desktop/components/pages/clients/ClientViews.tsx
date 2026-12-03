@@ -76,7 +76,7 @@ export function ClientViews({
         </DataTableHead>
         <DataTableBody>
           {clients.map((client) => (
-            <DataTableRow key={client.id}>
+            <DataTableRow key={client.id} data-entity-id={client.id}>
               <DataTableCell>
                 <div className="flex items-center gap-3">
                   <div className="relative w-8 h-8 flex-shrink-0">
@@ -176,7 +176,7 @@ export function ClientViews({
       <div className="flex-1 overflow-y-auto min-h-0 pr-1">
         <div className="space-y-3">
           {clients.map((client) => (
-            <Card key={client.id} className="bg-card border-border hover:border-primary/30 transition-all group shadow-sm">
+            <Card key={client.id} data-entity-id={client.id} className="bg-card border-border hover:border-primary/30 transition-all group shadow-sm">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-4">
@@ -277,6 +277,7 @@ export function ClientViews({
         {clients.map((client, index) => (
           <motion.div
             key={client.id}
+            data-entity-id={client.id}
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ delay: index * 0.05 }}

@@ -28,8 +28,115 @@ const insertCreditNoteItemStmt = db.prepare(`
 `);
 const updateInvoiceStatusStmt = db.prepare(`UPDATE invoices SET status = '${INVOICE_STATUS.CANCELLED}' WHERE id = ?`);
 
+/** Montants imposés d'un avoir (usage interne : annulation d'une facture). */
+export interface CreditNoteTotalsOverride {
+  subtotal: number;
+  taxBase: number;
+  tvaAmount: number;
+  tpsAmount: number;
+  cssAmount: number;
+  total: number;
+}
+
+/** Avoir d'annulation calculé pour une facture émise (M08-012, M08-014). */
+export interface CancellationCreditNotePlan {
+  items: Array<{ serviceId?: string; description: string; quantity: number; unitPrice: number }>;
+  totals: CreditNoteTotalsOverride;
+}
+
+const normDesc = (d?: string | null) => (d || '').trim().toLowerCase();
+const addTo = (m: Map<string, number>, k: string, v: number) => m.set(k, (m.get(k) || 0) + v);
+
+/**
+ * Calcule l'avoir qui neutralise ENTIÈREMENT une facture émise, en tenant compte des avoirs déjà émis.
+ * - Lignes : quantités restant à créditer (quantité facturée − quantités déjà créditées).
+ * - Stock (M08-012) : une ligne porte son article, donc réintègre le stock, seulement pour les quantités
+ *   réellement déduites par cette facture (mouvements INVOICE_DEDUCTION à son numéro) et pas encore
+ *   réintégrées par ses avoirs antérieurs.
+ * - Montants (M08-014) : montants de la facture moins ceux des avoirs antérieurs, au franc près, sans
+ *   recalcul (une remise ou un changement de taux ne peut ni bloquer ni fausser l'annulation).
+ * Retourne null si la facture est déjà entièrement couverte par ses avoirs.
+ */
+export function buildCancellationCreditNotePlan(invoice: DbInvoice, tenantId?: string | null): CancellationCreditNotePlan | null {
+  const tf = buildTenantFilter(tenantId || invoice.tenant_id || null);
+  const lines = db.prepare("SELECT serviceId, description, quantity, unitPrice FROM invoice_items WHERE invoiceId = ? AND (deletedAt IS NULL OR deletedAt = '')")
+    .all(invoice.id) as Array<{ serviceId: string | null; description: string; quantity: number; unitPrice: number }>;
+  const priorNotes = db.prepare(`SELECT id, number, subtotal, taxBase, tvaAmount, tpsAmount, cssAmount, total FROM credit_notes WHERE invoiceId = ? AND (deletedAt IS NULL OR deletedAt = '')${tf.sql}`)
+    .all(invoice.id, ...tf.params) as Array<{ id: string; number: string } & CreditNoteTotalsOverride>;
+
+  const sumPrior = (k: keyof CreditNoteTotalsOverride) => priorNotes.reduce((s, n) => s + Math.round(Number(n[k]) || 0), 0);
+  const remainingTotal = Math.max(0, Math.round(Number(invoice.total) || 0) - sumPrior('total'));
+  if (remainingTotal <= 0) return null;
+
+  // Quantités déjà créditées, par article puis par libellé.
+  const creditedBySvc = new Map<string, number>();
+  const creditedByDesc = new Map<string, number>();
+  const restockedBySvc = new Map<string, number>();
+  if (priorNotes.length > 0) {
+    const ids = priorNotes.map((n) => n.id);
+    const marks = ids.map(() => '?').join(',');
+    const priorItems = db.prepare(`SELECT serviceId, description, quantity FROM credit_note_items WHERE creditNoteId IN (${marks}) AND (deletedAt IS NULL OR deletedAt = '')`)
+      .all(...ids) as Array<{ serviceId: string | null; description: string; quantity: number }>;
+    for (const it of priorItems) {
+      if (it.serviceId) addTo(creditedBySvc, it.serviceId, Number(it.quantity) || 0);
+      else addTo(creditedByDesc, normDesc(it.description), Number(it.quantity) || 0);
+    }
+    const numbers = priorNotes.map((n) => n.number);
+    const restocks = db.prepare(`SELECT serviceId, SUM(quantity) AS q FROM stock_movements WHERE type = 'CREDIT_NOTE_RESTOCK' AND referenceDoc IN (${numbers.map(() => '?').join(',')}) AND deletedAt IS NULL${tf.sql} GROUP BY serviceId`)
+      .all(...numbers, ...tf.params) as Array<{ serviceId: string; q: number }>;
+    for (const r of restocks) restockedBySvc.set(r.serviceId, Number(r.q) || 0);
+  }
+
+  // Stock réellement déduit par cette facture.
+  const deductedBySvc = new Map<string, number>();
+  const deductions = db.prepare(`SELECT serviceId, SUM(quantity) AS q FROM stock_movements WHERE type = 'INVOICE_DEDUCTION' AND referenceDoc = ? AND deletedAt IS NULL${tf.sql} GROUP BY serviceId`)
+    .all(invoice.number, ...tf.params) as Array<{ serviceId: string; q: number }>;
+  for (const d of deductions) deductedBySvc.set(d.serviceId, Number(d.q) || 0);
+
+  const items: CancellationCreditNotePlan['items'] = [];
+  for (const line of lines) {
+    const qty = Number(line.quantity) || 0;
+    let credited = 0;
+    const pool = line.serviceId && creditedBySvc.has(line.serviceId) ? creditedBySvc : creditedByDesc;
+    const key = pool === creditedBySvc ? (line.serviceId as string) : normDesc(line.description);
+    const available = pool.get(key) || 0;
+    credited = Math.min(qty, available);
+    if (credited > 0) pool.set(key, available - credited);
+    const remainingQty = qty - credited;
+    if (remainingQty <= 0) continue;
+
+    let serviceId: string | undefined;
+    if (line.serviceId) {
+      const restockable = (deductedBySvc.get(line.serviceId) || 0) - (restockedBySvc.get(line.serviceId) || 0);
+      if (restockable >= remainingQty) {
+        serviceId = line.serviceId;
+        addTo(restockedBySvc, line.serviceId, remainingQty);
+      }
+    }
+    items.push({ serviceId, description: line.description, quantity: remainingQty, unitPrice: Math.round(Number(line.unitPrice) || 0) });
+  }
+
+  const totals: CreditNoteTotalsOverride = {
+    subtotal: Math.max(0, Math.round(Number(invoice.subtotal) || 0) - sumPrior('subtotal')),
+    taxBase: Math.max(0, Math.round(Number(invoice.taxBase) || 0) - sumPrior('taxBase')),
+    tvaAmount: Math.max(0, Math.round(Number(invoice.tvaAmount) || 0) - sumPrior('tvaAmount')),
+    tpsAmount: Math.max(0, Math.round(Number(invoice.tpsAmount) || 0) - sumPrior('tpsAmount')),
+    cssAmount: Math.max(0, Math.round(Number(invoice.cssAmount) || 0) - sumPrior('cssAmount')),
+    total: remainingTotal,
+  };
+
+  if (items.length === 0) {
+    items.push({ description: `Solde de la facture ${invoice.number}`, quantity: 1, unitPrice: totals.subtotal || remainingTotal });
+  }
+  return { items, totals };
+}
+
 export const CreditNoteService = {
-  createCreditNote(data: CreditNoteCreateRequest, userId: string, tenantId?: string | null) {
+  /**
+   * @param options.overrideTotals usage INTERNE uniquement (annulation d'une facture) : montants imposés
+   *        au lieu d'un recalcul. Jamais transmis par l'action serveur appelée depuis l'interface.
+   */
+  createCreditNote(data: CreditNoteCreateRequest, userId: string, tenantId?: string | null, options?: { overrideTotals?: CreditNoteTotalsOverride }) {
     const { invoiceId, reason, items } = data;
     const activeTenantId = resolveActiveTenantId(userId, tenantId);
     const tf = buildTenantFilter(activeTenantId);
@@ -39,8 +146,15 @@ export const CreditNoteService = {
       throw new CreditNoteServiceError('Invoice not found', 404);
     }
 
-    if (invoice.status === INVOICE_STATUS.CANCELLED) {
-      throw new CreditNoteServiceError('Cannot create a credit note for an already cancelled invoice', 400);
+    // Mission 09, lot 1 : la comparaison tenait compte de la casse ('cancelled'), alors que le calcul du statut
+    // écrit 'CANCELLED' ; la garde ne jouait jamais. Et un brouillon (jamais émis, stock jamais déduit) ne
+    // reçoit pas d'avoir : celui-ci réintégrerait un stock qui n'est jamais sorti.
+    const invoiceStatus = String(invoice.status || '').toUpperCase();
+    if (invoiceStatus === 'CANCELLED' || invoiceStatus === 'ANNULEE') {
+      throw new CreditNoteServiceError('Cette facture est déjà annulée : aucun avoir ne peut y être émis.', 400);
+    }
+    if (invoiceStatus === 'DRAFT' || invoiceStatus === 'BROUILLON') {
+      throw new CreditNoteServiceError("Cette facture est un brouillon : elle n'a pas été émise, aucun avoir ne peut y être émis.", 400);
     }
 
     const settings = getSettingsStmt.get() as (DbSettings & { tvaRate: number; tpsRate?: number; cssRate: number }) | undefined;
@@ -93,7 +207,9 @@ export const CreditNoteService = {
         tpsRate: applyTps ? (settings.tpsRate || 9.5) : 0,
         cssRate: applyCss ? (settings.cssRate || 1) : 0,
       };
-      const computed = computeTotals(items, 0, rates);
+      const computed = options?.overrideTotals
+        ? { ...options.overrideTotals }
+        : computeTotals(items, 0, rates);
 
       const existingCNs = db.prepare(`SELECT COALESCE(SUM(total), 0) as totalCredited FROM credit_notes WHERE invoiceId = ? AND (deletedAt IS NULL OR deletedAt = '')${tf.sql}`).get(invoice.id, ...tf.params) as { totalCredited: number } | undefined;
       const totalAlreadyCredited = Math.round(existingCNs?.totalCredited || 0);

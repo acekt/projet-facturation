@@ -3,6 +3,7 @@
 import { StateCreator } from "zustand";
 import type { UserResponse } from "@/lib/types/api";
 import { Invoice, InvoiceDraft, Payment, CreditNote, Service } from "../types";
+import { insertByName } from "../insertByName";
 
 export interface InvoicesSlice {
   invoices: Invoice[];
@@ -77,8 +78,9 @@ export const createInvoicesSlice: StateCreator<InvoicesSlice, [], [], InvoicesSl
 
   setServices: (services) => set({ services }),
 
+  // M08-024 : à sa place alphabétique (ordre du serveur), et non en fin de liste.
   addService: (service) =>
-    set((state) => ({ services: [...state.services, service] })),
+    set((state) => ({ services: insertByName(state.services, service) })),
 
   removeService: (id) =>
     set((state) => ({ services: state.services.filter((s) => s.id !== id) })),

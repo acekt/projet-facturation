@@ -36,14 +36,35 @@ const insertSequenceStmt = db.prepare('INSERT INTO sequences (name, current_valu
 const updateSequenceNewYearStmt = db.prepare('UPDATE sequences SET current_value = ?, last_year = ? WHERE name = ?');
 const updateSequenceStmt = db.prepare('UPDATE sequences SET current_value = ? WHERE name = ?');
 
-export function getNextNumber(type: 'quote' | 'invoice' | 'credit_note') {
+/** Préfixe des références provisoires des brouillons de facture (mission 09, lot 3). */
+export const PROVISIONAL_INVOICE_PREFIX = 'BRO-';
+
+/**
+ * Référence provisoire d'un brouillon de facture : unique (la colonne `number` est UNIQUE NOT NULL) et sans
+ * valeur fiscale. Le numéro définitif n'est attribué qu'à l'émission (mission 09, lot 3, constat C4).
+ */
+export function provisionalInvoiceNumber(invoiceId: string): string {
+  return `${PROVISIONAL_INVOICE_PREFIX}${invoiceId.replace(/-/g, '').slice(0, 10).toUpperCase()}`;
+}
+
+export function isProvisionalInvoiceNumber(number: string | null | undefined): boolean {
+  return typeof number === 'string' && number.startsWith(PROVISIONAL_INVOICE_PREFIX);
+}
+
+/**
+ * Prochain numéro définitif.
+ * @param documentDate date du document (AAAA-MM-JJ). Pour les factures (mission 09, lot 3, décision du
+ *   2026-11-24), l'année du numéro est celle de la date de la facture. À défaut : l'année en cours.
+ */
+export function getNextNumber(type: 'quote' | 'invoice' | 'credit_note', documentDate?: string | null) {
   const settings = getSettingsStmt.get() as DbSettings | undefined;
   if (!settings) {
     throw new Error('Company settings not found');
   }
 
   const now = new Date();
-  const year = now.getFullYear();
+  const documentYear = documentDate && /^\d{4}-\d{2}-\d{2}/.test(documentDate) ? Number(documentDate.slice(0, 4)) : null;
+  const year = documentYear ?? now.getFullYear();
 
   const sequence = getSequenceStmt.get(type) as DbSequence | undefined;
 
@@ -69,6 +90,11 @@ export function getNextNumber(type: 'quote' | 'invoice' | 'credit_note') {
   if (!sequence) {
     insertSequenceStmt.run(type, year);
     return formatDocNumber(prefix, companyCode, year, 1);
+  }
+
+  // Une série d'une année déjà close ne se rouvre pas : elle a été remise à zéro au passage de l'année.
+  if (year < sequence.last_year) {
+    throw new Error(`La numérotation de ${sequence.last_year} a déjà commencé : impossible d'émettre un document daté de ${year}.`);
   }
 
   let nextValue = sequence.current_value + 1;

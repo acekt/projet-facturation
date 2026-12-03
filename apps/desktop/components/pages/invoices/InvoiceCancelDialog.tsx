@@ -13,7 +13,7 @@ import {
 } from "@workspace/ui/components/alert-dialog";
 import { Label } from "@workspace/ui/components/label";
 import { Switch } from "@workspace/ui/components/switch";
-import type { Invoice } from "@/lib/store";
+import { useStore, type Invoice } from "@/lib/store";
 
 interface InvoiceCancelDialogProps {
   invoice: Invoice | null;
@@ -32,6 +32,8 @@ export function InvoiceCancelDialog({
   onConfirm,
   isCancelling,
 }: InvoiceCancelDialogProps) {
+  // Mission 09, lot 2 (décision du 2026-11-24) : l'annulation rouvre le devis d'origine ; on l'annonce clairement.
+  const quoteNumber = useStore((s) => (invoice?.quoteId ? s.quotes.find((q) => q.id === invoice.quoteId)?.number : undefined));
   return (
     <AlertDialog open={invoice !== null} onOpenChange={(open) => !open && !isCancelling && onOpenChange(false)}>
       <AlertDialogContent className="bg-card border-border">
@@ -43,6 +45,13 @@ export function InvoiceCancelDialog({
             <span>
               Cette action va générer un avoir pour annuler comptablement cette facture.
             </span>
+            {invoice?.quoteId && (
+              <span className="block text-sm text-foreground" role="note">
+                {deleteAssociatedQuote
+                  ? `Le devis ${quoteNumber ?? "d'origine"} sera supprimé.`
+                  : `Le devis ${quoteNumber ?? "d'origine"} redeviendra « En attente » et pourra être converti à nouveau (par exemple pour émettre une facture corrigée).`}
+              </span>
+            )}
             {invoice?.quoteId && (
               <div className="flex items-center justify-between p-3 rounded-lg bg-secondary/50 border border-border mt-3">
                 <div className="space-y-0.5 text-left">

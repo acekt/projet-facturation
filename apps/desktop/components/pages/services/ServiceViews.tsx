@@ -66,7 +66,7 @@ export function ServiceViews({
           </DataTableHead>
           <DataTableBody>
             {services.map((service) => (
-              <DataTableRow key={service.id}>
+              <DataTableRow key={service.id} data-entity-id={service.id}>
                 <DataTableCell>
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-md bg-primary/5 flex items-center justify-center text-primary flex-shrink-0">
@@ -154,7 +154,7 @@ export function ServiceViews({
       <div className="flex-1 overflow-y-auto min-h-0 pr-1">
         <div className="space-y-3">
           {services.map((service) => (
-            <Card key={service.id} className="bg-card border-border hover:border-primary/30 transition-all group shadow-sm">
+            <Card key={service.id} data-entity-id={service.id} className="bg-card border-border hover:border-primary/30 transition-all group shadow-sm">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-4 min-w-0">
@@ -231,6 +231,7 @@ export function ServiceViews({
         {services.map((service, index) => (
           <motion.div
             key={service.id}
+            data-entity-id={service.id}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.05 }}

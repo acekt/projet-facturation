@@ -55,7 +55,8 @@ describe('CreditNoteService Unit Tests', () => {
           }
         ]
       }, adminUserId);
-    }).toThrowError(new CreditNoteServiceError('Cannot create a credit note for an already cancelled invoice', 400));
+    // Mission 09, lot 1 : message en français ; la garde est désormais insensible à la casse du statut.
+    }).toThrowError(new CreditNoteServiceError('Cette facture est déjà annulée : aucun avoir ne peut y être émis.', 400));
   });
 
   it('should reject a credit note that exceeds cumulative invoice remaining total (D4)', () => {

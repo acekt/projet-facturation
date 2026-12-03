@@ -1,7 +1,9 @@
 "use server";
 
 import { getSession } from '@/lib/api/auth';
-import { StockRepository } from '@/lib/repositories/StockRepository';
+import { logAudit } from '@/lib/api/audit';
+import { resolveActiveTenantId } from '@/lib/api/tenant';
+import { StockRepository, MANUAL_STOCK_MOVEMENT_TYPES } from '@/lib/repositories/StockRepository';
 
 export async function getStockCatalog() {
   const session = await getSession();
@@ -39,16 +41,42 @@ export async function getLowStockAlerts() {
   }
 }
 
-export async function recordStockMovement(data: { serviceId: string; type: 'INVENTORY_IN' | 'INVENTORY_OUT' | 'INVOICE_DEDUCTION' | 'CREDIT_NOTE_RESTOCK'; quantity: number; referenceDoc?: string; notes?: string; }) {
+/**
+ * Mouvement de stock MANUEL (page Stock) — entrée ou sortie, par un administrateur ou un opérateur
+ * (règle du 2026-11-20, ADR-0090 amendement 1).
+ * M08-002 : les mouvements documentaires (déduction par facture, réintégration par avoir)
+ * ne sont jamais acceptés ici ; seuls les services Facture, Devis et Avoir les produisent.
+ * Traçabilité : l'auteur est enregistré sur le mouvement (created_by) et au journal d'audit (M08-006).
+ */
+export async function recordStockMovement(data: { serviceId: string; type: 'INVENTORY_IN' | 'INVENTORY_OUT'; quantity: number; referenceDoc?: string; notes?: string; }) {
   const session = await getSession();
-  if (!session) return { success: false, error: 'Unauthorized' };
+  if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
 
-  if (session.role !== 'admin' && data.type !== 'INVOICE_DEDUCTION' && data.type !== 'CREDIT_NOTE_RESTOCK') {
-    return { success: false, error: 'Forbidden' };
+  if (session.role !== 'admin' && session.role !== 'user') {
+    return { success: false, error: 'Vous n\'avez pas le droit d\'enregistrer un mouvement de stock.' };
+  }
+
+  if (!MANUAL_STOCK_MOVEMENT_TYPES.includes(data?.type)) {
+    return { success: false, error: 'Seules les entrées et les sorties manuelles peuvent être saisies ici.' };
   }
 
   try {
-    const result = StockRepository.recordStockMovement(data, session.userId, session.tenantId);
+    const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
+    const result = StockRepository.recordStockMovement(
+      { serviceId: data.serviceId, type: data.type, quantity: data.quantity, referenceDoc: data.referenceDoc, notes: data.notes },
+      session.userId,
+      activeTenantId
+    );
+    const label = data.type === 'INVENTORY_IN' ? 'Entrée' : 'Sortie';
+    logAudit(
+      'UPDATE',
+      'service',
+      data.serviceId,
+      `${label} de stock manuelle : ${Math.round(Number(data.quantity) || 0)} (nouveau stock : ${result.newStock})${data.notes ? ` — ${data.notes}` : ''}`,
+      session.userId,
+      session.name || session.username || null,
+      activeTenantId
+    );
     return { success: true, data: result };
   } catch (error: any) {
     return { success: false, error: error.message };

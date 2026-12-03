@@ -123,6 +123,11 @@ const ITEMS_PER_PAGE = 9
 export function LedgerPage() {
   const user = useStore((state) => state.user)
   const isAdmin = user?.role === "admin"
+  // Même règle que le serveur : écriture manuelle (non liée), et pour l'opérateur seulement les siennes.
+  const canDeleteEntry = (entry: LedgerEntry) =>
+    !entry.linkedInvoiceId &&
+    !entry.linkedPaymentId &&
+    (isAdmin || (user?.role === "user" && Boolean(user?.id) && entry.created_by === user?.id))
 
   const ledgerCache = useStore((state) => state.ledgerCache)
   const setLedgerCacheEntry = useStore((state) => state.setLedgerCacheEntry)
@@ -550,6 +555,7 @@ export function LedgerPage() {
                 <TableHead className="w-[100px] px-2">Règlement</TableHead>
                 <TableHead className="w-[135px] px-2">Référence / Reçu</TableHead>
                 <TableHead className="min-w-[130px] px-2.5 pr-3 text-right">Montant</TableHead>
+                <TableHead className="max-w-[120px] px-2">Saisi par</TableHead>
                 <TableHead className="w-[44px] px-1 pr-2.5 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -632,6 +638,12 @@ export function LedgerPage() {
                     >
                       {isIncome ? "+" : "-"}{formatAmount(entry.amount)}
                     </AmountCell>
+                    <TruncatedTextCell
+                      className="max-w-[120px] px-2 py-2.5 text-xs text-muted-foreground"
+                      title={entry.createdByName || ""}
+                    >
+                      {entry.createdByName || <span className="text-muted-foreground/50">—</span>}
+                    </TruncatedTextCell>
                     <ActionsCell className="w-[44px] px-1 pr-2.5 py-2.5">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -662,7 +674,7 @@ export function LedgerPage() {
                               </DropdownMenuItem>
                             )}
 
-                            {isAdmin && !entry.linkedInvoiceId && !entry.linkedPaymentId ? (
+                            {canDeleteEntry(entry) ? (
                               <>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem
@@ -684,7 +696,7 @@ export function LedgerPage() {
                                   <span>
                                     {entry.linkedInvoiceId || entry.linkedPaymentId
                                       ? "Écriture protégée"
-                                      : "Suppression (Admin)"}
+                                      : "Saisie par un autre utilisateur"}
                                   </span>
                                 </DropdownMenuItem>
                               </>
@@ -697,7 +709,7 @@ export function LedgerPage() {
                 })}
                 {!isLoading && entries.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={9} className="h-32 text-center text-muted-foreground">
+                    <TableCell colSpan={10} className="h-32 text-center text-muted-foreground">
                       Aucune écriture trouvée pour cette période.
                     </TableCell>
                   </TableRow>
@@ -734,7 +746,7 @@ export function LedgerPage() {
         isOpen={Boolean(selectedEntryDetails)}
         onOpenChange={(open) => !open && setSelectedEntryDetails(null)}
         entry={selectedEntryDetails}
-        onDeleteRequest={isAdmin ? (entry) => setEntryToDelete(entry) : undefined}
+        onDeleteRequest={selectedEntryDetails && canDeleteEntry(selectedEntryDetails) ? (entry) => setEntryToDelete(entry) : undefined}
       />
 
       {/* Modale d'aperçu grand format du reçu / justificatif image */}

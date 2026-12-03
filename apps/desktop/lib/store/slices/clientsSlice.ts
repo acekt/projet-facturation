@@ -2,6 +2,7 @@
 
 import { StateCreator } from "zustand";
 import { Client } from "../types";
+import { insertByName } from "../insertByName";
 
 export interface ClientsSlice {
   clients: Client[];
@@ -17,8 +18,9 @@ export const createClientsSlice: StateCreator<ClientsSlice, [], [], ClientsSlice
 
   setClients: (clients) => set({ clients }),
 
+  // M08-024 : à sa place alphabétique (ordre du serveur), et non en fin de liste.
   addClient: (client) =>
-    set((state) => ({ clients: [...state.clients, client] })),
+    set((state) => ({ clients: insertByName(state.clients, client) })),
 
   removeClient: (id) =>
     set((state) => ({ clients: state.clients.filter((c) => c.id !== id) })),

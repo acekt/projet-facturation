@@ -69,6 +69,7 @@ export function CreditNotesPage() {
   const [isExportModalOpen, setIsExportModalOpen] = React.useState(false)
 
   const canCreate = user?.role === "admin" || user?.role === "user"
+  const isAdmin = user?.role === "admin"
 
   const getInvoiceStatusInfo = React.useCallback(
     (invoiceId: string): InvoiceStatusInfo | null => {
@@ -87,11 +88,25 @@ export function CreditNotesPage() {
         total: inv.total,
         paidAmount: paid,
         remainingAmount: remaining,
+        creditedAmount: appliedCredits,
         dueDate: inv.dueDate,
         invoiceNumber: inv.number,
       }
     },
     [invoices, payments, creditNotes]
+  )
+
+  // Mission 09, lot 1 (C2) : « Rembourser » n'est proposé qu'à l'administrateur, et seulement si le client a
+  // réellement payé plus que le montant net de la facture. Le serveur refait le calcul (remboursements déjà
+  // faits compris) et reste seul juge du montant.
+  const canRefund = React.useCallback(
+    (note: CreditNote): boolean => {
+      if (!isAdmin) return false
+      const info = getInvoiceStatusInfo(note.invoiceId)
+      if (!info) return false
+      return info.paidAmount + (info.creditedAmount ?? 0) - info.total > 0
+    },
+    [isAdmin, getInvoiceStatusInfo]
   )
 
   const counts = React.useMemo(() => {
@@ -314,6 +329,7 @@ export function CreditNotesPage() {
               onPreview={(note) => setPreviewNote(note)}
               onDownloadPDF={handleDownloadPDF}
               onRefund={handleRefundCreditNote}
+              canRefund={canRefund}
             />
           </div>
 

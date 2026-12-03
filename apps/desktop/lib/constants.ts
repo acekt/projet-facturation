@@ -9,7 +9,9 @@ export const QUOTE_STATUS = {
   CONVERTI: 'CONVERTI',
   ENVOYE: 'ENVOYE',
   REFUSE: 'REFUSE',
+  /** Valeur héritée, ramenée à EXPIRED par la migration 0014 ; conservée pour les composants partagés. */
   EXPIRE: 'EXPIRE',
+  /** Statut effectif calculé (lib/utils/quote-validity.ts) ; jamais enregistré par l'application. */
   EXPIRED: 'EXPIRED',
 } as const;
 
@@ -17,8 +19,10 @@ export const INVOICE_STATUS = {
   PAID: 'PAID',
   UNPAID: 'UNPAID',
   PARTIALLY_PAID: 'PARTIALLY_PAID',
-  CANCELLED: 'cancelled',
-  OVERDUE: 'overdue',
+  // Mission 09, lot 2 : une seule écriture du statut « annulée », celle du calcul du statut (invoice-logic).
+  CANCELLED: 'CANCELLED',
+  /** Le retard se CALCULE à partir de l'échéance (dueDate) ; il n'est plus enregistré (migration 0014). */
+  OVERDUE: 'OVERDUE',
   DRAFT: 'draft',
   PENDING: 'pending',
 } as const;

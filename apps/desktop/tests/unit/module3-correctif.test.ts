@@ -233,7 +233,7 @@ describe('Module 3 Correctif — Facturation et Avoirs (Invoices & Credit Notes)
 
       // 3. Vérification du statut de la facture (marquée cancelled)
       const invoiceUpdated = db.prepare('SELECT status FROM invoices WHERE id = ?').get(invoiceId) as any;
-      expect(invoiceUpdated.status).toBe('cancelled');
+      expect(invoiceUpdated.status).toBe('CANCELLED'); // mission 09, lot 2 : écriture canonique
     });
 
     it('rejette la création d un avoir si le motif (reason) est vide', async () => {

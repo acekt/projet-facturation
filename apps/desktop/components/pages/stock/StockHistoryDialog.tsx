@@ -70,6 +70,7 @@ export function StockHistoryDialog({
 }: StockHistoryDialogProps) {
   const [movements, setMovements] = React.useState<any[]>([]);
   const [loading, setLoading] = React.useState(false);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [searchQuery, setSearchQuery] = React.useState("");
   const debouncedSearch = useDebouncedValue(searchQuery, 200);
   const [typeFilter, setTypeFilter] = React.useState<string>("ALL");
@@ -77,24 +78,44 @@ export function StockHistoryDialog({
   const [currentPage, setCurrentPage] = React.useState(1);
   const itemsPerPage = 6;
 
+  // L'historique affiché est TOUJOURS celui de l'article demandé :
+  //  - la liste du précédent article est vidée dès l'ouverture ;
+  //  - une réponse arrivée après un changement d'article (ou une fermeture) est ignorée ;
+  //  - un échec affiche un message, jamais l'historique d'un autre article ;
+  //  - par sécurité, tout mouvement portant un autre article est écarté.
   React.useEffect(() => {
-    async function load() {
-      if (!isOpen || !serviceId) return;
-      setLoading(true);
-      setSearchQuery("");
-      setTypeFilter("ALL");
-      setSortOrder("desc");
-      setCurrentPage(1);
-      try {
-        const res = await getStockMovements(serviceId);
-        if (res.success && res.data) {
-          setMovements(res.data);
+    if (!isOpen || !serviceId) return;
+    let current = true;
+    setMovements([]);
+    setLoadError(null);
+    setLoading(true);
+    setSearchQuery("");
+    setTypeFilter("ALL");
+    setSortOrder("desc");
+    setCurrentPage(1);
+    getStockMovements(serviceId)
+      .then((res) => {
+        if (!current) return;
+        if (res.success && Array.isArray(res.data)) {
+          setMovements(
+            res.data.filter((mov) => {
+              const owner = (mov as { serviceId?: string } | null)?.serviceId;
+              return !owner || owner === serviceId;
+            })
+          );
+        } else {
+          setLoadError("Impossible de charger l'historique de cet article.");
         }
-      } finally {
-        setLoading(false);
-      }
-    }
-    load();
+      })
+      .catch(() => {
+        if (current) setLoadError("Impossible de charger l'historique de cet article.");
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
+    return () => {
+      current = false;
+    };
   }, [isOpen, serviceId]);
 
   const filteredAndSortedMovements = React.useMemo(() => {
@@ -107,7 +128,8 @@ export function StockHistoryDialog({
         const notesMatch = (mov.notes || "").toLowerCase().includes(q);
         const refMatch = (mov.referenceDoc || "").toLowerCase().includes(q);
         const typeMatch = badge.label.toLowerCase().includes(q);
-        return notesMatch || refMatch || typeMatch;
+        const authorMatch = (mov.createdByName || "").toLowerCase().includes(q);
+        return notesMatch || refMatch || typeMatch || authorMatch;
       })
       .sort((a, b) => {
         const tA = new Date(a.createdAt || 0).getTime();
@@ -156,7 +178,7 @@ export function StockHistoryDialog({
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Rechercher dans les notes ou références..."
+              placeholder="Rechercher dans les notes, références ou auteurs..."
               className="pl-9 h-9 text-xs bg-secondary/50 border-border"
             />
           </div>
@@ -199,6 +221,10 @@ export function StockHistoryDialog({
             <div className="flex items-center justify-center p-10">
               <Loader2 className="w-6 h-6 animate-spin text-primary" />
             </div>
+          ) : loadError ? (
+            <div className="text-center p-10 text-destructive text-sm" role="alert">
+              {loadError}
+            </div>
           ) : filteredAndSortedMovements.length === 0 ? (
             <div className="text-center p-10 text-muted-foreground text-sm">
               {movements.length === 0
@@ -227,7 +253,10 @@ export function StockHistoryDialog({
                   <TableHead className="w-[155px] whitespace-nowrap p-2.5 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                     RÉF. DOCUMENT
                   </TableHead>
-                  <TableHead className="min-w-[220px] flex-1 p-2.5 pr-4 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                  <TableHead className="w-[120px] whitespace-nowrap p-2.5 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    PAR
+                  </TableHead>
+                  <TableHead className="min-w-[200px] flex-1 p-2.5 pr-4 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 whitespace-nowrap">
                     NOTES / MOTIF
                   </TableHead>
                 </TableRow>
@@ -275,7 +304,10 @@ export function StockHistoryDialog({
                           <span className="text-muted-foreground/50">—</span>
                         )}
                       </TableCell>
-                      <TableCell className="min-w-[220px] flex-1 p-2.5 pr-4 text-xs text-slate-600 dark:text-slate-300 leading-snug break-words">
+                      <TableCell className="w-[120px] p-2.5 text-xs text-foreground/80 truncate max-w-[120px]" title={mov.createdByName || ""}>
+                        {mov.createdByName || <span className="text-muted-foreground/50">—</span>}
+                      </TableCell>
+                      <TableCell className="min-w-[200px] flex-1 p-2.5 pr-4 text-xs text-slate-600 dark:text-slate-300 leading-snug break-words">
                         {mov.notes || <span className="text-muted-foreground/50">—</span>}
                       </TableCell>
                     </TableRow>

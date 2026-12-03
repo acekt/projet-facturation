@@ -102,13 +102,35 @@ export async function updateClient(id: string, data: ClientUpdateRequest): Promi
 
     const { name, email, phone, address, nif, rccm, status } = validation.data;
 
+    // M08-008 : même règle d'unicité du nom qu'à la création (le client lui-même excepté).
+    const duplicateName = db.prepare(`SELECT id FROM clients WHERE lower(trim(name)) = lower(trim(?)) AND id != ? AND deletedAt IS NULL${tf.sql}`).get(name.trim(), id, ...tf.params);
+    if (duplicateName) return { success: false, error: 'Un client avec ce nom existe déjà' };
+
     if (email && email.trim() !== '') {
       const duplicate = db.prepare(`SELECT id FROM clients WHERE lower(email) = lower(?) AND id != ? AND deletedAt IS NULL${tf.sql}`).get(email.trim(), id, ...tf.params);
       if (duplicate) return { success: false, error: 'Un client avec cette adresse email existe déjà' };
     }
 
+    // M08-007 : seuls les champs transmis sont modifiés. Un champ absent (undefined) garde sa valeur ;
+    // un champ transmis vide ou nul est effacé, comme avant. L'interface envoie toujours la fiche complète.
+    const keep = <T,>(incoming: T | undefined, current: T) => (incoming === undefined ? current : incoming);
+    const nextEmail = keep(email, existingClient.email);
+    const nextPhone = keep(phone, existingClient.phone);
+    const nextAddress = keep(address, existingClient.address);
+    const nextNif = keep(nif, existingClient.nif);
+    const nextRccm = keep(rccm, existingClient.rccm);
+
     db.prepare('UPDATE clients SET name = ?, email = ?, phone = ?, address = ?, nif = ?, rccm = ?, status = COALESCE(?, status) WHERE id = ?')
-      .run(name.trim(), email && email.trim() !== '' ? email.trim() : null, phone || null, address || null, nif && nif.trim() !== '' ? nif.trim() : null, rccm && rccm.trim() !== '' ? rccm.trim() : null, status || null, id);
+      .run(
+        name.trim(),
+        nextEmail && nextEmail.trim() !== '' ? nextEmail.trim() : null,
+        nextPhone || null,
+        nextAddress || null,
+        nextNif && nextNif.trim() !== '' ? nextNif.trim() : null,
+        nextRccm && nextRccm.trim() !== '' ? nextRccm.trim() : null,
+        status || null,
+        id
+      );
 
     logAudit('UPDATE', 'client', id, `Client mis à jour: ${name.trim()}`, session.userId, session.name || session.username || null, activeTenantId);
 

@@ -130,11 +130,24 @@ export async function deleteLedgerEntryAction(id: string): Promise<ActionRespons
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
 
-    // Typically only admins should delete entries
-    if (session.role !== 'admin') return { success: false, error: 'Forbidden: Only Admin can delete ledger entries' };
+    // Règle (2026-11-20, ADR-0090 amendement 1) : l'administrateur supprime toute écriture manuelle ;
+    // l'opérateur ne supprime que les écritures manuelles qu'il a lui-même saisies. Une écriture liée
+    // à une facture ou à un paiement ne se supprime jamais ici. Suppression logique, tracée au journal d'audit.
+    if (session.role !== 'admin' && session.role !== 'user') {
+      return { success: false, error: 'Vous n\'avez pas le droit de supprimer une écriture.' };
+    }
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     if (!activeTenantId) return { success: false, error: 'Tenant introuvable' };
+
+    const entry = LedgerRepository.findById(id, activeTenantId);
+    if (!entry) return { success: false, error: 'Écriture introuvable ou déjà supprimée.' };
+    if (entry.linkedInvoiceId || entry.linkedPaymentId) {
+      return { success: false, error: 'Cette écriture est liée à une facture ou à un paiement : elle se corrige depuis ce document.' };
+    }
+    if (session.role !== 'admin' && entry.created_by !== session.userId) {
+      return { success: false, error: 'Vous ne pouvez supprimer que les écritures que vous avez saisies.' };
+    }
 
     const success = LedgerRepository.softDelete(id, activeTenantId, session.userId, session.name || session.username || undefined);
 

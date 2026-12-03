@@ -193,6 +193,16 @@ export function LedgerEntryDetailsDialog({
             </div>
           </div>
 
+          {/* Traçabilité : qui a saisi l'écriture, et quand */}
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground px-1">
+            <Shield className="w-3.5 h-3.5 text-primary shrink-0" />
+            <span>
+              Saisie par{" "}
+              <span className="font-semibold text-foreground">{entry.createdByName || "utilisateur inconnu"}</span>
+              {entry.createdAt ? <> le {formatDate(entry.createdAt)}</> : null}
+            </span>
+          </div>
+
           {/* Motif / Libellé */}
           <div className="space-y-1.5">
             <div className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">

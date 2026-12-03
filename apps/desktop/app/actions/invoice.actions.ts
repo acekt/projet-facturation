@@ -1,7 +1,7 @@
 "use server";
 
 import { InvoiceService, InvoiceServiceError } from '@/lib/services/InvoiceService';
-import { CreditNoteService } from '@/lib/services/CreditNoteService';
+import { CreditNoteService, CreditNoteServiceError, buildCancellationCreditNotePlan } from '@/lib/services/CreditNoteService';
 import { getSession } from '@/lib/api/auth';
 import { logAudit } from '@/lib/api/audit';
 import { resolveActiveTenantId } from '@/lib/api/tenant';
@@ -12,6 +12,7 @@ import crypto from 'crypto';
 import { getNextNumber } from '@/lib/api/numbering';
 import { assertLicenseAllowsCreation, LicenseRestrictedError } from '@/lib/api/license';
 import { getErrorMessage } from '@/lib/utils/action-error';
+import { Permissions } from '@/lib/permissions';
 import type {
   InvoiceResponse,
   InvoiceItem,
@@ -48,11 +49,10 @@ export async function getInvoiceById(id: string): Promise<ActionResponse<Invoice
     if (!session) return { success: false, error: 'Unauthorized' };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
-    const invoice = InvoiceRepository.findById(id, session.userId, session.role, activeTenantId);
+    // Mission 09, lot 5 (décision du 2026-11-24) : l'équipe voit tous les documents de l'organisation ; les écritures restent réservées à leur auteur (ou à l'administrateur).
+    const invoice = InvoiceRepository.findById(id, undefined, undefined, activeTenantId);
     if (!invoice) {
-      const existsInTenant = InvoiceRepository.findById(id, undefined, undefined, activeTenantId);
-      if (existsInTenant) return { success: false, error: 'Forbidden: You can only access your own invoices' };
-      return { success: false, error: 'Invoice not found' };
+      return { success: false, error: 'Facture introuvable.' };
     }
 
     const items = db.prepare("SELECT * FROM invoice_items WHERE invoiceId = ? AND (deletedAt IS NULL OR deletedAt = '')").all(id) as DbInvoiceItem[];
@@ -168,42 +168,67 @@ export async function updateInvoice(id: string, data: InvoiceCreateRequest): Pro
 export async function deleteInvoice(id: string, deleteQuote: boolean = false): Promise<ActionResponse<boolean>> {
   try {
     const session = await getSession();
-    if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
-    if (session.role !== 'admin') return { success: false, error: 'Forbidden' };
+    if (!session || !session.userId) return { success: false, error: 'Session expirée : reconnectez-vous.' };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const invoice = InvoiceRepository.findById(id, session.userId, session.role, activeTenantId);
     if (!invoice) {
       const existsInTenant = InvoiceRepository.findById(id, undefined, undefined, activeTenantId);
-      if (existsInTenant) return { success: false, error: 'Forbidden: You can only delete your own invoices' };
-      return { success: false, error: 'Invoice not found' };
+      if (existsInTenant) return { success: false, error: "Action refusée : cette facture a été créée par un autre utilisateur." };
+      return { success: false, error: 'Facture introuvable.' };
+    }
+
+    const statusUpper = String(invoice.status || '').toUpperCase();
+    const isDraft = statusUpper === 'DRAFT' || statusUpper === 'BROUILLON';
+
+    // Mission 09, lot 4 : droits lus dans la table commune (lib/permissions.ts), identiques à l'écran.
+    //  - brouillon : l'administrateur ou l'auteur (décision du 2026-11-24) ;
+    //  - facture émise : annulation par avoir réservée à l'administrateur.
+    const isOwner = invoice.created_by === session.userId;
+    if (isDraft && !Permissions.deleteDraftInvoice(session.role, isOwner)) {
+      return { success: false, error: "Seul l'auteur du brouillon ou un administrateur peut le supprimer." };
+    }
+    if (!isDraft && !Permissions.cancelIssuedInvoice(session.role)) {
+      return { success: false, error: "Seul un administrateur peut annuler une facture émise." };
+    }
+    if (statusUpper === 'CANCELLED' || statusUpper === 'ANNULEE') {
+      return { success: false, error: 'Cette facture est déjà annulée.' };
     }
 
     const deleteTx = db.transaction((): ActionResponse<boolean> => {
-      const existingCN = db.prepare("SELECT id FROM credit_notes WHERE invoiceId = ? AND (deletedAt IS NULL OR deletedAt = '')").get(id);
-      if (!existingCN) {
-        const items = db.prepare("SELECT * FROM invoice_items WHERE invoiceId = ? AND (deletedAt IS NULL OR deletedAt = '')").all(id) as DbInvoiceItem[];
-        if (items.length > 0) {
+      if (isDraft) {
+        // Brouillon : aucun stock n'a été déduit et le document n'a pas été émis.
+        // Suppression logique simple, sans avoir (aucun numéro d'avoir consommé).
+        const result = InvoiceRepository.softDelete(id, session.userId, session.role, activeTenantId);
+        if (result.changes === 0) {
+          return { success: false, error: 'Facture introuvable ou action non autorisée.' };
+        }
+      } else {
+        // Facture émise : ANNULATION, jamais suppression (M08-013).
+        const paid = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE invoiceId = ? AND deletedAt IS NULL').get(id) as { s: number };
+        if (Math.round(Number(paid?.s) || 0) > 0) {
+          return { success: false, error: 'Cette facture a déjà reçu des paiements : supprimez d\'abord les paiements ou émettez un avoir.' };
+        }
+
+        // Avoir qui neutralise le reste de la facture, stock réintégré pour les articles déduits (M08-012, M08-014).
+        const plan = buildCancellationCreditNotePlan(invoice, activeTenantId);
+        if (plan) {
           CreditNoteService.createCreditNote(
             {
               invoiceId: invoice.id,
               reason: `Annulation de facture ${invoice.number}`,
-              items: items.map((it) => ({
-                description: it.description,
-                quantity: it.quantity,
-                unitPrice: it.unitPrice,
-              })),
+              items: plan.items,
             },
             session.userId,
-            activeTenantId
+            activeTenantId,
+            { overrideTotals: plan.totals }
           );
         }
-      }
 
-      const result = InvoiceRepository.softDelete(id, session.userId, session.role, activeTenantId);
-
-      if (result.changes === 0) {
-        return { success: false, error: 'Invoice not found or unauthorized' };
+        const result = InvoiceRepository.cancel(id, session.userId, session.role, activeTenantId);
+        if (result.changes === 0) {
+          return { success: false, error: 'Facture introuvable ou action non autorisée.' };
+        }
       }
 
       if (invoice.quoteId) {
@@ -214,7 +239,15 @@ export async function deleteInvoice(id: string, deleteQuote: boolean = false): P
         }
       }
 
-      logAudit('DELETE', 'invoice', id, `Facture supprimée: ${invoice.number || id}`, session.userId, session.name || session.username || null, activeTenantId);
+      logAudit(
+        'DELETE',
+        'invoice',
+        id,
+        isDraft ? `Brouillon de facture supprimé: ${invoice.number || id}` : `Facture annulée par avoir: ${invoice.number || id}`,
+        session.userId,
+        session.name || session.username || null,
+        activeTenantId
+      );
 
       return { success: true, data: true };
     });
@@ -222,6 +255,9 @@ export async function deleteInvoice(id: string, deleteQuote: boolean = false): P
     return deleteTx();
   } catch (error) {
     console.error('[Action deleteInvoice] Error:', error);
+    if (error instanceof CreditNoteServiceError) {
+      return { success: false, error: `Annulation impossible : ${error.message}` };
+    }
     return { success: false, error: 'Failed to delete invoice' };
   }
 }

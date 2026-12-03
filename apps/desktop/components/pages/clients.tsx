@@ -28,6 +28,7 @@ import { ClientViews } from "./clients/ClientViews"
 import { CreationSuccessModal } from "@/components/features/common/CreationSuccessModal"
 import { useCommandFilter } from "@/lib/command-navigation"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
+import { useRevealCreated } from "@/hooks/use-reveal-created"
 
 const INITIAL_CLIENT_FORM: ClientFormData = {
   name: "",
@@ -169,6 +170,9 @@ export function ClientsPage() {
     setCurrentPage(1)
   }, [searchQuery])
 
+  // M08-024 : après création, afficher la page qui contient le nouveau client.
+  const revealCreated = useRevealCreated(filteredClients, itemsPerPage, setCurrentPage, debouncedSearch === searchQuery)
+
   const handleOpenEdit = (client: Client) => {
     const rawStatus = String(client.status || "").trim().toLowerCase()
     const normalizedStatus: "active" | "inactive" =
@@ -222,6 +226,11 @@ export function ClientsPage() {
       }
 
       addClient(response.data)
+      // M08-024 : lever ce qui masquerait le nouveau client, puis afficher sa page.
+      if (searchQuery.trim() !== "") setSearchQuery("")
+      const createdStatus = response.data.status === "inactive" ? "inactive" : "active"
+      if (statusFilter !== "all" && statusFilter !== createdStatus) setStatusFilter("all")
+      revealCreated(response.data.id)
       setIsAddDialogOpen(false)
       setNewClient(INITIAL_CLIENT_FORM)
       setSuccessModalData(response.data)

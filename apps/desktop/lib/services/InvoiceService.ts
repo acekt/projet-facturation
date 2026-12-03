@@ -1,6 +1,8 @@
 import db from '@/lib/db';
+import { isQuoteValidityExpired } from '@/lib/utils/quote-validity';
 import crypto from 'crypto';
-import { getNextNumber } from '@/lib/api/numbering';
+import { getNextNumber, isProvisionalInvoiceNumber, provisionalInvoiceNumber, PROVISIONAL_INVOICE_PREFIX } from '@/lib/api/numbering';
+import { getLocalTodayIso } from '@/lib/utils';
 import { DbClient } from '@/lib/types/api';
 import { ROLES, QUOTE_STATUS, INVOICE_STATUS } from '@/lib/constants';
 import { getTaxRates } from '@/lib/api/invoice-logic';
@@ -35,7 +37,7 @@ export function resolveValidServiceId(dbInstance: any, rawServiceId?: string | n
 const isDraftStatus = (status?: string | null): boolean =>
   status === 'DRAFT' || status === 'BROUILLON' || status === 'draft';
 
-const assertActiveClientForInvoice = (clientId: string, tf: { sql: string; params: any[] }): void => {
+export const assertActiveClientForInvoice = (clientId: string, tf: { sql: string; params: any[] }): void => {
   const client = db
     .prepare(`SELECT id, status FROM clients WHERE id = ? AND deletedAt IS NULL${tf.sql}`)
     .get(clientId, ...tf.params) as DbClient | undefined;
@@ -128,7 +130,7 @@ export function validateDocumentItemsAndStock(
   }
 }
 
-const deductStockForItems = (
+export const deductStockForItems = (
   items: Array<{ serviceId?: string | null; quantity: number }>,
   invoiceNumber: string,
   resolvedUserId: string,
@@ -137,6 +139,10 @@ const deductStockForItems = (
   for (const item of items) {
     const svcId = resolveValidServiceId(db, item.serviceId || null);
     if (!svcId) continue;
+    // M08-017 : une prestation du catalogue non suivie en stock ne produit aucun mouvement
+    // (sans masquer les vraies erreurs de stock, qui continuent d'annuler la facture).
+    const tracked = db.prepare('SELECT trackStock FROM services WHERE id = ?').get(svcId) as { trackStock: number } | undefined;
+    if (!tracked || Number(tracked.trackStock) !== 1) continue;
     StockRepository.recordStockMovement({
       serviceId: svcId,
       type: 'INVOICE_DEDUCTION',
@@ -145,6 +151,39 @@ const deductStockForItems = (
     }, resolvedUserId, activeTenantId ?? undefined);
   }
 };
+
+/**
+ * Garde chronologique de la numérotation (mission 09, lot 3, décision du 2026-11-24) : l'année du numéro suit la
+ * date de la facture, donc une facture émise ne peut être datée ni dans le futur, ni avant la dernière facture
+ * émise. Les numéros suivent ainsi toujours l'ordre des dates.
+ */
+export function assertInvoiceDateChronology(invoiceDate: string, tenantId: string | null, excludeInvoiceId?: string): void {
+  if (!/^\d{4}-\d{2}-\d{2}/.test(invoiceDate || '')) {
+    throw new InvoiceServiceError('Date de facture invalide (format attendu : AAAA-MM-JJ).', 400);
+  }
+  const date = invoiceDate.slice(0, 10);
+  const today = getLocalTodayIso();
+  const fr = (iso: string) => iso.split('-').reverse().join('/');
+  if (date > today) {
+    throw new InvoiceServiceError(`La date de la facture (${fr(date)}) ne peut pas être dans le futur.`, 400);
+  }
+  const tf = buildTenantFilter(tenantId);
+  const last = db
+    .prepare(
+      `SELECT number, date FROM invoices
+        WHERE UPPER(COALESCE(status, '')) NOT IN ('DRAFT', 'BROUILLON')
+          AND number NOT LIKE '${PROVISIONAL_INVOICE_PREFIX}%'
+          AND id != ?${tf.sql}
+        ORDER BY date DESC, createdAt DESC LIMIT 1`
+    )
+    .get(excludeInvoiceId ?? '', ...tf.params) as { number: string; date: string } | undefined;
+  if (last?.date && date < last.date.slice(0, 10)) {
+    throw new InvoiceServiceError(
+      `La date de la facture (${fr(date)}) ne peut pas être antérieure à celle de la dernière facture émise (${last.number}, du ${fr(last.date.slice(0, 10))}) : la numérotation doit suivre l'ordre des dates.`,
+      400
+    );
+  }
+}
 
 export const InvoiceService = {
   createInvoice(data: any, userId: string, role: string, tenantId?: string | null) {
@@ -171,7 +210,7 @@ export const InvoiceService = {
       if (quote.status === QUOTE_STATUS.CONVERTI) {
         throw new InvoiceServiceError('Ce devis a déjà été converti en facture.', 400);
       }
-      if (quote.validUntil && new Date() > new Date(quote.validUntil)) {
+      if (isQuoteValidityExpired(quote.validUntil)) {
         throw new InvoiceServiceError('Impossible de convertir : ce devis a expiré.', 400);
       }
       quoteSubject = quote.subject ?? null;
@@ -183,9 +222,15 @@ export const InvoiceService = {
     const computed = resolveInvoiceTotals(data);
     const id = crypto.randomUUID();
     const dueDate = computeDefaultDueDate(data.date, data.dueDate);
+    const invoiceDate: string = data.date || getLocalTodayIso();
+    if (!draft) {
+      assertInvoiceDateChronology(invoiceDate, activeTenantId);
+    }
 
     const insertInvoice = db.transaction(() => {
-      const number = getNextNumber('invoice');
+      // Mission 09, lot 3 (C4) : un brouillon n'a qu'une référence provisoire ; le numéro définitif, dont l'année
+      // suit la date de la facture, n'est attribué qu'à l'émission. Supprimer un brouillon ne laisse plus de trou.
+      const number = draft ? provisionalInvoiceNumber(id) : getNextNumber('invoice', invoiceDate);
       const resolvedUserId = resolveValidLocalUserId(db, userId) || userId;
 
       db.prepare(`
@@ -200,7 +245,7 @@ export const InvoiceService = {
         data.clientId,
         data.clientName,
         data.clientEmail && typeof data.clientEmail === 'string' && data.clientEmail.trim() !== '' ? data.clientEmail.trim() : null,
-        data.date || new Date().toISOString().split('T')[0],
+        invoiceDate,
         dueDate,
         computed.subtotal,
         computed.discount,
@@ -249,7 +294,7 @@ export const InvoiceService = {
         clientId: data.clientId,
         clientName: data.clientName,
         clientEmail: data.clientEmail || null,
-        date: data.date || new Date().toISOString().split('T')[0],
+        date: invoiceDate,
         dueDate,
         subtotal: computed.subtotal,
         discount: computed.discount,
@@ -303,8 +348,20 @@ export const InvoiceService = {
         : null;
     const nextStatus = targetDraft ? INVOICE_STATUS.DRAFT : INVOICE_STATUS.UNPAID;
     const resolvedUserId = resolveValidLocalUserId(db, userId) || userId;
+    const invoiceDate: string = data.date || existing.date;
+    if (!targetDraft) {
+      // Émission du brouillon (mission 09, lot 3) : garde chronologique avant toute écriture.
+      assertInvoiceDateChronology(invoiceDate, activeTenantId, id);
+    }
 
     const updateTx = db.transaction(() => {
+      // Numéro définitif attribué à l'émission. Un ancien brouillon qui détenait déjà un numéro définitif le garde.
+      let finalNumber: string = existing.number;
+      if (!targetDraft && isProvisionalInvoiceNumber(existing.number)) {
+        finalNumber = getNextNumber('invoice', invoiceDate);
+        db.prepare('UPDATE invoices SET number = ? WHERE id = ?').run(finalNumber, id);
+      }
+
       db.prepare(`
         UPDATE invoices
         SET clientId = ?, clientName = ?, clientEmail = ?, date = ?, dueDate = ?,
@@ -398,10 +455,10 @@ export const InvoiceService = {
       }
 
       if (!targetDraft) {
-        deductStockForItems(data.items, existing.number, resolvedUserId, activeTenantId);
+        deductStockForItems(data.items, finalNumber, resolvedUserId, activeTenantId);
       }
 
-      return { id, number: existing.number, status: nextStatus, items: data.items };
+      return { id, number: finalNumber, status: nextStatus, items: data.items };
     });
 
     return updateTx();

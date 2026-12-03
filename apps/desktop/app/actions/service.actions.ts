@@ -5,6 +5,7 @@ import { logAudit } from '@/lib/api/audit';
 import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
 import db from '@/lib/db';
 import { serviceSchema, serviceUpdateSchema } from '@/lib/validations';
+import { StockRepository } from '@/lib/repositories/StockRepository';
 import crypto from 'crypto';
 import type { ServiceCreateRequest, ServiceUpdateRequest, DbService } from '@/lib/types/api';
 import type { ActionResponse } from '@/lib/types/api';
@@ -82,11 +83,24 @@ export async function createService(data: ServiceCreateRequest): Promise<ActionR
     }
 
     const id = crypto.randomUUID();
+    const initialStock = Math.round(Number(stockQuantity) || 0);
+    const isTracked = Number(trackStock) === 1;
 
-    db.prepare('INSERT INTO services (id, name, description, category, unitPrice, created_by, tenant_id, trackStock, stockItemName, stockQuantity, minStockAlert, unit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, name.trim(), description, category, Math.round(unitPrice), session.userId, activeTenantId, trackStock, resolvedStockItemName, stockQuantity, minStockAlert, unit);
+    db.transaction(() => {
+      // M08-004 : pour un article suivi, le stock initial passe par un mouvement d'entrée
+      // (l'article est créé à 0, puis l'entrée le porte à la quantité saisie).
+      db.prepare('INSERT INTO services (id, name, description, category, unitPrice, created_by, tenant_id, trackStock, stockItemName, stockQuantity, minStockAlert, unit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, name.trim(), description, category, Math.round(unitPrice), session.userId, activeTenantId, trackStock, resolvedStockItemName, isTracked ? 0 : stockQuantity, minStockAlert, unit);
+      if (isTracked && initialStock > 0) {
+        StockRepository.recordStockMovement(
+          { serviceId: id, type: 'INVENTORY_IN', quantity: initialStock, notes: 'Stock initial' },
+          session.userId,
+          activeTenantId
+        );
+      }
+    })();
 
-    logAudit('CREATE', 'service', id, `Nouveau service créé: ${name.trim()}`, session.userId, session.name || session.username || null, activeTenantId);
+    logAudit('CREATE', 'service', id, `Nouveau service créé: ${name.trim()}${isTracked ? ` (stock initial : ${initialStock})` : ''}`, session.userId, session.name || session.username || null, activeTenantId);
 
     const service = db.prepare('SELECT * FROM services WHERE id = ?').get(id) as DbService;
     return { success: true, data: service };
@@ -125,10 +139,26 @@ export async function updateService(id: string, data: ServiceUpdateRequest): Pro
       if (duplicate) return { success: false, error: 'Un service avec ce nom existe déjà' };
     }
 
-    db.prepare('UPDATE services SET name = ?, description = ?, category = ?, unitPrice = ?, trackStock = ?, stockItemName = ?, stockQuantity = ?, minStockAlert = ?, unit = ? WHERE id = ?')
-      .run(name.trim(), description, category, Math.round(unitPrice), trackStock ?? 0, resolvedStockItemName, stockQuantity ?? 0, minStockAlert ?? 5, unit ?? 'Unité', id);
+    // M08-003 : sur un article suivi, toute variation de quantité passe par un mouvement
+    // d'ajustement (historique et journal d'audit), jamais par une écriture directe.
+    const previousStock = Math.round(Number(existingService.stockQuantity) || 0);
+    const requestedStock = stockQuantity === undefined || stockQuantity === null ? previousStock : Math.round(Number(stockQuantity));
+    const isTracked = Number(trackStock ?? 0) === 1;
+    const delta = isTracked ? requestedStock - previousStock : 0;
 
-    logAudit('UPDATE', 'service', id, `Service mis à jour: ${name.trim()}`, session.userId, session.name || session.username || null, activeTenantId);
+    db.transaction(() => {
+      db.prepare('UPDATE services SET name = ?, description = ?, category = ?, unitPrice = ?, trackStock = ?, stockItemName = ?, stockQuantity = ?, minStockAlert = ?, unit = ? WHERE id = ?')
+        .run(name.trim(), description, category, Math.round(unitPrice), trackStock ?? 0, resolvedStockItemName, isTracked ? previousStock : requestedStock, minStockAlert ?? 5, unit ?? 'Unité', id);
+      if (delta !== 0) {
+        StockRepository.recordStockMovement(
+          { serviceId: id, type: delta > 0 ? 'INVENTORY_IN' : 'INVENTORY_OUT', quantity: Math.abs(delta), notes: 'Ajustement depuis la fiche article' },
+          session.userId,
+          activeTenantId
+        );
+      }
+    })();
+
+    logAudit('UPDATE', 'service', id, `Service mis à jour: ${name.trim()}${delta !== 0 ? ` (stock ajusté : ${previousStock} → ${requestedStock})` : ''}`, session.userId, session.name || session.username || null, activeTenantId);
 
     const service = db.prepare('SELECT * FROM services WHERE id = ?').get(id) as DbService;
     return { success: true, data: service };
