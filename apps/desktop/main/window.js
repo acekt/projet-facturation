@@ -125,6 +125,27 @@ function closeSplashWindow() {
 }
 
 /**
+ * Second lancement de l'application (instance unique) : remet au premier plan la fenêtre principale,
+ * ou le splash si l'application est encore en cours de démarrage.
+ * @returns {boolean} vrai si une fenêtre a été trouvée
+ */
+function focusExistingWindow() {
+  const target =
+    mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()
+      ? mainWindow
+      : splashWindow && !splashWindow.isDestroyed()
+        ? splashWindow
+        : mainWindow && !mainWindow.isDestroyed()
+          ? mainWindow
+          : null;
+  if (!target) return false;
+  if (target.isMinimized()) target.restore();
+  target.show();
+  target.focus();
+  return true;
+}
+
+/**
  * Crée la fenêtre principale avec confinement d'URL strict et fallback UI.
  * @param {object} options
  * @param {number} options.port
@@ -185,6 +206,7 @@ function createMainWindow({
     if (!isReadyToShow || !isContentLoaded) return;
 
     isAppShown = true;
+    if (splashTimeout) clearTimeout(splashTimeout);
     logToFile(
       'INFO',
       '[UI] Application prête et contenu rendu — transition fluide du splash vers la fenêtre principale.'
@@ -208,6 +230,7 @@ function createMainWindow({
 
   // Plafonnement strict du Splash Screen à 5 secondes (4500ms d'attente max)
   const SPLASH_MAX_MS = 4500;
+  const SPLASH_MAX_MS_READY_SERVER = 15000;
   let splashTimeout = null;
 
   const loadApp = (attempt = 1) => {
@@ -268,6 +291,16 @@ function createMainWindow({
     }, SPLASH_MAX_MS);
   } else {
     loadApp();
+    // Production (serveur déjà prêt, splash ouvert par main.js) : filet de sécurité pour que le splash
+    // ne reste jamais affiché si l'interface ne signale pas qu'elle est prête (app:report-ready).
+    splashTimeout = setTimeout(() => {
+      if (!isAppShown) {
+        logToFile('WARN', `[UI] Signal de rendu non reçu après ${SPLASH_MAX_MS_READY_SERVER}ms — affichage forcé de la fenêtre principale.`);
+        isReadyToShow = true;
+        isContentLoaded = true;
+        tryRevealMainWindow();
+      }
+    }, SPLASH_MAX_MS_READY_SERVER);
   }
 
   mainWindow.once('ready-to-show', () => {
@@ -371,6 +404,7 @@ function getMainWindow() {
 module.exports = {
   createSplashWindow,
   closeSplashWindow,
+  focusExistingWindow,
   createMainWindow,
   getMainWindow,
   resolveAppIcon,

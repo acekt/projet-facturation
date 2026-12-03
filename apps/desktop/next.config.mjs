@@ -38,8 +38,15 @@ const nextConfig = {
   },
   // Serveur Node.js autonome pour le packaging Electron
   output: 'standalone',
+  // Exclut les sorties electron-builder (dist/) et les icônes (build/) du serveur autonome.
+  // ATTENTION (M08-020, ADR-0091) : Next compare ces motifs « n'importe où dans le chemin »
+  // (picomatch contains). Un motif nu 'dist/**' retirait aussi node_modules/next/dist et tout
+  // dossier dist/ de dépendance → serveur embarqué sans 'next' (« Cannot find module 'next' »).
+  //  - clé 'next-server' : chemins relatifs à la racine du monorepo (outputFileTracingRoot) ;
+  //  - clé '/**' (routes) : chemins relatifs au dossier de l'application.
   outputFileTracingExcludes: {
-    '*': ['dist/**', 'build/**'],
+    'next-server': ['apps/desktop/dist/**', 'apps/desktop/build/**'],
+    '/**': ['./dist/**', './build/**'],
   },
   serverExternalPackages: ['better-sqlite3', '@react-pdf/renderer', 'nodemailer'],
   compress: false,           // Electron gère la compression nativement

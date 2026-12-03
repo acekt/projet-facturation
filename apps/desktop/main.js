@@ -14,10 +14,18 @@
 'use strict';
 
 const { app, Menu, BrowserWindow, dialog } = require('electron');
+const path = require('path');
 Menu.setApplicationMenu(null);
 
 app.setName('Facturier');
 process.setMaxListeners(20);
+
+// ── Instance unique (2026-11-23) : un second lancement ne démarre ni un second serveur ni une seconde
+// fenêtre sur la même base ; il remet au premier plan l'instance déjà ouverte (événement 'second-instance').
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  return; // retour de module CommonJS : rien d'autre n'est initialisé dans ce processus
+}
 
 const USER_DATA_PATH = app.getPath('userData');
 const isDev = !app.isPackaged;
@@ -38,10 +46,13 @@ const {
   resolveStandaloneServer,
   waitForServer,
   killNextProcess,
+  shutdownNextServer,
   startNextServer,
 } = require('./main/server');
 const {
   createSplashWindow,
+  closeSplashWindow,
+  focusExistingWindow,
   createMainWindow,
   getMainWindow,
   notifyAppReady,
@@ -72,6 +83,12 @@ registerUpdaterIpc({
   validateSender,
   isDev,
   logToFile,
+});
+
+// ── Second lancement : remettre l'instance existante au premier plan (fenêtre principale ou splash).
+app.on('second-instance', () => {
+  logToFile('INFO', '[Instance] Second lancement détecté — mise au premier plan de la fenêtre existante.');
+  focusExistingWindow();
 });
 
 // ── Cycle de vie de l'application
@@ -128,14 +145,34 @@ app.whenReady().then(async () => {
     }
   } else {
     const appSecrets = loadOrGenerateSecrets(USER_DATA_PATH, logToFile);
-    port = await findAvailablePort(3000);
-    await startNextServer({
-      port,
-      userDataPath: USER_DATA_PATH,
-      standaloneServer: STANDALONE_SERVER,
-      appSecrets,
+    // Splash dès le lancement (2026-11-23) : le serveur embarqué met plusieurs secondes à démarrer ;
+    // sans retour visuel, l'utilisateur relançait l'application. Fermé à l'affichage de la fenêtre principale.
+    createSplashWindow({
+      resourcesPath: process.resourcesPath,
+      baseDir: __dirname,
       logToFile,
     });
+    try {
+      port = await findAvailablePort(3000);
+      await startNextServer({
+        port,
+        userDataPath: USER_DATA_PATH,
+        standaloneServer: STANDALONE_SERVER,
+        appSecrets,
+        logToFile,
+      });
+    } catch (e) {
+      // M08-021 : ne jamais ouvrir la fenêtre sur un serveur qui n'est pas celui de l'application.
+      logToFile('ERROR', `[Server] Démarrage impossible : ${e.message}`);
+      closeSplashWindow(); // le splash (toujours au premier plan) masquerait le message
+      dialog.showErrorBox(
+        'Facturier ne peut pas démarrer',
+        "Le serveur interne de l'application n'a pas pu démarrer. Aucune donnée n'a été ouverte.\n\n" +
+        `Détail : ${e.message}\n\nJournal : ${path.join(USER_DATA_PATH, 'main.log')}`
+      );
+      app.quit();
+      return;
+    }
     isServerReady = true;
   }
 
@@ -175,12 +212,19 @@ app.whenReady().then(async () => {
 });
 
 // ── Gestion de l'extinction et nettoyage anti-zombie Windows
-app.on('before-quit', () => {
-  killNextProcess(logToFile);
+// Mission 06 (ADR-0089) : arrêt propre du serveur (point de contrôle WAL, fermeture SQLite) avant de
+// quitter ; arrêt forcé uniquement après 5 s, en dernier recours.
+let shutdownStarted = false;
+app.on('before-quit', (event) => {
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  event.preventDefault();
+  shutdownNextServer(logToFile, { timeoutMs: 5000 })
+    .catch((e) => logToFile('WARN', `[Shutdown] Arrêt propre impossible : ${e.message}`))
+    .finally(() => app.quit());
 });
 
 app.on('window-all-closed', () => {
-  killNextProcess(logToFile);
   if (process.platform !== 'darwin') {
     app.quit();
   }

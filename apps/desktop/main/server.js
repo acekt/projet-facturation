@@ -126,9 +126,12 @@ function resolveStandaloneServer(resourcesPath, baseDir) {
  * @param {number} timeoutMs
  * @param {Function} logToFile
  * @param {Function} [onTick]
+ * @param {Function} [assertAlive] Lève une erreur si le serveur attendu n'existe plus (M08-021) :
+ *   appelée avant chaque sonde et après une réponse positive, pour qu'un autre serveur écoutant
+ *   sur le même port (ex. `next dev`) ne soit jamais pris pour le serveur embarqué.
  * @returns {Promise<void>}
  */
-function waitForServer(baseUrl, timeoutMs = 60000, logToFile, onTick) {
+function waitForServer(baseUrl, timeoutMs = 60000, logToFile, onTick, assertAlive) {
   const healthUrl = `${baseUrl}/api/health`;
 
   function probe() {
@@ -181,9 +184,11 @@ function waitForServer(baseUrl, timeoutMs = 60000, logToFile, onTick) {
 
     while (true) {
       if (onTick) onTick();
+      if (assertAlive) assertAlive();
       const ok = await probe();
 
       if (ok) {
+        if (assertAlive) assertAlive();
         logToFile('INFO', '[Health] Serveur Next.js prêt ✓ — Pré-compilation (warm-up) de la page...');
         try {
           await warmupRoot(`${baseUrl}/`);
@@ -207,29 +212,72 @@ function waitForServer(baseUrl, timeoutMs = 60000, logToFile, onTick) {
  * Hard kill anti-zombie Windows (taskkill /T /F) et Unix (process group kill).
  * @param {Function} logToFile
  */
+function hardKill(child, logToFile) {
+  if (!child || child.killed) return;
+  const pid = child.pid;
+  logToFile('WARN', `[Shutdown] Arrêt forcé du serveur Next.js (PID: ${pid ?? '?'})...`);
+  try {
+    child.kill();
+  } catch (killErr) {
+    logToFile('WARN', `[Shutdown] Erreur lors du kill(): ${killErr.message}`);
+  }
+  if (!pid) return;
+  try {
+    if (process.platform === 'win32') {
+      execSync(`taskkill /pid ${pid} /T /F`, { stdio: 'ignore' });
+      logToFile('INFO', `[Shutdown] taskkill /pid ${pid} /T /F — succès.`);
+    } else {
+      process.kill(-pid, 'SIGKILL');
+      logToFile('INFO', `[Shutdown] SIGKILL envoyé au process group -${pid} — succès.`);
+    }
+  } catch (e) {
+    logToFile('WARN', `[Shutdown] Erreur lors du hard kill (déjà terminé ?) : ${e.message}`);
+  }
+}
+
+/** Dernier recours (sortie du processus, signaux) : arrêt forcé immédiat. */
 function killNextProcess(logToFile) {
   if (nextProcess && !nextProcess.killed) {
-    const pid = nextProcess.pid;
-    logToFile('INFO', `[Shutdown] Destruction de l'arbre de processus Next.js (PID: ${pid})...`);
-    try {
-      nextProcess.kill();
-    } catch (killErr) {
-      logToFile('WARN', `[Shutdown] Erreur lors du nextProcess.kill(): ${killErr.message}`);
-    }
-
-    try {
-      if (process.platform === 'win32') {
-        execSync(`taskkill /pid ${pid} /T /F`, { stdio: 'ignore' });
-        logToFile('INFO', `[Shutdown] taskkill /pid ${pid} /T /F — succès.`);
-      } else {
-        process.kill(-pid, 'SIGKILL');
-        logToFile('INFO', `[Shutdown] SIGKILL envoyé au process group -${pid} — succès.`);
-      }
-    } catch (e) {
-      logToFile('WARN', `[Shutdown] Erreur lors du hard kill (déjà terminé ?) : ${e.message}`);
-    }
+    hardKill(nextProcess, logToFile);
     nextProcess = null;
   }
+}
+
+/**
+ * Arrêt propre (Mission 06, ADR-0089) : demande au serveur un point de contrôle WAL et la fermeture
+ * de SQLite, attend sa sortie au plus `timeoutMs`, puis arrêt forcé en dernier recours.
+ * @param {Function} logToFile
+ * @param {{ timeoutMs?: number, child?: any }} [options]
+ * @returns {Promise<'graceful' | 'forced' | 'none'>}
+ */
+function shutdownNextServer(logToFile, { timeoutMs = 5000, child } = {}) {
+  const target = child || nextProcess;
+  if (!target || target.killed) return Promise.resolve('none');
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer = null;
+    target.once('exit', () => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (!child) nextProcess = null;
+      logToFile('INFO', '[Shutdown] Serveur Next.js arrêté proprement (point de contrôle WAL et fermeture SQLite).');
+      resolve('graceful');
+    });
+    timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      logToFile('WARN', `[Shutdown] Pas d'arrêt propre après ${timeoutMs} ms — arrêt forcé en dernier recours.`);
+      hardKill(target, logToFile);
+      if (!child) nextProcess = null;
+      resolve('forced');
+    }, timeoutMs);
+    try {
+      target.postMessage({ type: 'facturier:shutdown' });
+    } catch (e) {
+      logToFile('WARN', `[Shutdown] Demande d'arrêt propre impossible : ${e.message}`);
+    }
+  });
 }
 
 /**
@@ -318,7 +366,20 @@ async function startNextServer({ port, userDataPath, standaloneServer, appSecret
     nextProcess = null;
   });
 
-  await waitForServer(`http://127.0.0.1:${port}`, 60000, logToFile);
+  // M08-021 : si le serveur embarqué s'arrête avant d'être prêt, on échoue au lieu d'accepter
+  // un autre serveur qui répondrait sur ce port (cas observé : `next dev` et sa base de développement).
+  const child = nextProcess;
+  let childExitCode;
+  let childExited = false;
+  child.once('exit', (code) => { childExited = true; childExitCode = code; });
+  await waitForServer(`http://127.0.0.1:${port}`, 60000, logToFile, undefined, () => {
+    if (childExited) {
+      throw new Error(
+        `[server] Le serveur Next.js embarqué s'est arrêté avant d'être prêt (code: ${childExitCode}). ` +
+        `Aucun autre serveur écoutant sur le port ${port} n'est utilisé à sa place.`
+      );
+    }
+  });
 }
 
 module.exports = {
@@ -327,5 +388,6 @@ module.exports = {
   resolveStandaloneServer,
   waitForServer,
   killNextProcess,
+  shutdownNextServer,
   startNextServer,
 };

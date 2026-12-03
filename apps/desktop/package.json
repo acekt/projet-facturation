@@ -48,6 +48,7 @@
     "npmRebuild": true,
     "files": [
       "main.js",
+      "main/**/*",
       "preload.js",
       "package.json",
       "public/**/*",
