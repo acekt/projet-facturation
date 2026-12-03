@@ -6,6 +6,7 @@ import { processPendingMembers } from './cloudMembers';
 import { sendSyncTelemetry } from './TelemetryReporter';
 import { saveHubCache } from '@/lib/api/hub-cache';
 import { getErrorMessage } from '@/lib/utils/action-error';
+import { ensureSyncConflictsTable } from '@/lib/db/migrations/0012_sync_conflicts';
 
 /**
  * CloudSyncService — pont SQLite local (better-sqlite3) <-> Supabase.
@@ -13,8 +14,10 @@ import { getErrorMessage } from '@/lib/utils/action-error';
  *  - Local-first : SQLite reste la source de vérité de l'UI.
  *  - Push : lignes modifiées (updated_at > synced_at) + suppressions (tombstones).
  *  - Pull : lignes dont server_updated_at > curseur (par table et par tenant).
- *  - Conflits : Last-Write-Wins sur updated_at (ISO UTC) + résolution automatique
- *    des collisions de numérotation documentaire (23505 sur quotes/invoices/credit_notes).
+ *  - Conflits : Last-Write-Wins sur updated_at (ISO UTC). Les collisions de numérotation
+ *    documentaire (23505 sur quotes/invoices/credit_notes) sont ENREGISTRÉES dans sync_conflicts,
+ *    jamais résolues par suppression ni renumérotation (ADR-0089, mission 06).
+ *  - Aucune suppression physique distante d'un document comptable (ADR-0035).
  *  - Multi-tenant : tout est filtré par tenant_id (et protégé par RLS côté Supabase).
  * Exécuté uniquement côté serveur Next (Server Action) avec le JWT de l'utilisateur.
  */
@@ -26,13 +29,15 @@ export const SYNC_COOLDOWN_MS = 60_000;
 
 export interface SyncReport {
   status?: 'completed' | 'skipped';
-  reason?: 'already_running' | 'cooldown';
+  reason?: 'already_running' | 'cooldown' | 'disabled';
   tenantId: string;
   pushed: number;
   pulled: number;
   deleted: number;
   skipped: number;
   errors: string[];
+  /** Conflits de synchronisation non arbitrés à la fin du cycle (ADR-0089). */
+  conflicts?: number;
 }
 
 const toSnake = (s: string) => s.replace(/[A-Z]/g, (m) => '_' + m.toLowerCase());
@@ -121,12 +126,94 @@ function clearSyncFailure(table: string, recordId: string) {
   }
 }
 
-function getQuarantinedIds(table: string): Set<string> {
+// ---------------------------------------------------------------------------
+// INTÉGRITÉ (Mission 06, ADR-0089) : conflits non destructifs, délais maximaux
+// ---------------------------------------------------------------------------
+
+/** Documents comptables : jamais supprimés physiquement par la synchronisation (ADR-0035). */
+const ACCOUNTING_TABLES = new Set(['invoices', 'invoice_items', 'payments', 'credit_notes', 'credit_note_items', 'quotes', 'quote_items', 'audit_logs']);
+
+/** Lignes enfants retenues (ou réimportées) avec leur document parent. */
+const CHILD_PARENT: Record<string, { fk: string; parent: string; remoteFk: string }> = {
+  invoice_items: { fk: 'invoiceId', parent: 'invoices', remoteFk: 'invoice_id' },
+  payments: { fk: 'invoiceId', parent: 'invoices', remoteFk: 'invoice_id' },
+  quote_items: { fk: 'quoteId', parent: 'quotes', remoteFk: 'quote_id' },
+  credit_note_items: { fk: 'creditNoteId', parent: 'credit_notes', remoteFk: 'credit_note_id' },
+};
+
+/** 30 s par requête réseau, 5 min par synchronisation (décision D5 du préflight 06). */
+const DEFAULT_TIMEOUTS = { requestMs: 30_000, totalMs: 300_000 };
+let timeouts = { ...DEFAULT_TIMEOUTS };
+let syncDeadline = 0;
+
+/** Permet aux tests de raccourcir les délais (null = valeurs par défaut). */
+export function setSyncTimeoutsForTests(t: { requestMs: number; totalMs: number } | null): void {
+  timeouts = t ? { ...t } : { ...DEFAULT_TIMEOUTS };
+}
+
+/** Signal d'annulation d'une requête ; aucune nouvelle requête après l'échéance globale. */
+function requestSignal(label: string): AbortSignal {
+  if (syncDeadline > 0 && Date.now() > syncDeadline) {
+    throw new Error(`${label} : délai global de synchronisation dépassé (${Math.round(timeouts.totalMs / 1000)} s), reprise au prochain cycle`);
+  }
+  return AbortSignal.timeout(timeouts.requestMs);
+}
+
+function assertNotTimedOut(signal: AbortSignal, label: string): void {
+  if (signal.aborted) {
+    throw new Error(`${label} : délai de ${timeouts.requestMs} ms dépassé, reprise au prochain cycle`);
+  }
+}
+
+type ConflictKind = 'push_number_collision' | 'pull_number_collision' | 'tombstone_blocked';
+
+function recordConflict(c: {
+  table: string;
+  recordId: string;
+  kind: ConflictKind;
+  otherId?: string | null;
+  number?: string | null;
+  tenantId?: string | null;
+  detail: string;
+}): void {
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO sync_conflicts (table_name, record_id, kind, other_id, number, tenant_id, detail, first_seen_at, last_seen_at, occurrences, resolved_at, replayed_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, NULL)
+    ON CONFLICT(table_name, record_id, kind) DO UPDATE SET
+      other_id = COALESCE(excluded.other_id, sync_conflicts.other_id),
+      number = COALESCE(excluded.number, sync_conflicts.number),
+      detail = excluded.detail,
+      last_seen_at = excluded.last_seen_at,
+      occurrences = sync_conflicts.occurrences + 1,
+      resolved_at = NULL,
+      replayed_at = NULL
+  `).run(c.table, c.recordId, c.kind, c.otherId ?? null, c.number ?? null, c.tenantId ?? null, c.detail, now, now);
+}
+
+/** Marque un conflit comme arbitré : l'envoi reprend, ou le document distant sera réimporté. */
+export function markSyncConflictResolved(table: string, recordId: string, kind: ConflictKind): void {
+  ensureSyncConflictsTable(db);
+  db.prepare('UPDATE sync_conflicts SET resolved_at = ? WHERE table_name = ? AND record_id = ? AND kind = ? AND resolved_at IS NULL')
+    .run(new Date().toISOString(), table, recordId, kind);
+}
+
+/** Conflits non arbitrés (affichage, arbitrage). */
+export function listOpenSyncConflicts(): Array<{ table_name: string; record_id: string; kind: string; other_id: string | null; number: string | null; detail: string | null; first_seen_at: string; occurrences: number }> {
   try {
-    const rows = db.prepare('SELECT record_id FROM sync_failures WHERE table_name = ? AND attempts >= 5').all(table) as Array<{ record_id: string }>;
-    return new Set(rows.map((r) => r.record_id));
+    return db
+      .prepare('SELECT table_name, record_id, kind, other_id, number, detail, first_seen_at, occurrences FROM sync_conflicts WHERE resolved_at IS NULL ORDER BY first_seen_at')
+      .all() as Array<{ table_name: string; record_id: string; kind: string; other_id: string | null; number: string | null; detail: string | null; first_seen_at: string; occurrences: number }>;
   } catch {
-    return new Set();
+    return [];
+  }
+}
+
+function countOpenConflicts(): number {
+  try {
+    return (db.prepare('SELECT COUNT(*) n FROM sync_conflicts WHERE resolved_at IS NULL').get() as { n: number }).n;
+  } catch {
+    return 0;
   }
 }
 
@@ -273,13 +360,16 @@ async function pushRowFallback(
   rows: Array<Record<string, unknown>>,
   payloads: Array<Record<string, unknown>>,
   markSynced: { run: (...params: unknown[]) => unknown },
-  report: SyncReport
+  report: SyncReport,
+  tenantId: string
 ) {
   for (let idx = 0; idx < rows.length; idx++) {
     const row = rows[idx];
-    const itemPayload = { ...payloads[idx] };
     const rowId = String(row.id ?? '1');
-    const { error } = await sb.from(cfg.remote).upsert([itemPayload], { onConflict: cfg.remotePk });
+    const label = `push ${cfg.remote}#${rowId}`;
+    const signal = requestSignal(label);
+    const { error } = await sb.from(cfg.remote).upsert([payloads[idx]], { onConflict: cfg.remotePk }).abortSignal(signal);
+    assertNotTimedOut(signal, label);
 
     if (!error) {
       if (cfg.singleton) markSynced.run(row.updated_at);
@@ -295,35 +385,29 @@ async function pushRowFallback(
       error.message?.toLowerCase().includes('unique constraint');
 
     if (isUniqueCollision && NUMBERED_TABLES.has(cfg.local) && typeof row.number === 'string') {
-      const suffix = String(row.id).replace(/-/g, '').slice(0, 4).toUpperCase();
-      const disambiguatedNumber = `${row.number}-${suffix}`;
-      itemPayload.number = disambiguatedNumber;
-
-      const retry = await sb.from(cfg.remote).upsert([itemPayload], { onConflict: cfg.remotePk });
-      if (!retry.error) {
-        const nowIso = new Date().toISOString();
-        db.prepare(`UPDATE ${cfg.local} SET number = ?, updated_at = ?, synced_at = ? WHERE id = ?`).run(
-          disambiguatedNumber,
-          nowIso,
-          nowIso,
-          row.id
-        );
-        clearSyncFailure(cfg.local, rowId);
-        report.pushed++;
-        continue;
-      }
-      recordSyncFailure(cfg.local, rowId, retry.error.message);
-      report.errors.push(`push ${cfg.remote}#${rowId}: ${retry.error.message}`);
-    } else {
-      recordSyncFailure(cfg.local, rowId, error.message);
-      report.errors.push(`push ${cfg.remote}#${rowId}: ${error.message}`);
+      // ADR-0089 : ni renumérotation ni suppression. Le document reste intact ; son envoi
+      // (et celui de ses lignes et paiements) est suspendu jusqu'à arbitrage.
+      recordConflict({
+        table: cfg.local,
+        recordId: rowId,
+        kind: 'push_number_collision',
+        number: row.number,
+        tenantId,
+        detail: 'Numéro déjà utilisé dans le cloud par un autre document : envoi suspendu, document local inchangé.',
+      });
+      report.errors.push(`Conflit de numérotation ${cfg.remote}#${rowId} (${row.number}) : document conservé localement, arbitrage requis.`);
+      continue;
     }
+
+    recordSyncFailure(cfg.local, rowId, error.message);
+    report.errors.push(`${label}: ${error.message}`);
   }
 }
 
 // ---------------------------------------------------------------------------
 // PUSH
 // ---------------------------------------------------------------------------
+
 async function pushTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: string, report: SyncReport) {
   const cols = localColumns(cfg.local);
   const hasTenant = cols.includes('tenant_id');
@@ -355,20 +439,30 @@ async function pushTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: str
   });
   const markSynced = db.prepare(`UPDATE ${cfg.local} SET synced_at = updated_at WHERE ${cfg.singleton ? 'id = 1' : 'id = ?'} AND updated_at = ?`);
 
-  const quarantined = getQuarantinedIds(cfg.local);
+  // Exclusions appliquées AVANT le LIMIT (ADR-0089) : lignes en quarantaine (≥ 5 échecs),
+  // documents en conflit d'envoi et lignes enfants d'un document en conflit d'envoi.
+  const idExpr = cfg.singleton ? "'1'" : 'CAST(id AS TEXT)';
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (hasTenant) {
+    where.push('tenant_id = ?');
+    params.push(tenantId);
+  }
+  where.push('(synced_at IS NULL OR updated_at > synced_at)');
+  where.push(`${idExpr} NOT IN (SELECT record_id FROM sync_failures WHERE table_name = ? AND attempts >= 5)`);
+  params.push(cfg.local);
+  where.push(`${idExpr} NOT IN (SELECT record_id FROM sync_conflicts WHERE table_name = ? AND kind = 'push_number_collision' AND resolved_at IS NULL)`);
+  params.push(cfg.local);
+  const child = CHILD_PARENT[cfg.local];
+  if (child && cols.includes(child.fk)) {
+    where.push(`(${child.fk} IS NULL OR ${child.fk} NOT IN (SELECT record_id FROM sync_conflicts WHERE table_name = ? AND kind = 'push_number_collision' AND resolved_at IS NULL))`);
+    params.push(child.parent);
+  }
+  const selectBatch = db.prepare(`SELECT * FROM ${cfg.local} WHERE ${where.join(' AND ')} ORDER BY rowid LIMIT ${BATCH}`);
 
   for (let guard = 0; guard < 500; guard++) {
-    const where = hasTenant ? `tenant_id = ? AND ` : '';
-    let rows = db
-      .prepare(`SELECT * FROM ${cfg.local} WHERE ${where}(synced_at IS NULL OR updated_at > synced_at) LIMIT ${BATCH}`)
-      .all(...(hasTenant ? [tenantId] : [])) as Array<Record<string, unknown>>;
+    const rows = selectBatch.all(...params) as Array<Record<string, unknown>>;
     if (rows.length === 0) break;
-
-    // Filtrer les lignes placées en quarantaine après trop d'échecs
-    if (quarantined.size > 0) {
-      rows = rows.filter((r) => !quarantined.has(String(r.id)));
-      if (rows.length === 0) break;
-    }
 
     const payload = rows.map((r) => {
       const o: Record<string, unknown> = {};
@@ -377,10 +471,13 @@ async function pushTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: str
       return o;
     });
 
-    const { error } = await sb.from(cfg.remote).upsert(payload, { onConflict: cfg.remotePk });
+    const label = `push ${cfg.remote}`;
+    const signal = requestSignal(label);
+    const { error } = await sb.from(cfg.remote).upsert(payload, { onConflict: cfg.remotePk }).abortSignal(signal);
+    assertNotTimedOut(signal, label);
     if (error) {
-      // Re-tentative unitaire pour ne pas bloquer les autres lignes
-      await pushRowFallback(sb, cfg, rows, payload, markSynced, report);
+      // Re-tentative unitaire : échecs mis en quarantaine, collisions enregistrées comme conflits
+      await pushRowFallback(sb, cfg, rows, payload, markSynced, report, tenantId);
       if (rows.length < BATCH) break;
       continue;
     }
@@ -401,21 +498,36 @@ async function pushTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: str
 async function pushTombstones(sb: SupabaseClient, tenantId: string, report: SyncReport) {
   const tombs = db.prepare('SELECT table_name, record_id FROM sync_tombstones').all() as Array<{ table_name: string; record_id: string }>;
   if (tombs.length === 0) return;
+  const del = db.prepare('DELETE FROM sync_tombstones WHERE table_name = ? AND record_id = ?');
 
   const byTable = new Map<string, string[]>();
   for (const t of tombs) {
+    if (ACCOUNTING_TABLES.has(t.table_name)) {
+      // ADR-0035 / ADR-0089 : aucune suppression physique distante d'un document comptable.
+      recordConflict({
+        table: t.table_name,
+        recordId: t.record_id,
+        kind: 'tombstone_blocked',
+        tenantId,
+        detail: 'Suppression physique d’un document comptable refusée : suppression distante non effectuée (suppression logique uniquement).',
+      });
+      del.run(t.table_name, t.record_id);
+      continue;
+    }
     const list = byTable.get(t.table_name) ?? [];
     list.push(t.record_id);
     byTable.set(t.table_name, list);
   }
 
-  const del = db.prepare('DELETE FROM sync_tombstones WHERE table_name = ? AND record_id = ?');
   for (const [table, ids] of byTable) {
     const cfg = SYNC_TABLES.find((c) => c.local === table);
     if (!cfg) continue;
     for (let i = 0; i < ids.length; i += BATCH) {
       const chunk = ids.slice(i, i + BATCH);
-      const { error } = await sb.from(cfg.remote).delete().eq('tenant_id', tenantId).in('id', chunk);
+      const label = `delete ${cfg.remote}`;
+      const signal = requestSignal(label);
+      const { error } = await sb.from(cfg.remote).delete().eq('tenant_id', tenantId).in('id', chunk).abortSignal(signal);
+      assertNotTimedOut(signal, label);
       if (error) throw new Error(`delete ${cfg.remote}: ${error.message}`);
       db.transaction(() => chunk.forEach((id) => del.run(table, id)))();
       report.deleted += chunk.length;
@@ -426,11 +538,134 @@ async function pushTombstones(sb: SupabaseClient, tenantId: string, report: Sync
 // ---------------------------------------------------------------------------
 // PULL
 // ---------------------------------------------------------------------------
-async function pullTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: string, report: SyncReport) {
+/**
+ * Applique une ligne distante (LWW). Ne supprime, ne renumérote et ne fusionne aucun document
+ * comptable : une collision de numéro est enregistrée comme conflit (ADR-0089).
+ */
+function makeRowApplier(cfg: SyncTableConfig, tenantId: string, report: SyncReport) {
   const cols = localColumns(cfg.local);
   const snakeToLocal = new Map<string, string>();
   for (const c of cols) snakeToLocal.set(toSnake(c), c);
+  const selectExisting = db.prepare(`SELECT updated_at FROM ${cfg.local} WHERE ${cfg.singleton ? 'id = 1' : 'id = ?'}`);
 
+  return (incoming: Record<string, unknown>): 'applied' | 'skipped' | 'conflict' => {
+    const r = { ...incoming }; // la ligne distante d'origine sert au curseur : jamais modifiée
+    try {
+      if (NUMBERED_TABLES.has(cfg.local) && typeof r.number === 'string' && r.id) {
+        const localDup = db
+          .prepare(`SELECT id FROM ${cfg.local} WHERE number = ? AND id != ? LIMIT 1`)
+          .get(String(r.number), String(r.id)) as { id: string } | undefined;
+        if (localDup) {
+          recordConflict({
+            table: cfg.local,
+            recordId: String(r.id),
+            kind: 'pull_number_collision',
+            otherId: localDup.id,
+            number: String(r.number),
+            tenantId,
+            detail: 'Document distant portant un numéro déjà utilisé localement : non importé, aucune donnée modifiée.',
+          });
+          return 'conflict';
+        }
+      }
+
+      // Anti-duplication clients & services (comportement inchangé) : un enregistrement local de même
+      // LOWER(TRIM(name)) pour ce tenant reçoit la mise à jour au lieu de créer un doublon.
+      if ((cfg.local === 'clients' || cfg.local === 'services') && typeof r.name === 'string' && r.name.trim() !== '') {
+        const rawName = String(r.name).trim().toLowerCase();
+        const localNameDup = db
+          .prepare(`SELECT id FROM ${cfg.local} WHERE LOWER(TRIM(name)) = ? AND tenant_id = ? AND deletedAt IS NULL LIMIT 1`)
+          .get(rawName, tenantId) as { id: string } | undefined;
+        if (localNameDup && localNameDup.id !== String(r.id)) {
+          r.id = localNameDup.id;
+        }
+      }
+
+      const remoteUpdated = toIso(r.updated_at) ?? toIso(r.server_updated_at) ?? new Date().toISOString();
+      const existing = (cfg.singleton ? selectExisting.get() : selectExisting.get(r.id)) as { updated_at: string | null } | undefined;
+      if (existing?.updated_at && toIso(existing.updated_at)! >= remoteUpdated) {
+        return 'skipped'; // le local est plus récent (ou identique) : Last-Write-Wins
+      }
+
+      const values: Record<string, unknown> = {};
+      for (const [snake, val] of Object.entries(r)) {
+        const localCol = snakeToLocal.get(snake);
+        if (!localCol || localCol === 'synced_at' || snake === 'server_updated_at') continue;
+        if (cfg.singleton && localCol === 'id') continue;
+        values[localCol] = val;
+      }
+      if (cfg.singleton) values.id = 1;
+      values.updated_at = remoteUpdated;
+      values.synced_at = remoteUpdated;
+
+      const names = Object.keys(values);
+      const sql = `INSERT INTO ${cfg.local} (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})
+        ON CONFLICT(id) DO UPDATE SET ${names.filter((n) => n !== 'id').map((n) => `${n} = excluded.${n}`).join(', ')}`;
+      db.prepare(sql).run(...names.map((n) => values[n] ?? null));
+      clearSyncFailure(cfg.local, String(r.id ?? '1'));
+      return 'applied';
+    } catch (e: unknown) {
+      // Contrainte : on isole la ligne en erreur dans sync_failures sans bloquer le reste de la table
+      const errMsg = getErrorMessage(e);
+      recordSyncFailure(cfg.local, String(r.id ?? '1'), errMsg);
+      report.errors.push(`pull ${cfg.local}#${String(r.id ?? r.tenant_id)}: ${errMsg}`);
+      return 'skipped';
+    }
+  };
+}
+
+/** Réimporte les documents distants dont le conflit d'import a été arbitré, avec leurs lignes et paiements. */
+async function replayResolvedPullConflicts(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: string, report: SyncReport) {
+  if (!NUMBERED_TABLES.has(cfg.local)) return;
+  const pending = db
+    .prepare("SELECT record_id FROM sync_conflicts WHERE table_name = ? AND kind = 'pull_number_collision' AND resolved_at IS NOT NULL AND replayed_at IS NULL")
+    .all(cfg.local) as Array<{ record_id: string }>;
+  if (pending.length === 0) return;
+
+  const applyParent = makeRowApplier(cfg, tenantId, report);
+  const markReplayed = db.prepare("UPDATE sync_conflicts SET replayed_at = ? WHERE table_name = ? AND record_id = ? AND kind = 'pull_number_collision'");
+  for (let i = 0; i < pending.length; i += BATCH) {
+    const ids = pending.slice(i, i + BATCH).map((p) => p.record_id);
+    const label = `réimport ${cfg.remote}`;
+    const signal = requestSignal(label);
+    const { data, error } = await sb.from(cfg.remote).select('*').eq('tenant_id', tenantId).in(cfg.remotePk, ids).abortSignal(signal);
+    assertNotTimedOut(signal, label);
+    if (error) throw new Error(`${label}: ${error.message}`);
+    const replayed: string[] = [];
+    db.transaction(() => {
+      for (const r of (data ?? []) as Array<Record<string, unknown>>) {
+        if (applyParent(r) === 'applied') {
+          report.pulled++;
+          replayed.push(String(r.id));
+          markReplayed.run(new Date().toISOString(), cfg.local, String(r.id));
+        }
+      }
+    })();
+    if (replayed.length === 0) continue;
+
+    for (const [childTable, rel] of Object.entries(CHILD_PARENT)) {
+      if (rel.parent !== cfg.local) continue;
+      const childCfg = SYNC_TABLES.find((c) => c.local === childTable);
+      if (!childCfg) continue;
+      const childLabel = `réimport ${childCfg.remote}`;
+      const childSignal = requestSignal(childLabel);
+      const childRes = await sb.from(childCfg.remote).select('*').eq('tenant_id', tenantId).in(rel.remoteFk, replayed).abortSignal(childSignal);
+      assertNotTimedOut(childSignal, childLabel);
+      if (childRes.error) throw new Error(`${childLabel}: ${childRes.error.message}`);
+      const applyChild = makeRowApplier(childCfg, tenantId, report);
+      db.transaction(() => {
+        for (const r of (childRes.data ?? []) as Array<Record<string, unknown>>) {
+          if (applyChild(r) === 'applied') report.pulled++;
+        }
+      })();
+    }
+  }
+}
+
+async function pullTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: string, report: SyncReport) {
+  await replayResolvedPullConflicts(sb, cfg, tenantId, report);
+
+  const applyRow = makeRowApplier(cfg, tenantId, report);
   const cursorKey = `pull:${cfg.local}:${tenantId}`;
   let cursor = parseCursor(getMeta(cursorKey));
 
@@ -451,114 +686,20 @@ async function pullTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: str
       }
     }
 
-    const { data, error } = await q;
+    const label = `pull ${cfg.remote}`;
+    const signal = requestSignal(label);
+    const { data, error } = await q.abortSignal(signal);
+    assertNotTimedOut(signal, label);
     if (error) throw new Error(`pull ${cfg.remote}: ${error.message}`);
     const rows = (data ?? []) as Array<Record<string, unknown>>;
     if (rows.length === 0) break;
 
-    const selectExisting = db.prepare(`SELECT updated_at FROM ${cfg.local} WHERE ${cfg.singleton ? 'id = 1' : 'id = ?'}`);
-
-    const tx = db.transaction(() => {
+    db.transaction(() => {
       for (const r of rows) {
-        try {
-          // Garde-fou métier : ignorer toute facture fantôme à 0 FCFA (ex: FAC-066/GM/2026)
-          if (
-            cfg.local === 'invoices' &&
-            (Number(r.total ?? 0) <= 0 || String(r.number ?? '').startsWith('FAC-066/GM/2026'))
-          ) {
-            if (r.id) {
-              try {
-                db.prepare(
-                  'INSERT OR IGNORE INTO sync_tombstones (table_name, record_id) VALUES (?, ?)'
-                ).run('invoices', String(r.id));
-              } catch {
-                // Non bloquant
-              }
-            }
-            report.skipped++;
-            continue;
-          }
-
-          // Anti-duplication documentaire : si un document local possède déjà le même numéro canonique
-          // (sans suffixe de collision -XXXX) avec un ID différent, on ignore le doublon distant
-          // et on programme sa suppression sur Supabase via sync_tombstones.
-          if (NUMBERED_TABLES.has(cfg.local) && typeof r.number === 'string' && r.id) {
-            const rawNum = String(r.number).trim();
-            const baseNum = rawNum.replace(/-[0-9A-Fa-f]{4}$/i, '');
-            const hasSuffix = rawNum !== baseNum;
-            const localDup = db
-              .prepare(
-                `SELECT id, number FROM ${cfg.local} WHERE id != ? AND (number = ? OR number LIKE ? || '-%') AND deletedAt IS NULL LIMIT 1`
-              )
-              .get(String(r.id), baseNum, baseNum) as { id: string; number: string } | undefined;
-
-            if (localDup || hasSuffix) {
-              if (localDup) {
-                try {
-                  db.prepare(
-                    'INSERT OR IGNORE INTO sync_tombstones (table_name, record_id) VALUES (?, ?)'
-                  ).run(cfg.local, String(r.id));
-                } catch {
-                  // Non bloquant
-                }
-                report.skipped++;
-                continue;
-              }
-              // Si aucun doublon local n'existe mais que le numéro distant avait un suffixe -XXXX, on normalise son numéro
-              r.number = baseNum;
-            }
-          }
-
-          // Anti-duplication clients & services : si un enregistrement local possède déjà le même LOWER(TRIM(name))
-          // pour ce tenant, on réassigne l'ID entrant vers l'ID local pour faire un UPDATE sur l'enregistrement existant
-          // au lieu de créer un doublon avec un ID différent.
-          if ((cfg.local === 'clients' || cfg.local === 'services') && typeof r.name === 'string' && r.name.trim() !== '') {
-            const rawName = String(r.name).trim().toLowerCase();
-            const localNameDup = db
-              .prepare(
-                `SELECT id FROM ${cfg.local} WHERE LOWER(TRIM(name)) = ? AND tenant_id = ? AND deletedAt IS NULL LIMIT 1`
-              )
-              .get(rawName, tenantId) as { id: string } | undefined;
-
-            if (localNameDup && localNameDup.id !== String(r.id)) {
-              r.id = localNameDup.id;
-            }
-          }
-
-          const remoteUpdated = toIso(r.updated_at) ?? toIso(r.server_updated_at) ?? new Date().toISOString();
-          const existing = (cfg.singleton ? selectExisting.get() : selectExisting.get(r.id)) as { updated_at: string | null } | undefined;
-          if (existing?.updated_at && toIso(existing.updated_at)! >= remoteUpdated) {
-            report.skipped++;
-            continue; // le local est plus récent (ou identique) : Last-Write-Wins
-          }
-
-          const values: Record<string, unknown> = {};
-          for (const [snake, val] of Object.entries(r)) {
-            const localCol = snakeToLocal.get(snake);
-            if (!localCol || localCol === 'synced_at' || snake === 'server_updated_at') continue;
-            if (cfg.singleton && localCol === 'id') continue;
-            values[localCol] = val;
-          }
-          if (cfg.singleton) values.id = 1;
-          values.updated_at = remoteUpdated;
-          values.synced_at = remoteUpdated;
-
-          const names = Object.keys(values);
-          const sql = `INSERT INTO ${cfg.local} (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})
-            ON CONFLICT(id) DO UPDATE SET ${names.filter((n) => n !== 'id').map((n) => `${n} = excluded.${n}`).join(', ')}`;
-          db.prepare(sql).run(...names.map((n) => values[n] ?? null));
-          clearSyncFailure(cfg.local, String(r.id ?? '1'));
-          report.pulled++;
-        } catch (e: unknown) {
-          // Contrainte : on isole la ligne en erreur dans sync_failures sans bloquer le reste de la table
-          report.skipped++;
-          const errMsg = getErrorMessage(e);
-          recordSyncFailure(cfg.local, String(r.id ?? '1'), errMsg);
-          report.errors.push(`pull ${cfg.local}#${String(r.id ?? r.tenant_id)}: ${errMsg}`);
-        }
+        if (applyRow(r) === 'applied') report.pulled++;
+        else report.skipped++;
       }
-    });
-    tx();
+    })();
 
     const last = rows[rows.length - 1];
     const lastTs = toIso(last.server_updated_at) ?? toIso(last.updated_at) ?? new Date().toISOString();
@@ -682,95 +823,23 @@ export async function syncWithCloud(
 
   lock.isSyncRunning = true;
   const syncStartTime = Date.now();
+  syncDeadline = syncStartTime + timeouts.totalMs;
   try {
     const sb = clientWithToken(accessToken);
     const ctx = await withTimeout(resolveContext(sb, accessToken), 15000, 'contexte');
     const report: SyncReport = { status: 'completed', tenantId: ctx.tenantId, pushed: 0, pulled: 0, deleted: 0, skipped: 0, errors: [] };
 
     // Dérive d'horloge et diagnostic d'isolation tenant
-    const drift = await measureClockDrift();
+    const drift = await withTimeout(measureClockDrift(), timeouts.requestMs, 'horloge').catch(() => null);
     if (drift !== null && Math.abs(drift) > 120_000) {
       report.errors.push(`Avertissement : Dérive d'horloge de ${Math.round(drift / 1000)}s détectée avec le serveur cloud.`);
     }
     checkTenantIsolation();
+    ensureSyncConflictsTable(db);
 
-    // Nettoyage préventif des factures fantômes à 0 FCFA (ex: FAC-066/GM/2026) avant push/pull
-    try {
-      const ghostInvoices = db
-        .prepare("SELECT id FROM invoices WHERE total <= 0 OR number LIKE 'FAC-066%/2026%'")
-        .all() as Array<{ id: string }>;
-      if (ghostInvoices.length > 0) {
-        const insertTombstone = db.prepare(
-          'INSERT OR IGNORE INTO sync_tombstones (table_name, record_id) VALUES (?, ?)'
-        );
-        const deleteItems = db.prepare('DELETE FROM invoice_items WHERE invoiceId = ?');
-        const deleteInvoice = db.prepare('DELETE FROM invoices WHERE id = ?');
-        db.transaction(() => {
-          for (const g of ghostInvoices) {
-            insertTombstone.run('invoices', g.id);
-            deleteItems.run(g.id);
-            deleteInvoice.run(g.id);
-          }
-          db.prepare(
-            "DELETE FROM audit_logs WHERE details LIKE '%FAC-066/GM/2026%' OR entityId IN (" +
-              ghostInvoices.map(() => '?').join(',') +
-              ')'
-          ).run(...ghostInvoices.map((g) => g.id));
-          db.prepare(
-            "UPDATE sequences SET current_value = 65 WHERE name = 'invoice' AND last_year = 2026 AND current_value > 65"
-          ).run();
-        })();
-      }
-
-      // Déduplication locale des documents à suffixe de collision (-XXXX) lorsqu'un document canonique existe déjà
-      for (const tbl of ['invoices', 'quotes', 'credit_notes'] as const) {
-        const suffixedRows = db
-          .prepare(`SELECT id, number FROM ${tbl} WHERE number GLOB '*-[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]'`)
-          .all() as Array<{ id: string; number: string }>;
-        if (suffixedRows.length > 0) {
-          db.transaction(() => {
-            for (const sr of suffixedRows) {
-              const baseNum = sr.number.replace(/-[0-9A-Fa-f]{4}$/i, '');
-              const canonical = db
-                .prepare(`SELECT id FROM ${tbl} WHERE id != ? AND number = ? LIMIT 1`)
-                .get(sr.id, baseNum) as { id: string } | undefined;
-              if (canonical) {
-                db.prepare('INSERT OR IGNORE INTO sync_tombstones (table_name, record_id) VALUES (?, ?)').run(tbl, sr.id);
-                if (tbl === 'invoices') {
-                  const canonicalItems = (db.prepare('SELECT COUNT(1) as c FROM invoice_items WHERE invoiceId = ?').get(canonical.id) as { c: number })?.c || 0;
-                  if (canonicalItems === 0) {
-                    db.prepare('UPDATE invoice_items SET invoiceId = ? WHERE invoiceId = ?').run(canonical.id, sr.id);
-                  } else {
-                    db.prepare('DELETE FROM invoice_items WHERE invoiceId = ?').run(sr.id);
-                  }
-                  db.prepare('DELETE FROM payments WHERE invoiceId = ?').run(sr.id);
-                  db.prepare('DELETE FROM ledger_entries WHERE linkedInvoiceId = ?').run(sr.id);
-                } else if (tbl === 'quotes') {
-                  const canonicalItems = (db.prepare('SELECT COUNT(1) as c FROM quote_items WHERE quoteId = ?').get(canonical.id) as { c: number })?.c || 0;
-                  if (canonicalItems === 0) {
-                    db.prepare('UPDATE quote_items SET quoteId = ? WHERE quoteId = ?').run(canonical.id, sr.id);
-                  } else {
-                    db.prepare('DELETE FROM quote_items WHERE quoteId = ?').run(sr.id);
-                  }
-                } else if (tbl === 'credit_notes') {
-                  const canonicalItems = (db.prepare('SELECT COUNT(1) as c FROM credit_note_items WHERE creditNoteId = ?').get(canonical.id) as { c: number })?.c || 0;
-                  if (canonicalItems === 0) {
-                    db.prepare('UPDATE credit_note_items SET creditNoteId = ? WHERE creditNoteId = ?').run(canonical.id, sr.id);
-                  } else {
-                    db.prepare('DELETE FROM credit_note_items WHERE creditNoteId = ?').run(sr.id);
-                  }
-                }
-                db.prepare(`DELETE FROM ${tbl} WHERE id = ?`).run(sr.id);
-              } else {
-                db.prepare(`UPDATE ${tbl} SET number = ? WHERE id = ?`).run(baseNum, sr.id);
-              }
-            }
-          })();
-        }
-      }
-    } catch {
-      // Non bloquant
-    }
+    // (Mission 06, ADR-0089) Plus aucun « nettoyage » ici : la synchronisation ne supprime,
+    // ne renumérote et ne fait reculer aucune donnée comptable. Les anomalies sont signalées
+    // (sync_conflicts, scripts/diagnose-invoices-without-lines.ts) et arbitrées par un humain.
 
     // 0) Comptes Cloud en attente (membres créés hors-ligne sur le Desktop)
     if (ctx.role === 'admin') {
@@ -807,19 +876,21 @@ export async function syncWithCloud(
 
     // 3) Canal descendant Hub (annonces et drapeaux de fonctionnalités - H1)
     try {
-      await pullHubChannel(sb, ctx.tenantId, report);
+      await withTimeout(pullHubChannel(sb, ctx.tenantId, report), timeouts.requestMs, 'canal Hub');
     } catch (e: unknown) {
       report.errors.push(getErrorMessage(e));
     }
 
+    report.conflicts = countOpenConflicts();
     setMeta('last_sync_at', new Date().toISOString());
 
     // Télémétrie technique Hub (best-effort, non-bloquante)
     const durationMs = Date.now() - syncStartTime;
-    await sendSyncTelemetry(sb, report, durationMs);
+    await withTimeout(sendSyncTelemetry(sb, report, durationMs), timeouts.requestMs, 'télémétrie').catch(() => {});
 
     return report;
   } finally {
+    syncDeadline = 0;
     lock.lastSyncTimestamp = Date.now();
     lock.isSyncRunning = false;
   }

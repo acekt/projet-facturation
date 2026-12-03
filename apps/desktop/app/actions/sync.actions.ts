@@ -9,6 +9,7 @@ import {
   type SyncReport,
 } from '@/lib/sync/CloudSyncService';
 import type { ActionResponse } from '@/lib/types/api';
+import { isCloudSyncEnabled } from '@/lib/cloud/cloudSyncPreference';
 import { getErrorMessage } from '@/lib/utils/action-error';
 
 // Verrou anti-concurrence et cooldown serveur (synchronisés avec globalThis)
@@ -16,7 +17,7 @@ let isSyncRunning = false;
 let lastSyncTimestamp = 0;
 let seenResetVersion = 0;
 
-function skippedSyncResponse(reason: 'already_running' | 'cooldown'): ActionResponse<SyncReport> {
+function skippedSyncResponse(reason: 'already_running' | 'cooldown' | 'disabled'): ActionResponse<SyncReport> {
   return {
     success: true,
     data: {
@@ -42,6 +43,11 @@ export async function runCloudSync(
   accessToken: string,
   options?: { force?: boolean }
 ): Promise<ActionResponse<SyncReport>> {
+  // Réglage du poste (2026-11-23) : synchronisation Cloud désactivée → aucun contact avec Supabase.
+  if (!isCloudSyncEnabled()) {
+    return skippedSyncResponse('disabled');
+  }
+
   const actionLock = getActionSyncLockState();
   const serviceLock = getCloudSyncLockState();
 

@@ -13,6 +13,7 @@ const COOLDOWN_MS = 60_000;       // 1 minute de cooldown minimal côté client
 // Verrous module-level survivant aux remontages React.StrictMode et transitions de pages
 let globalIsSyncing = false;
 let globalLastSyncAt = 0;
+let globalLastConflictCount = 0;
 
 interface SyncRunnerWindow extends Window {
   __facturierSyncRunnerActive?: boolean;
@@ -23,7 +24,7 @@ interface SyncRunnerWindow extends Window {
  *  - différé au démarrage de 8 secondes pour garantir un premier affichage sans contention Next.js ;
  *  - à la reconnexion réseau, puis toutes les 5 min (avec cooldown minimal de 60s) ;
  *  - rafraîchit l'UI quand des données ont été reçues du Cloud.
- * Hors-ligne ou sans session Cloud : silencieux (mode local-first).
+ * Hors-ligne, sans session Cloud ou synchronisation désactivée sur ce poste : silencieux (mode local-first).
  */
 export function CloudSyncRunner() {
   const userId = useStore(state => state.user?.id)
@@ -51,6 +52,8 @@ export function CloudSyncRunner() {
     isSyncingRef.current = true;
 
     try {
+      // Synchronisation Cloud désactivée sur ce poste (réglage du 2026-11-23) : aucun contact avec Supabase.
+      if (!(await supabaseSession.ensureEnabled())) return;
       const { data } = await supabaseSession.client.auth.getSession();
       const token = data.session?.access_token;
       if (!token) return;
@@ -72,6 +75,17 @@ export function CloudSyncRunner() {
       if (r.status === "skipped") {
         return;
       }
+
+      // Conflits de synchronisation (ADR-0089) : toujours signalés, même en synchronisation
+      // silencieuse, mais une seule fois par nombre de conflits (pas de répétition toutes les 5 min).
+      const conflicts = r.conflicts ?? 0;
+      if (conflicts > 0 && conflicts !== globalLastConflictCount) {
+        toast.warning(
+          `Synchronisation : ${conflicts} conflit(s) de numérotation à arbitrer. Aucun document n'a été modifié ni supprimé.`,
+          { duration: 10000 }
+        );
+      }
+      globalLastConflictCount = conflicts;
 
       if (r.errors.length) console.warn("[CloudSync] Avertissements:", r.errors);
       if (r.pulled > 0 || r.deleted > 0) {

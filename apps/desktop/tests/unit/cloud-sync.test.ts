@@ -22,6 +22,7 @@ vi.mock('@/lib/api/auth', () => ({
 
 vi.mock('@/lib/auth/supabaseSession', () => ({
   supabaseSession: {
+    ensureEnabled: async () => true,
     client: {
       auth: {
         getSession: mockGetSupabaseSession,
@@ -48,6 +49,7 @@ import {
   SYNC_COOLDOWN_MS,
 } from '@/lib/sync/CloudSyncService';
 import { runCloudSync } from '@/app/actions/sync.actions';
+import { setCloudSyncEnabled } from '@/lib/cloud/cloudSyncPreference';
 import { CloudSyncRunner } from '@/components/cloud-sync-runner';
 import { FallbackError } from '@/components/providers';
 import {
@@ -108,6 +110,8 @@ describe('CloudSync — Verrou Anti-Concurrence, Cooldown, Démarrage Différé 
     vi.clearAllMocks();
     ensureSyncSchema(db);
     resetCloudSyncLockForTests();
+    // Désactivée par défaut sur un poste (réglage du 2026-11-23) : ces tests portent sur la synchronisation.
+    setCloudSyncEnabled(true);
     window.sessionStorage.clear();
     delete (window as Window & { __facturierSyncRunnerActive?: boolean }).__facturierSyncRunnerActive;
 

@@ -8,6 +8,7 @@ import { logAudit } from '@/lib/api/audit';
 import { SetupService } from '@/lib/services/SetupService';
 import { EnrollmentService, type IEnrollmentInput } from '@/lib/services/EnrollmentService';
 import { provisionCloudAccount } from '@/lib/sync/CloudSyncService';
+import { isCloudSyncEnabled, setCloudSyncEnabled } from '@/lib/cloud/cloudSyncPreference';
 import type { SessionResponse } from '@/lib/types/api';
 import { z } from 'zod';
 import type { ActionResponse } from '@/lib/types/api';
@@ -37,16 +38,22 @@ export async function setupApp(data: z.infer<typeof setupSchema>): Promise<Actio
     logAudit('CREATE', 'user', userId, JSON.stringify({ action: 'FIRST_RUN_SETUP', companyName: validData.companyName, adminEmail: cleanEmail, username: cleanUsername }), userId, cleanName, tenantId);
 
     // Provisioning Cloud (Auth + tenant + profil admin). Non bloquant : repris à la 1ère sync si hors-ligne.
-    const cloud = await provisionCloudAccount({
-      email: cleanEmail,
-      password: validData.password,
-      name: cleanName,
-      phone: validData.phone || null,
-      companyName: validData.companyName,
-      localTenantId: tenantId,
-    });
-    console.log(`[Setup] Provisioning Cloud : ${cloud.status}`);
-    const effectiveTenantId = cloud.tenantId || tenantId;
+    // Réglage du poste (2026-11-23) : rien n'est envoyé au Cloud tant que la synchronisation est désactivée.
+    let effectiveTenantId = tenantId;
+    if (isCloudSyncEnabled()) {
+      const cloud = await provisionCloudAccount({
+        email: cleanEmail,
+        password: validData.password,
+        name: cleanName,
+        phone: validData.phone || null,
+        companyName: validData.companyName,
+        localTenantId: tenantId,
+      });
+      console.log(`[Setup] Provisioning Cloud : ${cloud.status}`);
+      effectiveTenantId = cloud.tenantId || tenantId;
+    } else {
+      console.log('[Setup] Synchronisation Cloud désactivée sur ce poste : aucun compte Cloud créé.');
+    }
 
     const sessionData = JSON.stringify({
       userId: userId,
@@ -94,7 +101,10 @@ export async function setupApp(data: z.infer<typeof setupSchema>): Promise<Actio
  */
 export async function enrollExistingTenant(input: IEnrollmentInput): Promise<ActionResponse<SessionResponse>> {
   try {
+    // Rattachement explicite à une organisation Cloud existante : ce choix de l'utilisateur suppose le Cloud,
+    // la synchronisation est donc activée sur ce poste une fois le rattachement réussi.
     const result = await EnrollmentService.enrollWithCloudTenant(input);
+    setCloudSyncEnabled(true, result.cleanName);
 
     const sessionData = JSON.stringify({
       userId: result.userId,

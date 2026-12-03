@@ -11,6 +11,7 @@ import { useShallow } from "zustand/react/shallow"
 import { toast } from "sonner"
 import { updateSettings } from "@/app/actions/settings.actions"
 import { UpdateManager } from "@/components/features/settings/UpdateManager"
+import { CloudSyncSettingsCard } from "@/components/features/settings/CloudSyncSettingsCard"
 import { CompanySettingsTab } from "@/components/features/settings/CompanySettingsTab"
 import { BillingSettingsTab } from "@/components/features/settings/BillingSettingsTab"
 import { BankSettingsTab } from "@/components/features/settings/BankSettingsTab"
@@ -189,7 +190,7 @@ export function SettingsPage() {
               {hasSecurityErrors && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-destructive animate-pulse" />}
             </TabsTrigger>
             <TabsTrigger value="system" className="rounded-lg px-6 relative cursor-pointer">
-              Mises à jour
+              Système
             </TabsTrigger>
           </TabsList>
         </div>
@@ -235,6 +236,7 @@ export function SettingsPage() {
           </TabsContent>
 
           <TabsContent value="system" className="mt-0 outline-none">
+            <CloudSyncSettingsCard isAdmin={isAdmin} />
             <UpdateManager />
           </TabsContent>
         </div>
