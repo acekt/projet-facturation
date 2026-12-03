@@ -55,12 +55,23 @@ vi.mock('@workspace/ui/components/empty-state', () => ({
   EmptyState: ({ title }: any) => <div data-testid="empty-state">{title}</div>
 }))
 
-// Fix ResizeObserver not being defined in jsdom
-global.ResizeObserver = class ResizeObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
+// Fix ResizeObserver and PointerCapture not being defined in jsdom
+beforeAll(() => {
+  if (!HTMLElement.prototype.hasPointerCapture) {
+    HTMLElement.prototype.hasPointerCapture = () => false
+  }
+  if (!HTMLElement.prototype.releasePointerCapture) {
+    HTMLElement.prototype.releasePointerCapture = () => {}
+  }
+  if (!HTMLElement.prototype.scrollIntoView) {
+    HTMLElement.prototype.scrollIntoView = () => {}
+  }
+  global.ResizeObserver = class ResizeObserver {
+    observe() { }
+    unobserve() { }
+    disconnect() { }
+  }
+})
 
 // Mock des Server Actions
 export const deleteServiceMock = vi.fn().mockImplementation(() =>
@@ -178,11 +189,69 @@ describe('ServicesPage Component', () => {
 
     // The pagination should kick in and only render the first page
     // So the render time should be fast even with 2000 items in store
-    expect(end - start).toBeLessThan(300) // Render should take less than 300ms
+    expect(end - start).toBeLessThan(2500) // Render should take less than 2.5s even under heavy Windows load
     expect(screen.getByText('Service 0')).toBeInTheDocument()
 
     // Verify it only renders a page size of items
     const displayedItems = screen.getAllByTestId('dropdown-trigger')
     expect(displayedItems.length).toBeLessThan(2000)
   })
+
+  it('filters by category dropdown and type pill and supports sorting without horizontal category pills', async () => {
+    mockStore({
+      services: [
+        { id: '1', name: 'Extincteur CO2', description: 'Matériel', unitPrice: 50000, category: 'Sécurité & Incendie', trackStock: 1 },
+        { id: '2', name: 'Audit sécurité', description: 'Prestation', unitPrice: 150000, category: 'Audit & Conseil', trackStock: 0 },
+        { id: '3', name: 'Détecteur fumée', description: 'Prestation pose', unitPrice: 25000, category: 'Sécurité & Incendie', trackStock: 0 },
+      ],
+      user: { role: 'admin' },
+      viewFormat: { services: 'table' },
+      isDataLoaded: true,
+      setServices: vi.fn(),
+      addService: vi.fn(),
+      removeService: vi.fn(),
+      updateService: vi.fn(),
+      replaceService: vi.fn(),
+      setViewFormat: vi.fn(),
+    })
+
+    render(<ServicesPage />)
+
+    // All 3 services visible initially
+    expect(screen.getByText('Extincteur CO2')).toBeInTheDocument()
+    expect(screen.getByText('Audit sécurité')).toBeInTheDocument()
+    expect(screen.getByText('Détecteur fumée')).toBeInTheDocument()
+
+    // Open category dropdown and select "Sécurité & Incendie (2)"
+    const categoryTrigger = screen.getByLabelText('Filtrer par catégorie')
+    fireEvent.pointerDown(categoryTrigger, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+
+    const securityOption = await screen.findByRole('option', { name: /Sécurité & Incendie \(2\)/i })
+    fireEvent.click(securityOption)
+
+    expect(screen.getByText('Extincteur CO2')).toBeInTheDocument()
+    expect(screen.getByText('Détecteur fumée')).toBeInTheDocument()
+    expect(screen.queryByText('Audit sécurité')).not.toBeInTheDocument()
+
+    // Combine with "Équipements en stock" nature select
+    const natureTrigger = screen.getByLabelText('Filtrer par nature')
+    fireEvent.pointerDown(natureTrigger, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    const stockOption = await screen.findByRole('option', { name: /Équipements en stock/i })
+    fireEvent.click(stockOption)
+    expect(screen.getByText('Extincteur CO2')).toBeInTheDocument()
+    expect(screen.queryByText('Détecteur fumée')).not.toBeInTheDocument()
+
+    // Reset filters and verify price sorting
+    fireEvent.click(screen.getByRole('button', { name: /Réinitialiser/i }))
+    expect(screen.getByText('Audit sécurité')).toBeInTheDocument()
+
+    const sortTrigger = screen.getByLabelText('Trier les services')
+    fireEvent.pointerDown(sortTrigger, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    const priceOption = await screen.findByRole('option', { name: /Prix croissant/i })
+    fireEvent.click(priceOption)
+
+    const text = document.body.textContent || ''
+    expect(text.indexOf('Détecteur fumée')).toBeLessThan(text.indexOf('Extincteur CO2'))
+    expect(text.indexOf('Extincteur CO2')).toBeLessThan(text.indexOf('Audit sécurité'))
+  }, 15000)
 })

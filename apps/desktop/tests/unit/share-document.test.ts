@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ShareService } from '../../lib/services/ShareService';
+import { formatCurrency } from '../../lib/utils';
 import fs from 'fs';
 import path from 'path';
 
@@ -156,6 +157,28 @@ describe('ShareService', () => {
       );
       expect(subject).toBe('Facture N° FAC-005/GM/2026 — Global Maintenance');
     });
+
+    it('should generate email HTML with financial table and without duplicate amounts in text paragraphs', () => {
+      const emailHtml = ShareService.generateDocumentEmailHtml(
+        sampleInvoice,
+        'invoice',
+        'Global Maintenance'
+      );
+
+      // Le tableau récapitulatif HTML doit contenir les montants
+      expect(emailHtml).toContain('Montant Net HT');
+      expect(emailHtml).toContain('Total TTC');
+      expect(emailHtml).toContain(formatCurrency(1000000));
+      expect(emailHtml).toContain(formatCurrency(1190000));
+      expect(emailHtml).toContain('Reste à payer');
+
+      // Les paragraphes <p> ne doivent pas dupliquer ces lignes brutes
+      expect(emailHtml).not.toContain('<p style="margin: 0 0 8px 0; color: #1e293b; font-size: 14px; line-height: 1.5;">Montant Net HT :');
+      expect(emailHtml).not.toContain('<p style="margin: 0 0 8px 0; color: #1e293b; font-size: 14px; line-height: 1.5;">CSS (1%) :');
+      expect(emailHtml).not.toContain('<p style="margin: 0 0 8px 0; color: #1e293b; font-size: 14px; line-height: 1.5;">TVA (18%) :');
+      expect(emailHtml).not.toContain('<p style="margin: 0 0 8px 0; color: #1e293b; font-size: 14px; line-height: 1.5;">Montant Total TTC :');
+      expect(emailHtml).not.toContain('<p style="margin: 0 0 8px 0; color: #1e293b; font-size: 14px; line-height: 1.5;">Reste à payer :');
+    });
   });
 
   describe('generateWhatsAppLink', () => {
@@ -186,6 +209,13 @@ describe('ShareService', () => {
       const fullscreenPath = path.resolve(__dirname, '../../components/fullscreen-document-viewer.tsx');
       const fullscreenContent = fs.readFileSync(fullscreenPath, 'utf8');
       expect(fullscreenContent).toContain('ShareDocumentModal');
+    });
+
+    it('should replace /logo.png with Base64 Data URI in buildPrintHtml to prevent broken image in PDF', async () => {
+      const { buildPrintHtml } = await import('../../lib/electron-print');
+      const html = buildPrintHtml('<div class="doc-a4"><img src="/logo.png" alt="Logo" /></div>', false);
+      expect(html).not.toContain('src="/logo.png"');
+      expect(html).toContain('data:image/png;base64,');
     });
   });
 });

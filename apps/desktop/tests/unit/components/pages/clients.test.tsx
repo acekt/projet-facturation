@@ -54,6 +54,15 @@ vi.mock('@workspace/ui/components/pagination-custom', () => ({
 vi.mock('@workspace/ui/components/empty-state', () => ({
   EmptyState: ({ title }: any) => <div data-testid="empty-state">{title}</div>
 }))
+vi.mock('@workspace/ui/components/select', () => ({
+  Select: ({ children }: any) => <div data-testid="select-root">{children}</div>,
+  SelectTrigger: ({ children, 'aria-label': ariaLabel }: any) => (
+    <button data-testid="select-trigger" aria-label={ariaLabel}>{children}</button>
+  ),
+  SelectValue: ({ placeholder }: any) => <span>{placeholder}</span>,
+  SelectContent: ({ children }: any) => <div data-testid="select-content">{children}</div>,
+  SelectItem: ({ children, value }: any) => <div data-testid={`select-item-${value}`}>{children}</div>,
+}))
 
 // Fix ResizeObserver not being defined in jsdom
 global.ResizeObserver = class ResizeObserver {

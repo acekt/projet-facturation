@@ -34,7 +34,11 @@ vi.mock('@workspace/ui/components/select', () => ({
       {children}
     </div>
   ),
-  SelectTrigger: ({ children, className }: any) => <button data-testid="select-trigger" className={className}>{children}</button>,
+  SelectTrigger: ({ children, className, 'aria-label': ariaLabel }: any) => (
+    <button data-testid="select-trigger" aria-label={ariaLabel} className={className}>
+      {children}
+    </button>
+  ),
   SelectValue: ({ placeholder }: any) => <span>{placeholder}</span>,
   SelectContent: ({ children }: any) => <div data-testid="select-content">{children}</div>,
   SelectItem: ({ children, value }: any) => <div data-testid={`select-item-${value}`} data-value={value}>{children}</div>,
@@ -152,13 +156,29 @@ describe('InvoicesPage Component', () => {
     expect(screen.getByText('Total Gabon SA')).toBeInTheDocument();
   });
 
-  it('affiche les filtres unifiés d accès rapide pour la sélection des états', () => {
+  it('affiche les filtres unifiés par liste déroulante pour la sélection des états', () => {
     render(<InvoicesPage onCreateInvoice={vi.fn()} onEditInvoice={vi.fn()} />);
 
-    expect(screen.getByText(/Toutes/i)).toBeInTheDocument();
-    expect(screen.getByText(/À encaisser/i)).toBeInTheDocument();
-    expect(screen.getByText('Payées')).toBeInTheDocument();
-    expect(screen.getByText('En retard')).toBeInTheDocument();
-    expect(screen.getByText('Annulées')).toBeInTheDocument();
+    const statusTrigger = screen.getByLabelText('Filtrer par statut');
+    expect(statusTrigger).toBeInTheDocument();
+    expect(screen.getByText('Toutes (2)')).toBeInTheDocument();
+    expect(screen.getByText('Brouillons (0)')).toBeInTheDocument();
+    expect(screen.getByText('À encaisser (1)')).toBeInTheDocument();
+    expect(screen.getByText('Payées (1)')).toBeInTheDocument();
+    expect(screen.getByText('En retard (0)')).toBeInTheDocument();
+    expect(screen.getByText('Annulées (0)')).toBeInTheDocument();
+  });
+
+  it('affiche les filtres Année (2023-2026), le tri et le compteur de factures sans mention Exercice', () => {
+    render(<InvoicesPage onCreateInvoice={vi.fn()} onEditInvoice={vi.fn()} />);
+
+    expect(screen.getByText('Toutes les années (2023–2026)')).toBeInTheDocument();
+    expect(screen.getByText('Année 2026')).toBeInTheDocument();
+    expect(screen.getByText('Année 2025')).toBeInTheDocument();
+    expect(screen.getByText('Année 2024')).toBeInTheDocument();
+    expect(screen.getByText('Année 2023')).toBeInTheDocument();
+    expect(screen.queryByText(/Exercice 202/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Plus récents d'abord/i)).toBeInTheDocument();
+    expect(screen.getByText('2 facture(s)')).toBeInTheDocument();
   });
 });

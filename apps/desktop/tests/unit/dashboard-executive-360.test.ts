@@ -1,7 +1,21 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import React from 'react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
 import db from '@/lib/db';
 import { MetricsRepository } from '@/lib/repositories/MetricsRepository';
 import { getDashboardMetrics } from '@/app/actions/dashboard.actions';
+import { DashboardAdmin } from '@/components/dashboard/admin';
+import { AnimatedNumber } from '@/lib/hooks/useAnimatedNumber';
+import { useStore } from '@/lib/store';
+
+vi.mock('@/app/actions/dashboard.actions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/app/actions/dashboard.actions')>();
+  return {
+    ...actual,
+    getDashboardMetrics: vi.fn(actual.getDashboardMetrics),
+  };
+});
 
 describe('Tableau de Bord Exécutif 360° (Graphiques Croisés, Prévisions, Stock & Trésorerie)', () => {
   const tenantId = 'tenant-dash-test';
@@ -141,5 +155,245 @@ describe('Tableau de Bord Exécutif 360° (Graphiques Croisés, Prévisions, Sto
     expect(forecast.projectedNetCash30d).toBe(1650000);
     // Taux de conversion devis : 1 converti sur 2 devis non-brouillons = 50%
     expect(forecast.quoteConversionRate).toBe(50);
+  });
+
+  it('4. calcule dynamiquement la répartition des modes de paiement selon la période temporelle demandée', () => {
+    // Insérer des factures payées avec différents modes de paiement à différentes dates
+    const today = new Date().toISOString().split('T')[0];
+    const date15DaysAgo = new Date(Date.now() - 15 * 86400000).toISOString().split('T')[0];
+    const date60DaysAgo = new Date(Date.now() - 60 * 86400000).toISOString().split('T')[0];
+    const dateLastYear = '2025-06-15';
+
+    // Client
+    db.prepare(`
+      INSERT INTO clients (id, tenant_id, name, phone, created_by)
+      VALUES ('cli-pay', ?, 'Client Paiements', '+24101000099', ?)
+    `).run(tenantId, adminId);
+
+    // Factures pour lier les paiements
+    db.prepare(`
+      INSERT INTO invoices (id, tenant_id, number, clientId, clientName, date, dueDate, total, status, created_by)
+      VALUES 
+        ('inv-p1', ?, 'FAC-2026-P1', 'cli-pay', 'Client Paiements', ?, ?, 500000, 'PAID', ?),
+        ('inv-p2', ?, 'FAC-2026-P2', 'cli-pay', 'Client Paiements', ?, ?, 300000, 'PAID', ?),
+        ('inv-p3', ?, 'FAC-2026-P3', 'cli-pay', 'Client Paiements', ?, ?, 200000, 'PAID', ?),
+        ('inv-p4', ?, 'FAC-2025-P4', 'cli-pay', 'Client Paiements', ?, ?, 1000000, 'PAID', ?)
+    `).run(
+      tenantId, date15DaysAgo, date15DaysAgo, adminId,
+      tenantId, date15DaysAgo, date15DaysAgo, adminId,
+      tenantId, date60DaysAgo, date60DaysAgo, adminId,
+      tenantId, dateLastYear, dateLastYear, adminId
+    );
+
+    // Paiements :
+    // - P1 (il y a 15 jours) : Virement 500 000
+    // - P2 (il y a 15 jours) : Airtel Money 300 000
+    // - P3 (il y a 60 jours, dans le trimestre mais hors 30 jours) : Chèque 200 000
+    // - P4 (année dernière, 2025) : Espèces 1 000 000
+    db.prepare(`
+      INSERT INTO payments (id, tenant_id, invoiceId, amount, paymentMethod, date, created_by)
+      VALUES 
+        ('pay-1', ?, 'inv-p1', 500000, 'Virement Bancaire', ?, ?),
+        ('pay-2', ?, 'inv-p2', 300000, 'Airtel Money', ?, ?),
+        ('pay-3', ?, 'inv-p3', 200000, 'Chèque', ?, ?),
+        ('pay-4', ?, 'inv-p4', 1000000, 'Espèces', ?, ?)
+    `).run(
+      tenantId, date15DaysAgo, adminId,
+      tenantId, date15DaysAgo, adminId,
+      tenantId, date60DaysAgo, adminId,
+      tenantId, dateLastYear, adminId
+    );
+
+    // 1) Test 30 jours : Virement (500k) et Airtel Money (300k) uniquement => Total = 800 000
+    const dist30d = MetricsRepository.getPaymentMethodDistribution(
+      adminId,
+      'admin',
+      tenantId,
+      "p.date >= date('now', '-30 days')"
+    );
+    expect(dist30d.totalAmount).toBe(800000);
+    expect(dist30d.methods).toHaveLength(2);
+    expect(dist30d.methods.map((m) => m.method)).toEqual(['Virement', 'Airtel Money']);
+    expect(dist30d.methods.reduce((sum, m) => sum + m.percentage, 0)).toBe(100);
+
+    // 2) Test Trimestre (90 jours) : Virement (500k) + Airtel (300k) + Chèque (200k) => Total = 1 000 000
+    const distQuarter = MetricsRepository.getPaymentMethodDistribution(
+      adminId,
+      'admin',
+      tenantId,
+      "p.date >= date('now', '-3 months')"
+    );
+    expect(distQuarter.totalAmount).toBe(1000000);
+    expect(distQuarter.methods).toHaveLength(3);
+    expect(distQuarter.methods.map((m) => m.method)).toEqual(['Virement', 'Chèque', 'Airtel Money']);
+    const virementQ = distQuarter.methods.find((m) => m.method === 'Virement');
+    const airtelQ = distQuarter.methods.find((m) => m.method === 'Airtel Money');
+    const chequeQ = distQuarter.methods.find((m) => m.method === 'Chèque');
+    expect(virementQ?.percentage).toBe(50);
+    expect(airtelQ?.percentage).toBe(30);
+    expect(chequeQ?.percentage).toBe(20);
+    expect(distQuarter.methods.reduce((sum, m) => sum + m.percentage, 0)).toBe(100);
+
+    // 3) Test Tout (all / 2023-2026) : Inclut Espèces (1 000 000) de 2025 => Total = 2 000 000
+    const distAll = MetricsRepository.getPaymentMethodDistribution(
+      adminId,
+      'admin',
+      tenantId,
+      "1=1"
+    );
+    expect(distAll.totalAmount).toBe(2000000);
+    expect(distAll.methods).toHaveLength(4);
+    const especesAll = distAll.methods.find((m) => m.method === 'Espèces');
+    expect(especesAll?.amount).toBe(1000000);
+    expect(especesAll?.percentage).toBe(50);
+    expect(distAll.methods.reduce((sum, m) => sum + m.percentage, 0)).toBe(100);
+
+    // 4) Vérification de la variation stricte entre les périodes
+    expect(dist30d.totalAmount).not.toBe(distQuarter.totalAmount);
+    expect(distQuarter.totalAmount).not.toBe(distAll.totalAmount);
+    expect(dist30d.methods.length).not.toBe(distAll.methods.length);
+  });
+});
+
+describe('Stabilité des Hooks React (DashboardAdmin loading -> loaded & AnimatedNumber)', () => {
+  const originalResizeObserver = globalThis.ResizeObserver;
+
+  beforeEach(() => {
+    globalThis.ResizeObserver = class MockResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+
+    useStore.setState({
+      isDataLoaded: false,
+      dashboardMetrics: null,
+      dashboardCache: {},
+      invoices: [],
+      payments: [],
+      quotes: [],
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    globalThis.ResizeObserver = originalResizeObserver;
+  });
+
+  it('monte DashboardAdmin et passe de loading à loaded sans erreur de Hooks lors du changement d état', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const loadedMetrics = {
+      paidCount: 4,
+      partiallyPaidCount: 1,
+      unpaidCount: 2,
+      pendingQuotesCount: 3,
+      totalRevenue: 1500000,
+      growth: '12',
+      pendingRevenue: 250000,
+      overdueRevenue: 50000,
+      totalInvoicesCount: 7,
+      revenueData: [
+        { date: '2026-10-01', label: 'Oct', revenue: 600000, value: 600000 },
+        { date: '2026-11-01', label: 'Nov', revenue: 900000, value: 900000 },
+      ],
+      cashflowSeries: [
+        { date: '2026-10-01', label: 'Oct', income: 600000, expense: 150000, revenue: 600000 },
+        { date: '2026-11-01', label: 'Nov', income: 900000, expense: 200000, revenue: 900000 },
+      ],
+      paymentMethods: [
+        { method: 'Virement', amount: 1000000, percentage: 67, count: 3 },
+        { method: 'Espèces', amount: 500000, percentage: 33, count: 1 },
+      ],
+      userPerformance: [{ name: 'Admin 360', docsCount: 4, totalRevenue: 1500000 }],
+      topClients: [{ clientName: 'Client Alpha', totalRevenue: 1500000 }],
+      activityTimeline: [],
+      ledgerSummary: {
+        totalIn: 1500000,
+        totalOut: 350000,
+        netTreasury: 1150000,
+        averageMonthlyExpenses: 175000,
+      },
+      forecastMetrics: {
+        expectedInflows30d: 250000,
+        weightedQuotesPipeline: 300000,
+        totalPendingQuotesAmount: 850000,
+        projectedNetCash30d: 1525000,
+        collectionRate: 85,
+        quoteConversionRate: 50,
+      },
+      stockMetrics: {
+        trackedCount: 5,
+        lowStockCount: 1,
+        outOfStockCount: 0,
+        totalStockValue: 400000,
+        lowStockItems: [],
+      },
+      quotesPipelineAmount: { count: 3, ttc: 850000, ht: 720000 },
+      pendingQuotesAmount: 850000,
+    };
+
+    let resolveFetch!: (val: { success: true; data: any }) => void;
+    const pendingFetch = new Promise<{ success: true; data: any }>((resolve) => {
+      resolveFetch = resolve;
+    });
+
+    vi.mocked(getDashboardMetrics).mockImplementationOnce(() => pendingFetch);
+    vi.mocked(getDashboardMetrics).mockResolvedValue({ success: true, data: loadedMetrics as any });
+
+    const { rerender } = render(React.createElement(DashboardAdmin, { onNavigate: vi.fn() }));
+
+    await act(async () => {
+      resolveFetch({ success: true, data: loadedMetrics });
+      useStore.setState({ isDataLoaded: true });
+    });
+
+    rerender(React.createElement(DashboardAdmin, { onNavigate: vi.fn() }));
+
+    await waitFor(
+      () => {
+        expect(screen.getByText('Tableau de Bord')).toBeInTheDocument();
+        expect(screen.getByText(/4 factures soldées/i)).toBeInTheDocument();
+        expect(screen.getAllByText('1 500 000').length).toBeGreaterThanOrEqual(1);
+        expect(screen.getByText('850 000 FCFA TTC')).toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
+
+    // Bascule de période (déclenche re-rendu et mise à jour des modes de paiement)
+    fireEvent.click(screen.getByRole('button', { name: 'Trimestre' }));
+    await waitFor(() => {
+      expect(getDashboardMetrics).toHaveBeenCalledWith('quarter');
+    });
+
+    const hookErrors = consoleErrorSpy.mock.calls
+      .flat()
+      .map(String)
+      .filter((msg) => /Rendered (more|fewer) hooks|Rules of Hooks/i.test(msg));
+    expect(hookErrors).toHaveLength(0);
+  });
+
+  it('permet de rendre <AnimatedNumber /> dynamiquement dans des listes de taille variable (.map)', () => {
+    const DynamicList = ({ items }: { items: number[] }) =>
+      React.createElement(
+        'div',
+        null,
+        items.map((val, idx) =>
+          React.createElement(
+            'span',
+            { key: idx, 'data-testid': `item-${idx}` },
+            React.createElement(AnimatedNumber, { value: val, formatter: (n) => `${n} FCFA` })
+          )
+        )
+      );
+
+    const { rerender } = render(React.createElement(DynamicList, { items: [100] }));
+    expect(screen.getByTestId('item-0')).toHaveTextContent('100 FCFA');
+
+    rerender(React.createElement(DynamicList, { items: [100, 250, 500] }));
+    expect(screen.getByTestId('item-2')).toHaveTextContent('500 FCFA');
+
+    rerender(React.createElement(DynamicList, { items: [] }));
+    expect(screen.queryByTestId('item-0')).not.toBeInTheDocument();
   });
 });

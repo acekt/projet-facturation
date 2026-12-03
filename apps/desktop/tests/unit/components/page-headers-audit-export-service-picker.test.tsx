@@ -118,10 +118,11 @@ describe('Page Headers Architecture, SortSelect & Service Picker UX', () => {
       );
 
       expect(screen.getByText('Prestations & Produits')).toBeDefined();
-      expect(screen.getByPlaceholderText('Sélectionner ou saisir une prestation...')).toBeDefined();
+      expect(screen.getByText('Sélectionner une prestation...')).toBeDefined();
+      expect(screen.queryByPlaceholderText('Sélectionner ou saisir une prestation...')).toBeNull();
     });
 
-    it('Allows direct typing in description input', () => {
+    it('Opens service picker catalogue on click without manual typing and selects a service', () => {
       const onUpdateItem = vi.fn();
       const onAddItem = vi.fn();
       const onRemoveItem = vi.fn();
@@ -136,10 +137,15 @@ describe('Page Headers Architecture, SortSelect & Service Picker UX', () => {
         />
       );
 
-      const input = screen.getByPlaceholderText('Sélectionner ou saisir une prestation...');
-      fireEvent.change(input, { target: { value: 'Prestation sur mesure' } });
+      const trigger = screen.getByRole('combobox', { name: 'Sélectionner une prestation' });
+      fireEvent.click(trigger);
 
-      expect(onUpdateItem).toHaveBeenCalledWith('item-1', 'description', 'Prestation sur mesure');
+      const serviceOption = screen.getByText('Installation Réseau Fibre');
+      fireEvent.click(serviceOption);
+
+      expect(onUpdateItem).toHaveBeenCalledWith('item-1', 'serviceId', 'srv-1');
+      expect(onUpdateItem).toHaveBeenCalledWith('item-1', 'description', 'Installation Réseau Fibre');
+      expect(onUpdateItem).toHaveBeenCalledWith('item-1', 'unitPrice', 150000);
     });
   });
 });

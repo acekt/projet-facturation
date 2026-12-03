@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import { CompanySettingsTab } from '@/components/features/settings/CompanySettingsTab';
 import type { Settings } from '@/lib/store';
 
-describe('LOT 3 : Settings Layout & CompanySettingsTab Design System', () => {
+describe('LOT 3 : Settings Layout & CompanySettingsTab Design System (DevSecOps / 12-Factor App)', () => {
   const baseSettings: Settings = {
     id: 1,
     companyName: 'Global Maintenance SARL',
@@ -36,7 +36,7 @@ describe('LOT 3 : Settings Layout & CompanySettingsTab Design System', () => {
   };
 
   it('1. Affiche /logo.png par défaut avec badge "Logo par défaut" et overlay "Modifier le logo" si logo vide', () => {
-    const { container } = render(
+    render(
       <CompanySettingsTab
         formData={baseSettings}
         setFormData={() => {}}
@@ -76,7 +76,7 @@ describe('LOT 3 : Settings Layout & CompanySettingsTab Design System', () => {
     expect(screen.getByText(/Supprimer le logo/i)).toBeDefined();
   });
 
-  it('3. Vérifie les placeholders sans "ex:" et avec les libellés canoniques requis', () => {
+  it('3. DevSecOps : Aucun secret ni champ de saisie SMTP n\'est présent dans l\'interface utilisateur', () => {
     render(
       <CompanySettingsTab
         formData={baseSettings}
@@ -87,18 +87,15 @@ describe('LOT 3 : Settings Layout & CompanySettingsTab Design System', () => {
       />
     );
 
-    const hostInput = screen.getByPlaceholderText("Entrez l'hôte du serveur SMTP");
-    expect(hostInput).toBeDefined();
-
-    const userInput = screen.getByPlaceholderText("Entrez l'adresse email d'expédition");
-    expect(userInput).toBeDefined();
-
-    const portInput = screen.getByPlaceholderText("Entrez le port SMTP");
-    expect(portInput).toBeDefined();
+    // Les champs de saisie SMTP sensibles ne doivent plus exister dans le DOM
+    expect(screen.queryByPlaceholderText("Entrez l'hôte du serveur SMTP")).toBeNull();
+    expect(screen.queryByPlaceholderText("Entrez l'adresse email d'expédition")).toBeNull();
+    expect(screen.queryByPlaceholderText("Entrez le port SMTP")).toBeNull();
+    expect(screen.queryByRole('button', { name: /Tester la connexion/i })).toBeNull();
   });
 
-  it('4. Vérifie que le bouton "Tester la connexion" respecte le Design System (aucun text-emerald)', () => {
-    const { container } = render(
+  it('4. DevSecOps : Affiche le badge de statut serveur SMTP (.env) discret et professionnel', () => {
+    render(
       <CompanySettingsTab
         formData={baseSettings}
         setFormData={() => {}}
@@ -108,15 +105,13 @@ describe('LOT 3 : Settings Layout & CompanySettingsTab Design System', () => {
       />
     );
 
-    const testBtn = screen.getByRole('button', { name: /Tester la connexion/i });
-    expect(testBtn).toBeDefined();
-
-    // Vérifie qu'il n'y a plus aucune classe text-emerald-600 sur l'icône
-    const emeraldIcons = container.querySelectorAll('.text-emerald-600');
-    expect(emeraldIcons.length).toBe(0);
+    const badge = screen.getByTestId('smtp-env-status-badge');
+    expect(badge).toBeDefined();
+    expect(badge.textContent).toContain("Service d'envoi de courriels transactionnels");
+    expect(badge.textContent).toContain("actif");
   });
 
-  it('5. La grille CompanySettingsTab utilise une disposition équilibrée xl:grid-cols-12', () => {
+  it('5. La grille CompanySettingsTab utilise une disposition pleine largeur xl:grid-cols-12 / col-span-12', () => {
     const { container } = render(
       <CompanySettingsTab
         formData={baseSettings}
@@ -130,6 +125,8 @@ describe('LOT 3 : Settings Layout & CompanySettingsTab Design System', () => {
     const rootGrid = container.firstChild as HTMLElement;
     expect(rootGrid.className).toContain('grid');
     expect(rootGrid.className).toContain('xl:grid-cols-12');
+
+    const card = rootGrid.querySelector('.xl\\:col-span-12');
+    expect(card).toBeDefined();
   });
 });
-

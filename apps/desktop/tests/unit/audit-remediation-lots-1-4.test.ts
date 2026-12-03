@@ -34,7 +34,7 @@ describe('Audit Remediation Lots 1 à 4 — Tests Unitaires & Intégrité', () =
   describe('Lot 1 : Chaîne de migration, Intégrité du Schéma & Sécurité IPC', () => {
     it('La migration 0006 ajoute serviceId à invoice_items, credit_note_items et quote_items', () => {
       const version = db.pragma('user_version', { simple: true });
-      expect(version).toBe(10);
+      expect(version).toBe(ALL_MIGRATIONS.length);
 
       const invoiceItemCols = db.prepare("PRAGMA table_info(invoice_items)").all() as Array<{ name: string }>;
       expect(invoiceItemCols.some((c) => c.name === 'serviceId')).toBe(true);
