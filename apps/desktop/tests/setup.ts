@@ -29,6 +29,17 @@ Object.defineProperty(window, 'matchMedia', {
 vi.mock('@/lib/db', async () => {
   const { getTestDatabase } = await import('./helpers/db')
   const testDb = getTestDatabase()
+  // Comme le vrai lib/db.ts (AUTH-01, lot L2, ADR-0099) : getSession relit l'utilisateur dans la base de test.
+  const { registerSessionUserResolver } = await import('@/lib/api/session-user')
+  registerSessionUserResolver((userId: string) => {
+    try {
+      return testDb
+        .prepare('SELECT role, tenant_id, is_active, deletedAt FROM users WHERE id = ?')
+        .get(userId) as { role?: string | null; tenant_id?: string | null; is_active?: number | null; deletedAt?: string | null } | undefined
+    } catch {
+      return undefined
+    }
+  })
   return {
     default: testDb,
     prepareCached: (sql: string) => testDb.prepare(sql),

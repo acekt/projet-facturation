@@ -56,7 +56,7 @@ async function runFullTest() {
   // ÉTAPE 2 : Premier cycle de Synchronisation & Provisioning automatique du Tenant
   // -------------------------------------------------------------------------
   console.log("\n--- 2. Synchronisation initiale & Provisioning Tenant ---");
-  const report1 = await syncWithCloud(adminToken);
+  const report1 = await syncWithCloud(adminToken, { userId: session.user.id, localTenantId: null });
   console.log(`✅ Tenant provisionné avec succès ! ID: ${report1.tenantId}`);
   console.log(`Rapport sync initial : Pushed=${report1.pushed}, Pulled=${report1.pulled}, Erreurs=${report1.errors.length}`);
   if (report1.errors.length > 0) {
@@ -77,7 +77,7 @@ async function runFullTest() {
 
   console.log(`Client local créé dans SQLite (ID: ${testClientId}, Nom: ${testClientName})`);
 
-  const reportPush = await syncWithCloud(adminToken);
+  const reportPush = await syncWithCloud(adminToken, { userId: session.user.id, localTenantId: null });
   console.log(`Résultat sync après création client : Pushed=${reportPush.pushed}, Erreurs=${reportPush.errors.length}`);
 
   // Vérification directe dans Supabase
@@ -156,7 +156,7 @@ async function runFullTest() {
   // Attente légère pour horodatage serveur
   await new Promise((r) => setTimeout(r, 1000));
 
-  const reportPull = await syncWithCloud(adminToken);
+  const reportPull = await syncWithCloud(adminToken, { userId: session.user.id, localTenantId: null });
   console.log(`Rapport sync pull : Pulled=${reportPull.pulled}, Erreurs=${reportPull.errors.length}`);
 
   const localUpdatedClient = db.prepare("SELECT address FROM clients WHERE id = ?").get(testClientId) as { address: string };

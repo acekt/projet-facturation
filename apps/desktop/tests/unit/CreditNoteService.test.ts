@@ -14,6 +14,10 @@ vi.mock('@/lib/db', async () => {
   };
 });
 
+// Lot L2 (ADR-0099, F5) : plus de repli sur l'organisation du premier administrateur ; le service reçoit,
+// comme dans l'application, l'organisation des données de test.
+const TEST_TENANT = '00000000-0000-4000-a000-000000000001';
+
 describe('CreditNoteService Unit Tests', () => {
   let testDb: ReturnType<typeof createTestDatabase>;
 
@@ -54,7 +58,7 @@ describe('CreditNoteService Unit Tests', () => {
             unitPrice: 1000,
           }
         ]
-      }, adminUserId);
+      }, adminUserId, TEST_TENANT);
     // Mission 09, lot 1 : message en français ; la garde est désormais insensible à la casse du statut.
     }).toThrowError(new CreditNoteServiceError('Cette facture est déjà annulée : aucun avoir ne peut y être émis.', 400));
   });
@@ -84,7 +88,7 @@ describe('CreditNoteService Unit Tests', () => {
       invoiceId,
       reason: 'Premier avoir 50%',
       items: [{ description: 'Partiel 1', quantity: 1, unitPrice: 5000 }],
-    }, adminUserId);
+    }, adminUserId, TEST_TENANT);
 
     // Deuxième avoir trop élevé : 6 000 HT (5000 + 6000 > 10000 HT) -> doit être refusé !
     expect(() => {
@@ -92,7 +96,7 @@ describe('CreditNoteService Unit Tests', () => {
         invoiceId,
         reason: 'Avoir excédentaire',
         items: [{ description: 'Excédent', quantity: 1, unitPrice: 6000 }],
-      }, adminUserId);
+      }, adminUserId, TEST_TENANT);
     }).toThrowError(/dépasse le montant total/);
   });
 
@@ -120,7 +124,7 @@ describe('CreditNoteService Unit Tests', () => {
       invoiceId,
       reason: 'Avoir partiel 1',
       items: [{ description: 'Ligne 1', quantity: 1, unitPrice: 3000 }],
-    }, adminUserId);
+    }, adminUserId, TEST_TENANT);
     expect(cn1.id).toBeDefined();
 
     // Avoir 2 : 3 000 HT
@@ -128,7 +132,7 @@ describe('CreditNoteService Unit Tests', () => {
       invoiceId,
       reason: 'Avoir partiel 2',
       items: [{ description: 'Ligne 2', quantity: 1, unitPrice: 3000 }],
-    }, adminUserId);
+    }, adminUserId, TEST_TENANT);
     expect(cn2.id).toBeDefined();
 
     // Facture toujours non annulée
@@ -140,7 +144,7 @@ describe('CreditNoteService Unit Tests', () => {
       invoiceId,
       reason: 'Avoir final solde',
       items: [{ description: 'Ligne 3', quantity: 1, unitPrice: 4000 }],
-    }, adminUserId);
+    }, adminUserId, TEST_TENANT);
     expect(cn3.id).toBeDefined();
 
     // Facture automatiquement passée à CANCELLED

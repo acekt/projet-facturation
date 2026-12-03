@@ -33,7 +33,7 @@ async function sync(db: Database.Database, cloud: FakeCloud) {
   (globalThis as any).__integrityCloud = cloud;
   const svc = await import('@/lib/sync/CloudSyncService');
   svc.resetCloudSyncLockForTests();
-  return svc.syncWithCloud('jeton-test', { force: true });
+  return svc.syncWithCloud('jeton-test', { userId: U.id, localTenantId: T }, { force: true });
 }
 
 const has = (db: Database.Database, sql: string, ...p: unknown[]) => !!db.prepare(sql).get(...p);

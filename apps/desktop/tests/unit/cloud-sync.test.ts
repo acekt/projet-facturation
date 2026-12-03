@@ -211,10 +211,10 @@ describe('CloudSync — Verrou Anti-Concurrence, Cooldown, Démarrage Différé 
 
   it('3. syncWithCloud direct respecte également le cooldown de 60 000 ms et le verrou concurrent', async () => {
     expect(SYNC_COOLDOWN_MS).toBe(60_000);
-    const first = await syncWithCloud('jwt-valid-token');
+    const first = await syncWithCloud('jwt-valid-token', { userId: 'user-1', localTenantId: 'tenant-1' });
     expect(first.status).toBe('completed');
 
-    const second = await syncWithCloud('jwt-valid-token');
+    const second = await syncWithCloud('jwt-valid-token', { userId: 'user-1', localTenantId: 'tenant-1' });
     expect(second.status).toBe('skipped');
     expect(second.reason).toBe('cooldown');
   });

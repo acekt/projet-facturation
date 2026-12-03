@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import db from '@/lib/db';
-import { reconcileLocalTenantId, resolveActiveTenantId } from '@/lib/api/tenant';
+import { reconcileLocalTenantId } from '@/lib/api/tenant';
 import { SYNC_TABLES, type SyncTableConfig } from './localSchema';
 import { processPendingMembers } from './cloudMembers';
 import { sendSyncTelemetry } from './TelemetryReporter';
@@ -266,10 +266,28 @@ function checkTenantIsolation(): { nullCount: number; affectedTables: string[] }
 // ---------------------------------------------------------------------------
 // Contexte : utilisateur, profil, tenant (avec provisioning si nécessaire)
 // ---------------------------------------------------------------------------
-async function resolveContext(sb: SupabaseClient, accessToken: string) {
+/**
+ * Utilisateur et organisation de la session LOCALE qui demande la synchronisation (correction F2, lot L2,
+ * ADR-0099). Fournis par l'action serveur à partir de `getSession` (utilisateur relu en base).
+ */
+export interface LocalSyncIdentity {
+  userId: string;
+  localTenantId: string | null;
+}
+
+async function resolveContext(sb: SupabaseClient, accessToken: string, local: LocalSyncIdentity) {
   const { data: userData, error: userErr } = await sb.auth.getUser(accessToken);
   if (userErr || !userData.user) throw new Error('Session Supabase invalide ou expirée.');
   const user = userData.user;
+
+  // F2 : le jeton Cloud doit appartenir à l'utilisateur connecté sur le poste (même identifiant, ou même adresse
+  // e-mail pour un compte local créé avant le Cloud). Le jeton d'un autre utilisateur est refusé.
+  const localUser = db.prepare('SELECT email FROM users WHERE id = ?').get(local.userId) as { email?: string | null } | undefined;
+  const sameId = user.id === local.userId;
+  const sameEmail = Boolean(localUser?.email && user.email && localUser.email.toLowerCase().trim() === user.email.toLowerCase().trim());
+  if (!sameId && !sameEmail) {
+    throw new Error("Le jeton Cloud n'appartient pas à l'utilisateur connecté sur ce poste.");
+  }
 
   const readProfile = async () => {
     const { data, error } = await sb
@@ -287,7 +305,11 @@ async function resolveContext(sb: SupabaseClient, accessToken: string) {
     throw new Error('Le Superadmin ne peut pas synchroniser le Desktop (réservé au Web Hub).');
   }
 
-  const previousLocalTenantId = resolveActiveTenantId();
+  // F5 / F2 : l'organisation locale est celle de la session (utilisateur relu en base), jamais celle du
+  // « premier administrateur ».
+  const previousLocalTenantId = local.localTenantId;
+  // Vrai seulement si le compte Cloud vient d'être rattaché à une organisation par ce poste (premier lancement).
+  let provisionedNow = false;
 
   if (!profile?.tenant_id) {
     // Premier lancement : le setup local n'a pas encore pu créer le tenant dans le Cloud.
@@ -303,11 +325,18 @@ async function resolveContext(sb: SupabaseClient, accessToken: string) {
     });
     if (error) throw new Error(`Provisioning du tenant impossible : ${error.message}`);
     profile = await readProfile();
+    provisionedNow = true;
   }
 
   if (!profile?.tenant_id) throw new Error('Aucun tenant associé à ce compte.');
 
   const cloudTenantId = String(profile.tenant_id);
+
+  // F2 : une organisation Cloud déjà existante et DIFFÉRENTE de l'organisation locale est refusée ; les données
+  // locales ne sont jamais ré-étiquetées vers une autre organisation.
+  if (!provisionedNow && previousLocalTenantId && previousLocalTenantId !== cloudTenantId) {
+    throw new Error("L'organisation Cloud de ce compte ne correspond pas à l'organisation de ce poste : synchronisation refusée.");
+  }
 
   // Porte de licence et contrôle de suspension administrative
   const { data: tenantData } = await sb
@@ -341,7 +370,9 @@ async function resolveContext(sb: SupabaseClient, accessToken: string) {
     );
   }
 
-  reconcileLocalTenantId(cloudTenantId, previousLocalTenantId);
+  // Ré-étiquetage de l'organisation locale vers l'organisation Cloud UNIQUEMENT au premier rattachement (organisation
+  // Cloud créée à l'instant pour ce compte). Sinon, seules les lignes sans organisation sont complétées.
+  reconcileLocalTenantId(cloudTenantId, provisionedNow ? previousLocalTenantId : null);
 
   return { userId: user.id, tenantId: cloudTenantId, role: (profile.role || '').toLowerCase() };
 }
@@ -811,6 +842,7 @@ function createSkippedReport(reason: 'already_running' | 'cooldown'): SyncReport
 
 export async function syncWithCloud(
   accessToken: string,
+  local: LocalSyncIdentity,
   options?: { force?: boolean }
 ): Promise<SyncReport> {
   const lock = getCloudSyncLockState();
@@ -826,7 +858,7 @@ export async function syncWithCloud(
   syncDeadline = syncStartTime + timeouts.totalMs;
   try {
     const sb = clientWithToken(accessToken);
-    const ctx = await withTimeout(resolveContext(sb, accessToken), 15000, 'contexte');
+    const ctx = await withTimeout(resolveContext(sb, accessToken, local), 15000, 'contexte');
     const report: SyncReport = { status: 'completed', tenantId: ctx.tenantId, pushed: 0, pulled: 0, deleted: 0, skipped: 0, errors: [] };
 
     // Dérive d'horloge et diagnostic d'isolation tenant

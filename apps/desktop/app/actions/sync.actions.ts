@@ -81,7 +81,9 @@ export async function runCloudSync(
     if (!accessToken) return { success: false, error: 'Session Cloud absente' };
 
     syncExecuted = true;
-    const report = await syncWithCloud(accessToken, options);
+    // F2 (lot L2, ADR-0099) : le jeton Cloud est rapproché de l'utilisateur et de l'organisation de la session
+    // locale (relus en base par getSession).
+    const report = await syncWithCloud(accessToken, { userId: session.userId, localTenantId: session.tenantId ?? null }, options);
     if (report.status !== 'skipped') {
       const finishedAt = Date.now();
       lastSyncTimestamp = finishedAt;

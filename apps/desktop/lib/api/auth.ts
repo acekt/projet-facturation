@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers'
 import { isSessionIdle, sessionActivityKey } from './session-activity'
+import { getSessionUserResolver } from './session-user'
 
 export function getSessionSecret(): string {
   const secret = process.env.SESSION_SECRET;
@@ -110,6 +111,25 @@ export async function getSession(cookieValue?: string, secret?: string): Promise
     // Délai d'inactivité (Paramètres > Sécurité) : une session restée inactive trop longtemps n'est plus valide.
     if (isSessionIdle(sessionActivityKey(session))) {
       return null;
+    }
+
+    // AUTH-01 (lot L2, ADR-0099) : lorsque la session est lue depuis la requête (actions serveur, pages), l'utilisateur
+    // est relu en base. Désactivation, suppression et changement de rôle s'appliquent dès l'action suivante ; le rôle
+    // et l'organisation du cookie ne servent plus à décider.
+    // Un cookie fourni explicitement (proxy, vérification « optimiste » recommandée par Next) n'est pas relu en base.
+    if (!cookieValue) {
+      const resolver = getSessionUserResolver();
+      if (resolver) {
+        if (typeof session.userId !== 'string' || !session.userId) return null;
+        const row = resolver(session.userId);
+        if (!row || row.is_active === 0 || row.is_active === false || row.deletedAt) return null;
+        const clean = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
+        const rowTenant = clean(row.tenant_id);
+        const cookieTenant = clean(session.tenantId);
+        // Organisation du cookie différente de celle de l'utilisateur : session refusée (A3, A10).
+        if (rowTenant && cookieTenant && rowTenant !== cookieTenant) return null;
+        return { ...session, role: row.role, tenantId: rowTenant ?? undefined };
+      }
     }
     return session;
   } catch (e) {

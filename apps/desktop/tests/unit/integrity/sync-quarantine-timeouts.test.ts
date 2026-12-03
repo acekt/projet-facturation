@@ -52,7 +52,7 @@ describe('Mission 06 — quarantaine et délais maximaux', () => {
     })();
     const svc = await import('@/lib/sync/CloudSyncService');
     svc.resetCloudSyncLockForTests();
-    await svc.syncWithCloud('jeton-test', { force: true });
+    await svc.syncWithCloud('jeton-test', { userId: U.id, localTenantId: T }, { force: true });
     expect(cloud.rows('clients').filter((r) => String(r.name).startsWith('Client sain'))).toHaveLength(10);
     expect(cloud.rows('clients').some((r) => String(r.name).startsWith('Client en quarantaine'))).toBe(false);
     const pending = D.prepare("SELECT COUNT(*) n FROM clients WHERE name LIKE 'Client sain%' AND (synced_at IS NULL OR updated_at > synced_at)").get() as { n: number };
@@ -66,14 +66,14 @@ describe('Mission 06 — quarantaine et délais maximaux', () => {
     svc.resetCloudSyncLockForTests();
     cloud.hang.add('upsert');
     const t0 = Date.now();
-    const report = await svc.syncWithCloud('jeton-test', { force: true });
+    const report = await svc.syncWithCloud('jeton-test', { userId: U.id, localTenantId: T }, { force: true });
     const elapsed = Date.now() - t0;
     expect(elapsed).toBeLessThan(10_000);
     expect(report.errors.some((e) => /délai/i.test(e))).toBe(true);
     expect(svc.getCloudSyncLockState().isSyncRunning).toBe(false);
     // La ligne non envoyée reste « à envoyer » : reprise au cycle suivant, sans perte
     cloud.hang.clear();
-    await svc.syncWithCloud('jeton-test', { force: true });
+    await svc.syncWithCloud('jeton-test', { userId: U.id, localTenantId: T }, { force: true });
     expect(cloud.rows('clients').some((r) => r.id === 'e0000000-0000-4000-8000-000000000001')).toBe(true);
   });
 
@@ -87,7 +87,7 @@ describe('Mission 06 — quarantaine et délais maximaux', () => {
     D.prepare(`INSERT INTO clients (id, name, status, createdAt, created_by, tenant_id) VALUES ('e1000000-0000-4000-8000-000000000001', 'Client', 'active', '2026-11-01', ?, ?)`).run(U.id, T);
     const selectsBefore = cloud.calls.filter((c) => c.op === 'select' && c.table === 'invoices').length;
     const t0 = Date.now();
-    const report = await svc.syncWithCloud('jeton-test', { force: true });
+    const report = await svc.syncWithCloud('jeton-test', { userId: U.id, localTenantId: T }, { force: true });
     expect(Date.now() - t0).toBeLessThan(8_000);
     expect(report.errors.some((e) => /délai global/i.test(e))).toBe(true);
     expect(cloud.calls.filter((c) => c.op === 'select' && c.table === 'invoices').length).toBe(selectsBefore);

@@ -4,6 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import { runMigrations } from './db/migrations';
 import { registerIdleTimeoutResolver } from './api/session-activity';
+import { registerSessionUserResolver } from './api/session-user';
 
 /**
  * Résolution du chemin de la base de données SQLite — Architecture 3 niveaux.
@@ -231,6 +232,19 @@ if (!globalForDb.db_ready) {
     return value;
   });
 }
+
+// AUTH-01 (lot L2, ADR-0099) : getSession relit l'utilisateur à chaque action (rôle, état, organisation),
+// sans que lib/api/auth.ts dépende de la base. Lecture par clé primaire, sans cache : une désactivation ou un
+// changement de rôle doit s'appliquer immédiatement. En cas d'erreur de lecture, la session est refusée.
+registerSessionUserResolver((userId) => {
+  try {
+    return db
+      .prepare('SELECT role, tenant_id, is_active, deletedAt FROM users WHERE id = ?')
+      .get(userId) as { role?: string | null; tenant_id?: string | null; is_active?: number | null; deletedAt?: string | null } | undefined;
+  } catch {
+    return undefined;
+  }
+});
 
 const dbProxy = new Proxy(db, {
   get(target, prop, receiver) {

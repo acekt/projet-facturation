@@ -14,58 +14,68 @@ const TENANT_TABLES = [
   'audit_logs',
 ] as const;
 
+/** Erreur levée lorsqu'aucune organisation fiable ne peut être déterminée (F4, F5 — lot L2, ADR-0099). */
+export class TenantResolutionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TenantResolutionError';
+  }
+}
+
+const cleanTenant = (value?: string | null): string | null =>
+  typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+
 /**
- * Resolves the active tenant_id for a given userId or explicit session tenantId.
- * Falls back to reading the user's tenant_id in SQLite or the first admin's tenant_id.
+ * Organisation active d'un utilisateur (correction F5, lot L2, ADR-0099).
+ * - L'organisation enregistrée en base pour l'utilisateur fait autorité.
+ * - Une organisation fournie par la session et DIFFÉRENTE de celle de l'utilisateur est refusée
+ *   (`TenantResolutionError`) au lieu d'être acceptée telle quelle.
+ * - Plus AUCUN repli sur l'organisation du premier administrateur : un utilisateur sans organisation, ou un
+ *   appel sans contexte, renvoie `null` (et `buildTenantFilter` refusera alors la requête).
+ * - Utilisateur inconnu de la base : l'organisation fournie (si elle existe) est renvoyée telle quelle ; la
+ *   validité de la session elle-même est vérifiée par `getSession` (AUTH-01).
  */
 export function resolveActiveTenantId(
   userId?: string | null,
   explicitTenantId?: string | null
 ): string | null {
-  if (explicitTenantId && explicitTenantId.trim() !== '') {
-    return explicitTenantId.trim();
-  }
+  const explicit = cleanTenant(explicitTenantId);
+  if (!userId) return explicit;
 
+  let userRow: { tenant_id?: string | null } | undefined;
   try {
-    if (userId) {
-      const userRow = db
-        .prepare('SELECT tenant_id FROM users WHERE id = ?')
-        .get(userId) as { tenant_id?: string | null } | undefined;
-      if (userRow?.tenant_id && userRow.tenant_id.trim() !== '') {
-        return userRow.tenant_id.trim();
-      }
-    }
-
-    const adminRow = db
-      .prepare(
-        "SELECT tenant_id FROM users WHERE role = 'admin' AND tenant_id IS NOT NULL AND tenant_id != '' ORDER BY created_at ASC LIMIT 1"
-      )
-      .get() as { tenant_id?: string | null } | undefined;
-    if (adminRow?.tenant_id && adminRow.tenant_id.trim() !== '') {
-      return adminRow.tenant_id.trim();
-    }
+    userRow = db.prepare('SELECT tenant_id FROM users WHERE id = ?').get(userId) as { tenant_id?: string | null } | undefined;
   } catch {
-    // Ignore if table doesn't have tenant_id yet during early bootstrap
+    // Base pas encore initialisée (amorçage) : seule l'organisation fournie est connue.
+    return explicit;
   }
+  if (!userRow) return explicit;
 
-  return null;
+  const own = cleanTenant(userRow.tenant_id);
+  if (own && explicit && own !== explicit) {
+    throw new TenantResolutionError("L'organisation de la session ne correspond pas à celle de l'utilisateur.");
+  }
+  return own ?? explicit;
 }
 
 /**
  * Builds a SQLite WHERE fragment and parameter list that enforces strict multi-tenant
  * isolation. All queries MUST filter strictly by tenant_id.
+ *
+ * Correction F4 (lot L2, ADR-0099) : une organisation absente ou vide est REFUSÉE
+ * (`TenantResolutionError`) au lieu de produire un filtre vide qui exposait toutes les organisations.
  */
 export function buildTenantFilter(
   tenantId: string | null | undefined,
   tableAlias?: string
 ): { sql: string; params: string[] } {
-  if (!tenantId) {
-    return { sql: '', params: [] };
+  if (!cleanTenant(tenantId)) {
+    throw new TenantResolutionError('Organisation introuvable : accès refusé.');
   }
   const col = tableAlias ? `${tableAlias}.tenant_id` : 'tenant_id';
   return {
     sql: ` AND ${col} = ?`,
-    params: [tenantId],
+    params: [cleanTenant(tenantId) as string],
   };
 }
 
