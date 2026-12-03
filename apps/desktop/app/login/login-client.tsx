@@ -159,7 +159,7 @@ export default function LoginClient() {
 
         // 2. REPLI CLOUD : Si non trouvé en local, tenter l'authentification Supabase Cloud
         try {
-          const { user } = await supabaseSession.login(cleanEmail, password);
+          const { user, session: cloudSession } = await supabaseSession.login(cleanEmail, password);
 
           if (user) {
             let rawRole = (user.user_metadata?.role || (user.app_metadata as any)?.role || '').toLowerCase().trim();
@@ -211,8 +211,13 @@ export default function LoginClient() {
               force_password_change: 0,
             };
 
+            // Correction F1 (ADR-0098) : le serveur vérifie ce jeton et lit lui-même le rôle et l'organisation
+            // dans le profil Cloud ; le rôle et le tenant calculés ici ne servent qu'à l'affichage.
             const syncRes = await syncSupabaseSession({
-              ...loggedUser,
+              accessToken: cloudSession?.access_token,
+              id: loggedUser.id,
+              email: loggedUser.email,
+              name: loggedUser.name,
               password,
             });
             if (!syncRes.success) {

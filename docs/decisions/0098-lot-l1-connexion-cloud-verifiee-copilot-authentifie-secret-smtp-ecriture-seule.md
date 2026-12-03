@@ -1,0 +1,79 @@
+# ADR-0098: Lot L1 — connexion Cloud vérifiée côté serveur, Copilot authentifié, mot de passe SMTP en écriture seule
+
+## Status
+
+Accepted
+
+## Scope
+
+- Area: sécurité des autorisations du Desktop (corrections F1, F6 et SEC-06 de l'audit 360, lot L1 du plan RBAC)
+- Library or platform: @supabase/supabase-js (`auth.getUser`), actions serveur Next.js, better-sqlite3
+- Installed version: @supabase/supabase-js ^2.117.3, Next.js 16.4.3, Electron 42.11.2
+- Related files:
+  - `apps/desktop/lib/auth/cloudIdentity.ts` (nouveau)
+  - `apps/desktop/app/actions/auth.actions.ts` (`syncSupabaseSession`)
+  - `apps/desktop/app/login/login-client.tsx`
+  - `apps/desktop/app/actions/ai-copilot.actions.ts` (`resolveCopilotContext`, `getCopilotStatusAction`)
+  - `apps/desktop/app/actions/settings.actions.ts` (`getSettings`, `updateSettings`)
+  - `apps/desktop/components/pages/settings.tsx`, `apps/desktop/components/features/share/ShareDocumentModal.tsx`
+  - `apps/desktop/lib/types/api.ts`, `packages/database/src/types/index.ts` (`smtpPassConfigured`)
+  - `apps/desktop/tests/unit/l1-secret-smtp-ecriture-seule.test.ts` (nouveau)
+
+## Documentation Source
+
+- Context7 source: `/supabase/supabase`, note « Never trust unencoded session data server-side; use getUser instead » (`apps/docs/content/_partials/get_session_warning.mdx`) et résumé des méthodes d'authentification (`auth_methods.mdx`) : `getUser` interroge le serveur d'authentification et renvoie une identité vérifiée ; les données de `getSession` ne doivent jamais servir à autoriser côté serveur.
+- Official fallback source : actions serveur Next.js (`'use server'`) : une action exportée est appelable par le client, elle doit donc vérifier elle-même ses droits (`node_modules/next/dist/docs/01-app/02-guides/authentication.md`, Data Access Layer).
+- Date checked: 2026-12-03
+
+## Context
+
+L'audit 360, puis l'audit RBAC (`docs/audit-360-rbac/`), ont confirmé trois défauts, revérifiés dans le code du 03/12/2026 :
+
+- **F1** : `syncSupabaseSession` créait l'utilisateur local et le cookie de session avec le rôle et l'organisation **envoyés par l'écran**, sans vérifier le jeton Supabase. N'importe quel appel pouvait obtenir une session administrateur.
+- **F6** : le Copilot fonctionnait **sans session**, en prenant le contexte du premier utilisateur actif, ou à défaut d'un pseudo-utilisateur `system-copilot` doté du rôle `admin`, puis envoyait des données de l'entreprise au fournisseur d'IA.
+- **SEC-06** : `getSettings` renvoyait `SELECT *`, donc le **mot de passe SMTP**, à tout utilisateur connecté, opérateur compris. L'interface le chargeait dans ses formulaires.
+
+L'utilisateur a validé (03/12/2026) : autorisations appliquées côté serveur, plus aucun secret lisible en clair, Copilot derrière une authentification obligatoire, rôles Desktop `admin` et `user` conservés.
+
+## Decision
+
+1. **Connexion Cloud vérifiée (F1).**
+   - `syncSupabaseSession` exige `accessToken`. Le serveur appelle `auth.getUser(accessToken)`, puis lit `profiles` (rôle, organisation, état) avec ce jeton : `lib/auth/cloudIdentity.ts`.
+   - Les champs `role` et `tenantId` envoyés par l'écran sont **ignorés**. Un identifiant différent de celui du jeton est refusé.
+   - Refus si le Cloud est désactivé sur le poste, si le profil n'a pas d'organisation, si le compte Cloud ou local est inactif, ou si le rôle est super-administrateur.
+   - Un compte local rattaché à une **autre** organisation que celle du profil Cloud est refusé : aucune donnée locale n'est ré-étiquetée. Seules les lignes sans organisation reçoivent le tenant Cloud vérifié.
+   - Un administrateur **local** n'est pas rétrogradé par une connexion Cloud ; la rétrogradation se fait dans la gestion des utilisateurs du Desktop. On évite ainsi qu'un profil Cloud créé avec le rôle par défaut `user` prive l'entreprise de son administrateur. Cette information vient de la base locale, jamais de l'appelant.
+   - Le mot de passe n'est enregistré pour la connexion hors ligne qu'après vérification du jeton.
+2. **Copilot authentifié (F6).**
+   - `resolveCopilotContext` exige une session, relit l'utilisateur en base (refus s'il est inactif ou supprimé) et prend le rôle et l'organisation dans la base.
+   - Les replis sur le premier utilisateur actif et sur `system-copilot` sont supprimés.
+   - Les trois actions (statut, suggestions, question) refusent sans contexte valide, **avant** toute lecture métier et tout appel au fournisseur d'IA.
+3. **Mot de passe SMTP en écriture seule (SEC-06).**
+   - Aucune action ne renvoie `smtpPass`, quel que soit le rôle. `getSettings` et `updateSettings` renvoient à la place `smtpPassConfigured`.
+   - Un mot de passe vide ou absent à l'enregistrement **conserve** celui qui est stocké. Le test de connexion utilise déjà le mot de passe stocké quand le champ est vide.
+   - L'interface ne pré-remplit plus le mot de passe et indique seulement qu'il est enregistré.
+
+**Hors de ce lot.**
+- L'**activation explicite** du Copilot par l'administrateur, et son ouverture aux opérateurs (décision métier BD-02), demandent un nouveau réglage persistant.
+- La relecture de l'utilisateur dans toutes les actions (AUTH-01), et les défauts F2, F4 et F5 : lot L2.
+- L'effacement explicite du mot de passe SMTP (action dédiée) et son chiffrement au repos.
+
+## Risks
+
+- **Connexion Cloud.** Un poste dont le Cloud est désactivé ne peut plus ouvrir de session par la voie Cloud. C'est conforme à l'ADR-0092 : l'écran ne contacte pas Supabase dans ce cas.
+- **Organisation différente.** Un compte Cloud dont l'organisation diffère du compte local du même e-mail est désormais refusé, au lieu de déplacer les données locales. Un poste à rattacher à une autre organisation passe par le rattachement explicite (assistant d'installation).
+- **Profil Cloud sans organisation.** La connexion Cloud est refusée ; auparavant, elle se rabattait sur l'organisation locale.
+- **Interface SMTP.** Un administrateur qui veut **effacer** le mot de passe ne peut plus le faire en vidant le champ. Une action dédiée est à ajouter (lot ultérieur).
+- **Compatibilité.** `DbSettings` ne contient plus `smtpPass` côté interface. Aucun composant ne l'utilisait en dehors de la page Paramètres et de la fenêtre de partage, toutes deux adaptées.
+
+## Verification
+
+- `tests/unit/security/tenant-isolation-hardening.test.ts` : B1, B2, B3, B4, B5 et B7 (connexion Cloud) et E1, E1b, E2 et E4 (Copilot) **passent**. Ces 10 tests étaient rouges volontaires. Les 15 tests restants (A, C, D : F2, F4, F5, AUTH-01) relèvent du lot L2.
+- `tests/unit/l1-secret-smtp-ecriture-seule.test.ts` (7 tests) :
+  - aucun `smtpPass` pour l'opérateur ni pour l'administrateur ;
+  - indicateur « configuré » juste ;
+  - champ vide ou absent : conservation ;
+  - remplacement par l'administrateur ;
+  - refus de l'opérateur.
+- `npm run typecheck` (desktop) : 0 erreur.
+- Suite unitaire complète : voir le rapport du lot (comparaison avec la référence du 03/12 : 652 tests, 623 réussis, 29 échecs connus).

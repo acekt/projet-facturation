@@ -44,7 +44,8 @@ export function SettingsPage() {
       smtpHost: settings.smtpHost ?? "",
       smtpPort: settings.smtpPort ?? 587,
       smtpUser: settings.smtpUser ?? "",
-      smtpPass: settings.smtpPass ?? "",
+      // SEC-06 (ADR-0098) : le mot de passe SMTP n'est jamais renvoyé ; champ vide = conserver l'existant.
+      smtpPass: "",
       smtpSecure: Boolean(settings.smtpSecure),
     })
     setErrors({})

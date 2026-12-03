@@ -10,6 +10,16 @@ import type { SettingsUpdateRequest, DbSettings } from '@/lib/types/api';
 import type { ActionResponse } from '@/lib/types/api';
 import { getErrorMessage } from '@/lib/utils/action-error';
 
+/**
+ * Paramètres renvoyés à l'interface (SEC-06, lot L1, ADR-0098) : aucun secret n'est jamais renvoyé, quel que
+ * soit le rôle. Le mot de passe SMTP est remplacé par l'indicateur `smtpPassConfigured`. Il reste utilisable
+ * côté serveur (envoi, test de connexion) via `getServerEnv`.
+ */
+function toPublicSettings(row: DbSettings): DbSettings {
+  const { smtpPass, ...rest } = row;
+  return { ...rest, smtpPassConfigured: typeof smtpPass === 'string' && smtpPass.length > 0 };
+}
+
 export async function getSettings(): Promise<ActionResponse<DbSettings>> {
   try {
     const session = await getSession();
@@ -21,7 +31,7 @@ export async function getSettings(): Promise<ActionResponse<DbSettings>> {
     if (!settings) {
       return { success: false, error: 'Settings not found' };
     }
-    return { success: true, data: settings };
+    return { success: true, data: toPublicSettings(settings) };
   } catch (error) {
     console.error('[Action getSettings] Error:', error);
     return { success: false, error: 'Failed to fetch settings' };
@@ -44,7 +54,13 @@ export async function updateSettings(data: SettingsUpdateRequest): Promise<Actio
     }
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
-    const validData = validation.data;
+    const validData = { ...validation.data } as Record<string, unknown>;
+    // Secret en écriture seule (SEC-06, ADR-0098) : un mot de passe SMTP vide ou absent conserve celui
+    // qui est enregistré ; il n'est jamais écrasé par une valeur vide renvoyée par un formulaire.
+    if (typeof validData.smtpPass !== 'string' || validData.smtpPass.length === 0) {
+      delete validData.smtpPass;
+    }
+    delete validData.smtpPassConfigured;
     const fields = Object.keys(validData);
 
     try {
@@ -76,7 +92,7 @@ export async function updateSettings(data: SettingsUpdateRequest): Promise<Actio
     logAudit('UPDATE', 'settings', '1', 'Paramètres mis à jour', session.userId, session.name || session.username || null, activeTenantId);
 
     const settings = db.prepare('SELECT * FROM settings WHERE id = 1').get() as DbSettings;
-    return { success: true, data: settings };
+    return { success: true, data: toPublicSettings(settings) };
   } catch (error: unknown) {
     console.error('[Action updateSettings] Erreur inattendue:', error);
     return { success: false, error: 'Erreur interne du serveur.', details: getErrorMessage(error) };

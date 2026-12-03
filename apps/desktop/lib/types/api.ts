@@ -187,6 +187,8 @@ export interface DbSettings {
   smtpPort?: number | null;
   smtpUser?: string | null;
   smtpPass?: string | null;
+  /** SEC-06 (ADR-0098) : indique qu'un mot de passe SMTP est enregistré ; le secret lui-même n'est jamais renvoyé. */
+  smtpPassConfigured?: boolean;
   smtpSecure?: number | boolean | null;
   smtpFromEmail?: string | null;
 }

@@ -92,10 +92,12 @@ export function ShareDocumentModal({
   const updateClientInStore = useStore((s) => s.updateClient);
   const companyName = settings?.companyName || "Notre Entreprise";
 
+  // SEC-06 (ADR-0098) : le mot de passe SMTP n'est jamais renvoyé ; seul l'indicateur « configuré » l'est.
+  const isSmtpPassConfigured = Boolean(settings?.smtpPassConfigured);
   const isSmtpConfigured = Boolean(
     settings?.smtpHost?.trim() &&
       settings?.smtpUser?.trim() &&
-      settings?.smtpPass?.trim()
+      isSmtpPassConfigured
   );
 
   const normalizedKind = React.useMemo(() => {
@@ -178,7 +180,7 @@ export function ShareDocumentModal({
       setSmtpHost(settings?.smtpHost || "");
       setSmtpPort(settings?.smtpPort || 587);
       setSmtpUser(settings?.smtpUser || "");
-      setSmtpPass(settings?.smtpPass || "");
+      setSmtpPass("");
       setSmtpSecure(Boolean(settings?.smtpSecure));
     }
   }, [open, docData, matchedClient, type, companyName, settings]);
@@ -307,7 +309,8 @@ export function ShareDocumentModal({
   };
 
   const handleSaveQuickSmtp = async () => {
-    if (!smtpHost.trim() || !smtpUser.trim() || !smtpPass.trim()) {
+    // Mot de passe vide accepté s'il en existe déjà un : le serveur utilise alors celui qui est enregistré.
+    if (!smtpHost.trim() || !smtpUser.trim() || (!smtpPass.trim() && !isSmtpPassConfigured)) {
       toast.error("Veuillez remplir l'hôte, l'identifiant et le mot de passe SMTP.");
       return;
     }
@@ -691,7 +694,7 @@ export function ShareDocumentModal({
                             type="password"
                             value={smtpPass}
                             onChange={(e) => setSmtpPass(e.target.value)}
-                            placeholder="••••••••••••"
+                            placeholder={isSmtpPassConfigured ? "Enregistré — laisser vide pour le conserver" : "Mot de passe SMTP"}
                             className="h-8 text-xs"
                           />
                         </div>

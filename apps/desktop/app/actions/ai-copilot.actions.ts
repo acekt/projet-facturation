@@ -126,37 +126,28 @@ function maskKey(key: string): string {
   return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
 }
 
-async function resolveCopilotContext(): Promise<CopilotAuthContext> {
+const COPILOT_AUTH_ERROR = 'Session expirée ou non autorisée : reconnectez-vous pour utiliser le Copilot.';
+
+/**
+ * Contexte d'autorisation du Copilot (correction F6, lot L1, ADR-0098).
+ * - Session obligatoire : plus aucun repli sur « le premier utilisateur actif » ni sur un pseudo-utilisateur
+ *   administrateur.
+ * - L'utilisateur est relu en base : un compte désactivé ou supprimé est refusé ; le rôle et l'organisation
+ *   viennent de la base, pas du cookie.
+ * Renvoie `null` si l'accès est refusé : l'appelant n'interroge alors ni la base métier ni le fournisseur d'IA.
+ */
+async function resolveCopilotContext(): Promise<CopilotAuthContext | null> {
   const session = await getSession();
-  if (session?.userId) {
-    const tenantId = resolveActiveTenantId(session.userId, session.tenantId);
-    return {
-      userId: session.userId,
-      role: session.role || 'admin',
-      tenantId,
-    };
-  }
+  if (!session?.userId) return null;
 
-  const fallbackUser = db
-    .prepare(
-      "SELECT id, role, tenant_id FROM users WHERE deletedAt IS NULL AND is_active = 1 ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, created_at ASC LIMIT 1"
-    )
-    .get() as { id: string; role: string; tenant_id?: string | null } | undefined;
+  const user = db
+    .prepare('SELECT id, role, tenant_id, is_active, deletedAt FROM users WHERE id = ?')
+    .get(session.userId) as { id: string; role?: string | null; tenant_id?: string | null; is_active?: number; deletedAt?: string | null } | undefined;
+  if (!user || user.is_active === 0 || user.deletedAt) return null;
 
-  if (fallbackUser) {
-    const tenantId = resolveActiveTenantId(fallbackUser.id, fallbackUser.tenant_id);
-    return {
-      userId: fallbackUser.id,
-      role: fallbackUser.role || 'admin',
-      tenantId,
-    };
-  }
-
-  return {
-    userId: 'system-copilot',
-    role: 'admin',
-    tenantId: resolveActiveTenantId('system-copilot', null),
-  };
+  const role = user.role === 'admin' ? 'admin' : 'user';
+  const tenantId = resolveActiveTenantId(user.id, user.tenant_id || session.tenantId);
+  return { userId: user.id, role, tenantId };
 }
 
 function getCompanySettings(_tenantId: string | null): {
@@ -198,6 +189,8 @@ export async function getCopilotStatusAction(): Promise<
   ActionResponse<{ hasApiKey: boolean; provider?: 'gemini' | 'openai'; maskedKey?: string }>
 > {
   try {
+    // F6 : le statut (et l'extrait masqué de la clé) n'est servi qu'à un utilisateur authentifié et actif.
+    if (!(await resolveCopilotContext())) return { success: false, error: COPILOT_AUTH_ERROR };
     const { ai } = getServerEnv();
     if (!ai.hasApiKey || !ai.activeProvider) {
       return { success: true, data: { hasApiKey: false } };
@@ -230,6 +223,7 @@ export async function getCopilotContextSuggestionsAction(
 ): Promise<ActionResponse<CopilotSuggestionsData>> {
   try {
     const ctx = await resolveCopilotContext();
+    if (!ctx) return { success: false, error: COPILOT_AUTH_ERROR };
     const tf = buildTenantFilter(ctx.tenantId);
 
     // 1. Nom officiel de l'entreprise (ou fallback générique)
@@ -1308,6 +1302,7 @@ export async function askFacturierCopilotAction(
     }
 
     const ctx = await resolveCopilotContext();
+    if (!ctx) return { success: false, error: COPILOT_AUTH_ERROR };
     const creds = getConfiguredLlmCredentials(ctx.tenantId);
 
     if (!creds) {

@@ -12,6 +12,8 @@ import { signSession, getSession } from "@/lib/api/auth";
 import { forgetSession, getIdleTimeoutMinutes, sessionActivityKey, touchSession } from "@/lib/api/session-activity";
 import { resolveActiveTenantId, reconcileLocalTenantId } from "@/lib/api/tenant";
 import { encryptSecret } from "@/lib/crypto/secretStore";
+import { verifyCloudIdentity } from "@/lib/auth/cloudIdentity";
+import { isCloudSyncEnabled } from "@/lib/cloud/cloudSyncPreference";
 import type { ActionResponse } from '@/lib/types/api';
 import { logger } from "@/lib/logger";
 import { getErrorMessage } from "@/lib/utils/action-error";
@@ -465,58 +467,96 @@ export async function changeOwnPassword(data: { currentPassword?: string; newPas
   }
 }
 
-export async function syncSupabaseSession(supabaseUser: { 
-  id: string; 
-  email: string; 
-  name?: string; 
-  role?: string; 
+/**
+ * Ouvre une session locale à partir d'une connexion Cloud (Supabase).
+ *
+ * Correction F1 (lot L1, ADR-0098) : l'identité, le rôle et l'organisation ne sont JAMAIS pris dans les
+ * données envoyées par l'écran. Le jeton Supabase est vérifié côté serveur (`auth.getUser`), puis le rôle et
+ * le tenant sont lus dans `profiles`. Les champs `role` et `tenantId` éventuellement transmis sont ignorés.
+ */
+export async function syncSupabaseSession(supabaseUser: {
+  accessToken?: string;
+  id?: string;
+  email?: string;
+  name?: string;
+  /** Ignoré : conservé pour compatibilité d'appel. Le rôle vient du profil Cloud vérifié. */
+  role?: string;
+  /** Ignoré : conservé pour compatibilité d'appel. Le tenant vient du profil Cloud vérifié. */
   tenantId?: string;
   password?: string;
 }): Promise<ActionResponse<{ role: 'admin' | 'user'; tenantId?: string; force_password_change?: number }>> {
+  const superadminRefusal = {
+    success: false as const,
+    error: "Accès refusé : Le rôle Superadmin est réservé exclusivement au Web Hub Cloud. Seuls l'Administrateur et l'Opérateur peuvent se connecter sur cette application Desktop."
+  };
   try {
-    const rawRole = (supabaseUser.role || '').toLowerCase().trim();
-    const cleanEmail = (supabaseUser.email || '').toLowerCase().trim();
-    const nameLower = (supabaseUser.name || '').toLowerCase().trim();
+    // 0. La connexion Cloud n'est possible que si la synchronisation Cloud est activée sur ce poste (ADR-0092).
+    if (!isCloudSyncEnabled()) {
+      return { success: false, error: "La connexion Cloud est désactivée sur ce poste." };
+    }
 
-    // 1. REJET STRICT ET DÉFINITIF DU SUPERADMIN SUR DESKTOP
+    // 1. Vérification du jeton Supabase côté serveur : aucune session sans identité Cloud prouvée.
+    const accessToken = typeof supabaseUser.accessToken === 'string' ? supabaseUser.accessToken.trim() : '';
+    if (!accessToken) {
+      return { success: false, error: "Session Cloud absente : reconnectez-vous." };
+    }
+    const verified = await verifyCloudIdentity(accessToken);
+    if (!verified) {
+      logAuditAsync("LOGIN_ERROR", "security", supabaseUser.id || null, "Connexion Cloud refusée : jeton Supabase invalide ou profil introuvable", null);
+      return { success: false, error: "Session Cloud invalide ou expirée : reconnectez-vous." };
+    }
+    if (supabaseUser.id && supabaseUser.id !== verified.userId) {
+      logAuditAsync("LOGIN_ERROR", "security", verified.userId, "Connexion Cloud refusée : identité transmise différente du jeton", verified.userId, null, verified.tenantId);
+      return { success: false, error: "Session Cloud incohérente : reconnectez-vous." };
+    }
+
+    const cleanEmail = verified.email;
+    const displayName = (supabaseUser.name || '').trim() || cleanEmail.split('@')[0];
+    const nameLower = displayName.toLowerCase();
+
+    // 2. REJET STRICT ET DÉFINITIF DU SUPERADMIN SUR DESKTOP (rôle Cloud vérifié, plus les garde-fous historiques)
     if (
-      rawRole === 'superadmin' || 
-      rawRole === 'super_admin' || 
-      cleanEmail.includes('superadmin') || 
-      nameLower.includes('superadmin') || 
+      verified.rawRole === 'superadmin' ||
+      verified.rawRole === 'super_admin' ||
+      cleanEmail.includes('superadmin') ||
+      nameLower.includes('superadmin') ||
       nameLower.includes('super admin')
     ) {
-      logAuditAsync("LOGIN_BLOCKED", "user", supabaseUser.id, "Tentative de connexion Superadmin bloquée sur Desktop", supabaseUser.id, supabaseUser.name);
-      return { 
-        success: false, 
-        error: "Accès refusé : Le rôle Superadmin est réservé exclusivement au Web Hub Cloud. Seuls l'Administrateur et l'Opérateur peuvent se connecter sur cette application Desktop." 
-      };
+      logAuditAsync("LOGIN_BLOCKED", "user", verified.userId, "Tentative de connexion Superadmin bloquée sur Desktop", verified.userId, displayName);
+      return superadminRefusal;
+    }
+    if (!verified.isActive) {
+      return { success: false, error: "Compte Cloud désactivé. Veuillez contacter votre administrateur." };
     }
 
-    const existing = db.prepare('SELECT id, role, name, tenant_id, force_password_change FROM users WHERE id = ? OR LOWER(email) = ? OR LOWER(username) = ?').get(supabaseUser.id, cleanEmail, cleanEmail) as { id: string; role: string; name: string; tenant_id?: string | null; force_password_change?: number } | undefined;
-    const displayName = supabaseUser.name || cleanEmail.split('@')[0];
+    // 3. Rôle et tenant : uniquement ceux du profil Cloud vérifié.
+    //    Anciennes orthographes acceptées en lecture (operateur, operator) : elles valent « user ».
+    const effectiveTenantId = verified.tenantId;
 
-    // Détermination rigoureuse du rôle desktop (admin ou user/opérateur)
-    let resolvedRole: 'admin' | 'user' = 'user';
-    // Mission 09, lot 1 : plus aucune promotion déduite de l'adresse e-mail (préfixe « admin@ »).
-    if (rawRole === 'admin') {
-      resolvedRole = 'admin';
-    } else if (existing?.role === 'admin') {
-      resolvedRole = 'admin';
-    } else if (rawRole === 'operateur' || rawRole === 'operator' || rawRole === 'user') {
-      resolvedRole = 'user';
+    const existing = db.prepare('SELECT id, role, name, tenant_id, force_password_change, is_active, deletedAt FROM users WHERE id = ? OR LOWER(email) = ? OR LOWER(username) = ?').get(verified.userId, cleanEmail, cleanEmail) as { id: string; role: string; name: string; tenant_id?: string | null; force_password_change?: number; is_active?: number; deletedAt?: string | null } | undefined;
+
+    // Un administrateur LOCAL n'est jamais rétrogradé par une connexion Cloud (la rétrogradation se fait dans la
+    // gestion des utilisateurs du Desktop) : on évite qu'un profil Cloud créé avec le rôle par défaut prive
+    // l'entreprise de son administrateur. Cette information vient de la base locale, jamais de l'appelant.
+    const resolvedRole: 'admin' | 'user' = verified.rawRole === 'admin' || existing?.role === 'admin' ? 'admin' : 'user';
+
+    if (existing && (existing.is_active === 0 || existing.deletedAt)) {
+      return { success: false, error: "Compte inactif. Veuillez contacter votre administrateur." };
+    }
+    // Un compte local rattaché à une autre organisation ne bascule jamais vers le tenant Cloud :
+    // aucune donnée locale n'est ré-étiquetée vers une autre organisation (F2, B7).
+    if (existing?.tenant_id && existing.tenant_id !== effectiveTenantId) {
+      logAuditAsync("LOGIN_BLOCKED", "security", existing.id, "Connexion Cloud refusée : organisation Cloud différente de l'organisation locale", existing.id, existing.name, existing.tenant_id);
+      return { success: false, error: "Ce compte Cloud appartient à une autre organisation que celle de ce poste." };
     }
 
-    const effectiveTenantId = supabaseUser.tenantId || existing?.tenant_id || resolveActiveTenantId(existing?.id, null);
     const forcePasswordChange = existing?.force_password_change ? 1 : 0;
 
-    if (supabaseUser.tenantId && existing?.tenant_id && existing.tenant_id !== supabaseUser.tenantId) {
-      reconcileLocalTenantId(supabaseUser.tenantId, existing.tenant_id);
-    } else if (supabaseUser.tenantId) {
-      reconcileLocalTenantId(supabaseUser.tenantId, null);
-    }
+    // Seules les lignes locales sans organisation reçoivent le tenant Cloud vérifié (aucun ré-étiquetage).
+    reconcileLocalTenantId(effectiveTenantId, null);
 
-    // Cache local du hash bcrypt pour permettre les futures connexions hors-ligne (Offline-First)
+    // Cache local du hash bcrypt pour permettre les futures connexions hors-ligne (Offline-First).
+    // Atteint uniquement après vérification du jeton : le mot de passe est celui qui vient d'ouvrir la session Cloud.
     let passwordHash: string | null = null;
     if (supabaseUser.password && typeof supabaseUser.password === 'string' && supabaseUser.password.length > 0) {
       passwordHash = await bcrypt.hash(supabaseUser.password, SALT_ROUNDS);
@@ -527,7 +567,7 @@ export async function syncSupabaseSession(supabaseUser: {
         INSERT INTO users (id, username, email, password, name, role, is_active, force_password_change, created_at, tenant_id)
         VALUES (?, ?, ?, ?, ?, ?, 1, 0, datetime('now'), ?)
       `).run(
-        supabaseUser.id,
+        verified.userId,
         cleanEmail,
         cleanEmail,
         passwordHash || 'supabase_session',
@@ -548,7 +588,7 @@ export async function syncSupabaseSession(supabaseUser: {
     }
 
     const sessionData = JSON.stringify({
-      userId: existing?.id || supabaseUser.id,
+      userId: existing?.id || verified.userId,
       name: displayName,
       role: resolvedRole,
       tenantId: effectiveTenantId || undefined,
