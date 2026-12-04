@@ -4,11 +4,12 @@ import db from '@/lib/db';
 import { getSession } from '@/lib/api/auth';
 import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
 import type { ActionResponse } from '@/lib/types/api';
+import { Permissions } from '@/lib/permissions';
 
 export async function getAuditLogs(limit?: number): Promise<ActionResponse<any[]>> {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'admin') {
+    if (!session || !Permissions.viewAuditLog(session.role)) {
       return { success: false, error: 'Unauthorized' };
     }
 
@@ -46,7 +47,7 @@ export async function getPaginatedAuditLogs(
 ): Promise<ActionResponse<{ logs: any[], totalCount: number }>> {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'admin') {
+    if (!session || !Permissions.viewAuditLog(session.role)) {
       return { success: false, error: 'Unauthorized' };
     }
 

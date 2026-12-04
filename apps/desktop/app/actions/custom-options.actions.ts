@@ -6,6 +6,17 @@ import db from "@/lib/db";
 import { customSelectOptionSchema } from "@/lib/validations";
 import type { ActionResponse } from "@/lib/types/api";
 import crypto from "crypto";
+import { Permissions } from '@/lib/permissions';
+/** Listes personnalisables connues (lot L3, ADR-0100) : toute autre cle est refusee en ecriture. */
+const CUSTOM_OPTION_GROUPS = new Set([
+  'payment_method',
+  'credit_note_reason',
+  'service_category',
+  'stock_unit',
+  'ledger_income_category',
+  'ledger_expense_category',
+]);
+
 
 export interface CustomSelectOptionItem {
   id: string;
@@ -79,6 +90,13 @@ export async function addCustomSelectOptionAction(input: {
     if (!session) {
       return { success: false, error: "Non autorisé" };
     }
+    // API-01 / BD-01 (lot L3, ADR-0100) : listes partagees reservees a l'administrateur, groupes connus seulement.
+    if (!Permissions.manageCustomOptions(session.role)) {
+      return { success: false, error: "Seul un administrateur peut modifier cette liste." };
+    }
+    if (!CUSTOM_OPTION_GROUPS.has(String(input.groupKey ?? '').trim())) {
+      return { success: false, error: "Liste inconnue." };
+    }
 
     const parsed = customSelectOptionSchema.safeParse({
       groupKey: input.groupKey,
@@ -143,6 +161,13 @@ export async function removeCustomSelectOptionAction(input: {
     const session = await getSession();
     if (!session) {
       return { success: false, error: "Non autorisé" };
+    }
+    // API-01 / BD-01 (lot L3, ADR-0100) : listes partagees reservees a l'administrateur, groupes connus seulement.
+    if (!Permissions.manageCustomOptions(session.role)) {
+      return { success: false, error: "Seul un administrateur peut modifier cette liste." };
+    }
+    if (!CUSTOM_OPTION_GROUPS.has(String(input.groupKey ?? '').trim())) {
+      return { success: false, error: "Liste inconnue." };
     }
 
     const groupKey = input.groupKey?.trim();

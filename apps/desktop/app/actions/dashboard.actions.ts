@@ -19,6 +19,7 @@ import { getStockCatalog, getLowStockAlerts } from '@/app/actions/stock.actions'
 import { getLedgerViewDataAction } from '@/app/actions/ledger.actions';
 import { getUsers } from '@/app/actions/user.actions';
 import { getPaginatedAuditLogs } from '@/app/actions/audit.actions';
+import { Permissions } from '@/lib/permissions';
 
 export async function getDashboardMetrics(
   range: string = 'month',
@@ -29,13 +30,9 @@ export async function getDashboardMetrics(
     const session = await getSession();
     if (!session) return { success: false, error: 'Non authentifié' };
 
-    let user = db.prepare('SELECT id FROM users WHERE id = ? AND deletedAt IS NULL').get(session.userId) as { id: string } | undefined;
-    if (!user && session.email) {
-      user = db.prepare('SELECT id FROM users WHERE email = ? AND deletedAt IS NULL').get(session.email) as { id: string } | undefined;
-    }
-    if (!user && session.role === 'admin') {
-      user = db.prepare("SELECT id FROM users WHERE role = 'admin' AND deletedAt IS NULL LIMIT 1").get() as { id: string } | undefined;
-    }
+    // Lot L3 (ADR-0100, RB-07) : plus aucun repli sur un autre utilisateur (adresse e-mail, premier administrateur).
+    // getSession relit deja l'utilisateur en base (lot L2) ; seul l'utilisateur de la session est utilise.
+    const user = db.prepare('SELECT id FROM users WHERE id = ? AND deletedAt IS NULL').get(session.userId) as { id: string } | undefined;
     if (!user) return { success: false, error: 'Utilisateur introuvable' };
     const effectiveUserId = user.id;
 
@@ -537,8 +534,8 @@ export async function getInitialAppBootstrap(): Promise<ActionResponse<{
       getDashboardMetrics('year').catch(() => ({ success: false, data: null })),
       getDashboardMetrics('all').catch(() => ({ success: false, data: null })),
       getLedgerViewDataAction({ month: currentMonth }).catch(() => ({ success: false, data: null })),
-      session.role === 'admin' ? getUsers().catch(() => ({ success: false, data: [] })) : Promise.resolve({ success: true, data: [] }),
-      session.role === 'admin' ? getPaginatedAuditLogs(1, 10, '', 'ALL', 'ALL', 'desc').catch(() => ({ success: false, data: null })) : Promise.resolve({ success: false, data: null }),
+      Permissions.manageUsers(session.role) ? getUsers().catch(() => ({ success: false, data: [] })) : Promise.resolve({ success: true, data: [] }),
+      Permissions.viewAuditLog(session.role) ? getPaginatedAuditLogs(1, 10, '', 'ALL', 'ALL', 'desc').catch(() => ({ success: false, data: null })) : Promise.resolve({ success: false, data: null }),
     ]);
 
     const dashboardByRange: Record<string, DashboardMetricsResponse> = {};

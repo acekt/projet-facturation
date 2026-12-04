@@ -16,6 +16,7 @@ import { SearchBar } from "@workspace/ui/components/search-bar"
 import { Pagination } from "@workspace/ui/components/pagination-custom"
 import { FullScreenDocumentViewer } from "@/components/fullscreen-document-viewer"
 import { CreateCreditNoteModal } from "@/components/features/credit-notes/CreateCreditNoteModal"
+import { Permissions } from "@/lib/permissions"
 import { CreditNoteDetailsDialog } from "@/components/features/credit-notes/CreditNoteDetailsDialog"
 import { DataExportModal } from "@/components/features/export/DataExportModal"
 import {
@@ -68,7 +69,12 @@ export function CreditNotesPage() {
   const [isCreateModalOpen, setIsCreateModalOpen] = React.useState(false)
   const [isExportModalOpen, setIsExportModalOpen] = React.useState(false)
 
-  const canCreate = user?.role === "admin" || user?.role === "user"
+  const canCreate = Permissions.issueCreditNote(user?.role, true)
+  // Lot L4 (ADR-0100) : comme le serveur (createCreditNote), l'opérateur n'émet d'avoir que sur ses propres factures.
+  const creditableInvoices = React.useMemo(
+    () => invoices.filter((inv) => Permissions.issueCreditNote(user?.role, inv.created_by === user?.id)),
+    [invoices, user?.role, user?.id]
+  )
   const isAdmin = user?.role === "admin"
 
   const getInvoiceStatusInfo = React.useCallback(
@@ -368,7 +374,7 @@ export function CreditNotesPage() {
       <CreateCreditNoteModal
         open={isCreateModalOpen}
         onOpenChange={setIsCreateModalOpen}
-        invoices={invoices}
+        invoices={creditableInvoices}
         creditNotes={creditNotes}
         onPreview={(cn) => setPreviewNote(cn)}
       />

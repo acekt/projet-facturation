@@ -51,13 +51,17 @@ describe("Continuous Audit: UI, RBAC & Security", () => {
     const permissions = readFileSync(join(__dirname, "../../lib/permissions.ts"), "utf8");
     expect(permissions).toMatch(/cancelIssuedInvoice: \(role: AppRole\) => isAdmin\(role\)/);
 
+    // Lot L3 (ADR-0100) : devis, utilisateurs et journal lisent aussi la table commune.
     const quoteActions = readFileSync(join(actionsDir, "quote.actions.ts"), "utf8");
-    expect(quoteActions).toMatch(/session\.role !== 'admin'/);
+    expect(quoteActions).toMatch(/Permissions\.deleteQuote\(session\.role\)/);
+    expect(permissions).toMatch(/deleteQuote: \(role: AppRole\) => isAdmin\(role\)/);
 
     const userActions = readFileSync(join(actionsDir, "user.actions.ts"), "utf8");
-    expect(userActions).toMatch(/session\.role !== 'admin'/);
+    expect(userActions).toMatch(/Permissions\.manageUsers\(session\.role\)/);
+    expect(permissions).toMatch(/manageUsers: \(role: AppRole\) => isAdmin\(role\)/);
 
     const auditActions = readFileSync(join(actionsDir, "audit.actions.ts"), "utf8");
-    expect(auditActions).toMatch(/session\.role !== 'admin'/);
+    expect(auditActions).toMatch(/Permissions\.viewAuditLog\(session\.role\)/);
+    expect(permissions).toMatch(/viewAuditLog: \(role: AppRole\) => isAdmin\(role\)/);
   });
 });

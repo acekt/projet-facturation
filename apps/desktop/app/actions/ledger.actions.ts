@@ -6,6 +6,7 @@ import { LedgerRepository, LedgerEntry, LedgerFilters, LedgerSummary } from '@/l
 import type { ActionResponse } from '@/lib/types/api';
 import { ledgerEntryCreateSchema, type LedgerEntryCreateRequest } from '@/lib/validations';
 import { logAudit } from '@/lib/api/audit';
+import { Permissions } from '@/lib/permissions';
 
 
 export async function getLedgerEntriesAction(filters: Omit<LedgerFilters, 'tenantId'>): Promise<ActionResponse<LedgerEntry[]>> {
@@ -94,8 +95,7 @@ export async function createLedgerEntryAction(data: LedgerEntryCreateRequest): P
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
 
-    // Authorization check could be added here if only certain roles can create manual entries
-    if (session.role !== 'admin' && session.role !== 'user') return { success: false, error: 'Unauthorized' };
+    if (!Permissions.createLedgerEntry(session.role)) return { success: false, error: 'Unauthorized' };
 
     const validation = ledgerEntryCreateSchema.safeParse(data);
     if (!validation.success) {
@@ -133,7 +133,7 @@ export async function deleteLedgerEntryAction(id: string): Promise<ActionRespons
     // Règle (2026-11-20, ADR-0090 amendement 1) : l'administrateur supprime toute écriture manuelle ;
     // l'opérateur ne supprime que les écritures manuelles qu'il a lui-même saisies. Une écriture liée
     // à une facture ou à un paiement ne se supprime jamais ici. Suppression logique, tracée au journal d'audit.
-    if (session.role !== 'admin' && session.role !== 'user') {
+    if (!Permissions.deleteManualLedgerEntry(session.role, true)) {
       return { success: false, error: 'Vous n\'avez pas le droit de supprimer une écriture.' };
     }
 
@@ -145,7 +145,7 @@ export async function deleteLedgerEntryAction(id: string): Promise<ActionRespons
     if (entry.linkedInvoiceId || entry.linkedPaymentId) {
       return { success: false, error: 'Cette écriture est liée à une facture ou à un paiement : elle se corrige depuis ce document.' };
     }
-    if (session.role !== 'admin' && entry.created_by !== session.userId) {
+    if (!Permissions.deleteManualLedgerEntry(session.role, entry.created_by === session.userId)) {
       return { success: false, error: 'Vous ne pouvez supprimer que les écritures que vous avez saisies.' };
     }
 

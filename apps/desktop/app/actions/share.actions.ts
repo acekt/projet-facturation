@@ -10,6 +10,7 @@ import { sendSmtpMail, verifySmtpConnection } from "@/lib/services/SmtpMailer";
 import { getServerEnv } from "@/lib/env";
 import type { DbSettings } from "@/lib/types/api";
 import { getErrorMessage } from "@/lib/utils/action-error";
+import { Permissions } from '@/lib/permissions';
 
 export interface SendDocumentEmailPayload {
   to: string;
@@ -81,7 +82,7 @@ export async function testSmtpConnectionAction(input?: {
 }): Promise<ActionResponse<{ verified: boolean }>> {
   try {
     const session = await getSession();
-    if (!session || session.role !== "admin") {
+    if (!session || !Permissions.configureSmtp(session.role)) {
       return { success: false, error: "Action réservée à l'administrateur" };
     }
 

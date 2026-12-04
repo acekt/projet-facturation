@@ -7,6 +7,7 @@ import db from '@/lib/db';
 import { clientSchema, clientUpdateSchema } from '@/lib/validations';
 import crypto from 'crypto';
 import type { ClientCreateRequest, ClientUpdateRequest, DbClient } from '@/lib/types/api';
+import { Permissions } from '@/lib/permissions';
 
 type ActionResponse<T> =
   | { success: true; data: T; error?: never; details?: never }
@@ -49,7 +50,7 @@ export async function createClient(data: ClientCreateRequest): Promise<ActionRes
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
-    if (session.role !== 'admin' && session.role !== 'user') return { success: false, error: 'Forbidden' };
+    if (!Permissions.manageClients(session.role)) return { success: false, error: 'Forbidden' };
 
     const validation = clientSchema.safeParse(data);
     if (!validation.success) {
@@ -88,7 +89,7 @@ export async function updateClient(id: string, data: ClientUpdateRequest): Promi
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
-    if (session.role !== 'admin' && session.role !== 'user') return { success: false, error: 'Forbidden' };
+    if (!Permissions.manageClients(session.role)) return { success: false, error: 'Forbidden' };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const tf = buildTenantFilter(activeTenantId);
@@ -146,7 +147,7 @@ export async function deleteClient(id: string): Promise<ActionResponse<boolean>>
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
-    if (session.role !== 'admin') return { success: false, error: 'Forbidden' };
+    if (!Permissions.deleteClient(session.role)) return { success: false, error: 'Forbidden' };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const tf = buildTenantFilter(activeTenantId);

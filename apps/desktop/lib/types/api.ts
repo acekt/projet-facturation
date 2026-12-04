@@ -452,15 +452,6 @@ export interface QuoteConvertResponse {
   }>;
 }
 
-export interface QuoteDuplicateRequest {
-  quoteId: string;
-}
-
-export interface QuoteDuplicateResponse {
-  quoteId: string;
-  quoteNumber: string;
-}
-
 // ============================================================================
 // CLIENT TYPES
 // ============================================================================

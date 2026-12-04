@@ -25,7 +25,7 @@ import type { ActionResponse } from '@/lib/types/api';
 export async function getCreditNotes(): Promise<ActionResponse<CreditNoteResponse[]>> {
   try {
     const session = await getSession();
-    if (!session || (session.role !== 'admin' && session.role !== 'user')) {
+    if (!session || !Permissions.viewTeamDocuments(session.role)) {
       return { success: false, error: 'Unauthorized' };
     }
 
@@ -64,7 +64,7 @@ export async function getCreditNotes(): Promise<ActionResponse<CreditNoteRespons
 export async function getCreditNoteById(id: string): Promise<ActionResponse<CreditNoteResponse>> {
   try {
     const session = await getSession();
-    if (!session || (session.role !== 'admin' && session.role !== 'user')) {
+    if (!session || !Permissions.viewTeamDocuments(session.role)) {
       return { success: false, error: 'Unauthorized' };
     }
 
@@ -97,7 +97,7 @@ export async function getCreditNoteById(id: string): Promise<ActionResponse<Cred
 export async function createCreditNote(data: CreditNoteCreateRequest): Promise<ActionResponse<CreditNoteResponse>> {
   try {
     const session = await getSession();
-    if (!session || !session.userId || (session.role !== 'admin' && session.role !== 'user')) {
+    if (!session || !session.userId || !Permissions.issueCreditNote(session.role, true)) {
       return { success: false, error: 'Unauthorized' };
     }
 
@@ -146,7 +146,7 @@ export async function deleteCreditNote(id: string): Promise<ActionResponse<boole
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
-    if (session.role !== 'admin') return { success: false, error: 'Forbidden' };
+    if (!Permissions.deleteCreditNote(session.role)) return { success: false, error: 'Forbidden' };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const tf = buildTenantFilter(activeTenantId);
@@ -252,7 +252,7 @@ export async function refundCreditNoteAction(
       return { success: false, error: 'Unauthorized' };
     }
     // Mission 09, lot 1 (décision du 2026-11-24) : toute sortie de caisse liée à un avoir est faite par l'administrateur.
-    if (session.role !== 'admin') {
+    if (!Permissions.refundCreditNote(session.role)) {
       return { success: false, error: "Seul un administrateur peut rembourser un avoir." };
     }
 

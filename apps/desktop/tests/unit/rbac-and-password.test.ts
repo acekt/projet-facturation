@@ -1,11 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import db from '@/lib/db';
 import { UserRepository } from '@/lib/repositories/UserRepository';
-import {
-  ADMIN_PERMISSIONS,
-  USER_PERMISSIONS,
-  getPermissionsForRole,
-} from '@/lib/store';
+import { Permissions } from '@/lib/permissions';
 import { navItems } from '@/components/layout/navigation';
 import { changePasswordSchema } from '@/lib/validations';
 
@@ -18,51 +14,29 @@ describe('Phase 3 — RBAC Matrix Harmonization & Mandatory Password Change', ()
   });
 
   describe('1. RBAC Matrix Alignment (store.ts & navigation.tsx)', () => {
-    it('grants full access to admin across all store permissions', () => {
-      const perms = getPermissionsForRole('admin');
-      expect(perms).toEqual(ADMIN_PERMISSIONS);
-      expect(perms.canViewDashboard).toBe(true);
-      expect(perms.canViewSettings).toBe(true);
-      expect(perms.canManageSettings).toBe(true);
-      expect(perms.canViewAuditLog).toBe(true);
-      expect(perms.canViewUsers).toBe(true);
-      expect(perms.canManageUsers).toBe(true);
-      expect(perms.canViewCustomers).toBe(true);
-      expect(perms.canManageCustomers).toBe(true);
-      expect(perms.canViewQuotes).toBe(true);
-      expect(perms.canCreateQuote).toBe(true);
-      expect(perms.canViewInvoices).toBe(true);
-      expect(perms.canCreateInvoice).toBe(true);
-      expect(perms.canViewCreditNotes).toBe(true);
-      expect(perms.canViewServices).toBe(true);
-      expect(perms.canManageServices).toBe(true);
-      expect(perms.canResetPassword).toBe(true);
-      expect(perms.canDeactivateUser).toBe(true);
+    // Lot L4 (ADR-0100) : l'ancienne matrice du store est supprimée ; on vérifie la table unique `lib/permissions.ts`.
+    it("donne à l'administrateur tous les droits d'administration", () => {
+      expect(Permissions.manageUsers('admin')).toBe(true);
+      expect(Permissions.viewAuditLog('admin')).toBe(true);
+      expect(Permissions.manageCompanySettings('admin')).toBe(true);
+      expect(Permissions.manageClients('admin')).toBe(true);
+      expect(Permissions.manageCatalog('admin')).toBe(true);
+      expect(Permissions.createQuote('admin')).toBe(true);
+      expect(Permissions.createInvoice('admin')).toBe(true);
     });
 
-    it('restricts operator (user) to read-only on repository/settings and blocks users/audit', () => {
-      const perms = getPermissionsForRole('user');
-      expect(perms).toEqual(USER_PERMISSIONS);
-      // Allowed views & operations
-      expect(perms.canViewDashboard).toBe(true);
-      expect(perms.canViewCustomers).toBe(true);
-      expect(perms.canViewServices).toBe(true);
-      expect(perms.canViewSettings).toBe(true);
-      expect(perms.canViewQuotes).toBe(true);
-      expect(perms.canCreateQuote).toBe(true);
-      expect(perms.canViewInvoices).toBe(true);
-      expect(perms.canCreateInvoice).toBe(true);
-      expect(perms.canViewCreditNotes).toBe(true);
+    it("laisse l'opérateur travailler (clients, devis, factures) sans droits d'administration", () => {
+      expect(Permissions.viewCompanySettings('user')).toBe(true);
+      expect(Permissions.viewTeamDocuments('user')).toBe(true);
+      expect(Permissions.manageClients('user')).toBe(true);
+      expect(Permissions.createQuote('user')).toBe(true);
+      expect(Permissions.createInvoice('user')).toBe(true);
 
-      // Strictly forbidden for Operator
-      expect(perms.canViewUsers).toBe(false);
-      expect(perms.canManageUsers).toBe(false);
-      expect(perms.canViewAuditLog).toBe(false);
-      expect(perms.canManageCustomers).toBe(false);
-      expect(perms.canManageServices).toBe(false);
-      expect(perms.canManageSettings).toBe(false);
-      expect(perms.canResetPassword).toBe(false);
-      expect(perms.canDeactivateUser).toBe(false);
+      expect(Permissions.manageUsers('user')).toBe(false);
+      expect(Permissions.viewAuditLog('user')).toBe(false);
+      expect(Permissions.manageCompanySettings('user')).toBe(false);
+      expect(Permissions.manageCatalog('user')).toBe(false);
+      expect(Permissions.deleteClient('user')).toBe(false);
     });
 
     it('aligns sidebar navigation items with role permissions for admin and operator', () => {

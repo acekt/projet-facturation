@@ -13,13 +13,14 @@ import type { UserResponse } from '@/lib/types/api';
 import { z } from 'zod';
 import type { ActionResponse } from '@/lib/types/api';
 import { getErrorMessage } from '@/lib/utils/action-error';
+import { Permissions } from '@/lib/permissions';
 
 const SALT_ROUNDS = 10;
 
 export async function getUsers(): Promise<ActionResponse<UserResponse[]>> {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'admin') return { success: false, error: 'Forbidden' };
+    if (!session || !Permissions.manageUsers(session.role)) return { success: false, error: 'Forbidden' };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const users = UserRepository.findAllActive(activeTenantId);
@@ -48,7 +49,7 @@ export async function getUsers(): Promise<ActionResponse<UserResponse[]>> {
 export async function createUser(data: z.infer<typeof userCreateSchema>): Promise<ActionResponse<UserResponse>> {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'admin') return { success: false, error: 'Forbidden' };
+    if (!session || !Permissions.manageUsers(session.role)) return { success: false, error: 'Forbidden' };
     if (!session.userId) return { success: false, error: 'User ID manquant dans la session' };
 
     const validation = userCreateSchema.safeParse(data);
@@ -125,7 +126,7 @@ export async function createUser(data: z.infer<typeof userCreateSchema>): Promis
 export async function updateUser(id: string, data: z.infer<typeof userUpdateSchema>): Promise<ActionResponse<boolean>> {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'admin') return { success: false, error: 'Forbidden' };
+    if (!session || !Permissions.manageUsers(session.role)) return { success: false, error: 'Forbidden' };
     if (!session.userId) return { success: false, error: 'User ID manquant dans la session' };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
@@ -209,7 +210,7 @@ export async function updateUser(id: string, data: z.infer<typeof userUpdateSche
 export async function deleteUser(id: string): Promise<ActionResponse<boolean>> {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'admin') return { success: false, error: 'Forbidden' };
+    if (!session || !Permissions.manageUsers(session.role)) return { success: false, error: 'Forbidden' };
     if (!session.userId) return { success: false, error: 'User ID manquant dans la session' };
 
     if (id === session.userId) {

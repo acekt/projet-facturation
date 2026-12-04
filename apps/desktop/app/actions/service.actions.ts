@@ -9,6 +9,7 @@ import { StockRepository } from '@/lib/repositories/StockRepository';
 import crypto from 'crypto';
 import type { ServiceCreateRequest, ServiceUpdateRequest, DbService } from '@/lib/types/api';
 import type { ActionResponse } from '@/lib/types/api';
+import { Permissions } from '@/lib/permissions';
 
 function derivePhysicalStockName(serviceName: string, explicitStockName?: string | null): string | null {
   if (explicitStockName && explicitStockName.trim() !== '') {
@@ -60,7 +61,7 @@ export async function createService(data: ServiceCreateRequest): Promise<ActionR
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
-    if (session.role !== 'admin') return { success: false, error: 'Forbidden' };
+    if (!Permissions.manageCatalog(session.role)) return { success: false, error: 'Forbidden' };
 
     const validation = serviceSchema.safeParse(data);
     if (!validation.success) {
@@ -114,7 +115,7 @@ export async function updateService(id: string, data: ServiceUpdateRequest): Pro
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
-    if (session.role !== 'admin') return { success: false, error: 'Forbidden' };
+    if (!Permissions.manageCatalog(session.role)) return { success: false, error: 'Forbidden' };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const tf = buildTenantFilter(activeTenantId);
@@ -172,7 +173,7 @@ export async function deleteService(id: string): Promise<ActionResponse<boolean>
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
-    if (session.role !== 'admin') return { success: false, error: 'Forbidden' };
+    if (!Permissions.manageCatalog(session.role)) return { success: false, error: 'Forbidden' };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const tf = buildTenantFilter(activeTenantId);

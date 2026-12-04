@@ -62,69 +62,8 @@ export interface User {
   tenant_id?: string | null;
 }
 
-export interface RolePermissions {
-  canViewDashboard: boolean;
-  canViewSettings: boolean;
-  canManageSettings: boolean;
-  canViewAuditLog: boolean;
-  canViewUsers: boolean;
-  canManageUsers: boolean;
-  canViewCustomers: boolean;
-  canManageCustomers: boolean;
-  canViewQuotes: boolean;
-  canCreateQuote: boolean;
-  canViewInvoices: boolean;
-  canCreateInvoice: boolean;
-  canViewCreditNotes: boolean;
-  canViewServices: boolean;
-  canManageServices: boolean;
-  canResetPassword: boolean;
-  canDeactivateUser: boolean;
-}
-
-export const ADMIN_PERMISSIONS: RolePermissions = {
-  canViewDashboard: true,
-  canViewSettings: true,
-  canManageSettings: true,
-  canViewAuditLog: true,
-  canViewUsers: true,
-  canManageUsers: true,
-  canViewCustomers: true,
-  canManageCustomers: true,
-  canViewQuotes: true,
-  canCreateQuote: true,
-  canViewInvoices: true,
-  canCreateInvoice: true,
-  canViewCreditNotes: true,
-  canViewServices: true,
-  canManageServices: true,
-  canResetPassword: true,
-  canDeactivateUser: true,
-};
-
-export const USER_PERMISSIONS: RolePermissions = {
-  canViewDashboard: true,
-  canViewSettings: true,
-  canManageSettings: false,
-  canViewAuditLog: false,
-  canViewUsers: false,
-  canManageUsers: false,
-  canViewCustomers: true,
-  canManageCustomers: false,
-  canViewQuotes: true,
-  canCreateQuote: true,
-  canViewInvoices: true,
-  canCreateInvoice: true,
-  canViewCreditNotes: true,
-  canViewServices: true,
-  canManageServices: false,
-  canResetPassword: false,
-  canDeactivateUser: false,
-};
-
-export function getPermissionsForRole(role: "admin" | "user"): RolePermissions {
-  return role === "admin" ? ADMIN_PERMISSIONS : USER_PERMISSIONS;
-}
+// Lot L4 (ADR-0100) : l'ancienne matrice RolePermissions (17 drapeaux, jamais lue, et contraire au serveur)
+// est supprimée. Les droits se lisent dans `@/lib/permissions` (table unique).
 
 export interface ViewFormat {
   quotes: "table" | "horizontal" | "block";

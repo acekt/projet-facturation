@@ -2,7 +2,7 @@ import db from '@/lib/db';
 import { isQuoteValidityExpired } from '@/lib/utils/quote-validity';
 import crypto from 'crypto';
 import { getNextNumber } from '@/lib/api/numbering';
-import { DbQuote, DbQuoteItem, DbSettings, QuoteConvertResponse, QuoteDuplicateResponse } from '@/lib/types/api';
+import { DbQuote, DbQuoteItem, DbSettings, QuoteConvertResponse } from '@/lib/types/api';
 import { ROLES, QUOTE_STATUS, INVOICE_STATUS } from '@/lib/constants';
 import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
 import {
@@ -249,100 +249,6 @@ export const QuoteService = {
     });
 
     return convert();
-  },
-
-  duplicateQuote(quoteId: string, userId: string, role: string, tenantId?: string | null): QuoteDuplicateResponse {
-    const activeTenantId = resolveActiveTenantId(userId, tenantId);
-    const tf = buildTenantFilter(activeTenantId);
-
-    // 1. Récupérer le devis source (soft-delete exclu)
-    const quote = db.prepare(`SELECT * FROM quotes WHERE id = ? AND deletedAt IS NULL${tf.sql}`).get(quoteId, ...tf.params) as
-      | (DbQuote & { created_by?: string; tpsAmount?: number })
-      | undefined;
-
-    if (!quote) {
-      throw new QuoteServiceError('Quote not found', 404);
-    }
-
-    // 2. RBAC Règle métier : SEUL un opérateur (role='user') peut dupliquer un devis.
-    if (role !== ROLES.USER) {
-      throw new QuoteServiceError('Unauthorized: Only Users can duplicate quotes', 403);
-    }
-
-    // 3a. Un opérateur ne peut dupliquer que ses propres devis
-    if (quote.created_by !== userId) {
-      throw new QuoteServiceError(
-        'Forbidden: You can only duplicate your own quotes',
-        403
-      );
-    }
-
-    const items = selectQuoteItemsForDuplicateStmt.all(quoteId) as DbQuoteItem[];
-
-    let userName: string | null = null;
-    try {
-      const u = selectUserForDuplicateStmt.get(userId) as
-        | { name?: string; username?: string }
-        | undefined;
-      userName = u?.name || u?.username || null;
-    } catch {
-      // Non bloquant
-    }
-
-    const newId = crypto.randomUUID();
-    const targetTenantId = quote.tenant_id || activeTenantId;
-
-    const performDuplicate = db.transaction(() => {
-      const number = getNextNumber('quote');
-
-      insertDuplicateQuoteStmt.run(
-        newId,
-        number,
-        quote.clientId,
-        quote.clientName,
-        quote.clientEmail,
-        new Date().toISOString().split('T')[0],
-        quote.subtotal,
-        quote.discount,
-        quote.taxBase,
-        quote.tvaAmount,
-        quote.tpsAmount ?? 0,
-        quote.cssAmount,
-        quote.total,
-        quote.notes ?? null,
-        quote.subject ?? null,
-        quote.validUntil ?? null,
-        QUOTE_STATUS.EN_ATTENTE,
-        userId,
-        targetTenantId
-      );
-
-      for (const item of items) {
-        insertDuplicateItemStmt.run(
-          crypto.randomUUID(),
-          newId,
-          item.description,
-          item.quantity,
-          item.unitPrice,
-          item.total,
-          targetTenantId
-        );
-      }
-
-      insertDuplicateAuditStmt.run(
-        crypto.randomUUID(),
-        userId,
-        userName,
-        'CREATE',
-        'quote',
-        newId,
-        `Devis dupliqué depuis ${quoteId} → nouveau numéro: ${number}`,
-        targetTenantId
-      );
-
-      return { quoteId: newId, quoteNumber: number } satisfies QuoteDuplicateResponse;
-    });
-
-    return performDuplicate();
   }
+  // Lot L4 (ADR-0100, BD-07) : duplicateQuote supprimé (aucun appelant, aucune action, aucun écran).
 };

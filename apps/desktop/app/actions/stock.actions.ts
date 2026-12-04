@@ -4,6 +4,7 @@ import { getSession } from '@/lib/api/auth';
 import { logAudit } from '@/lib/api/audit';
 import { resolveActiveTenantId } from '@/lib/api/tenant';
 import { StockRepository, MANUAL_STOCK_MOVEMENT_TYPES } from '@/lib/repositories/StockRepository';
+import { Permissions } from '@/lib/permissions';
 
 export async function getStockCatalog() {
   const session = await getSession();
@@ -52,7 +53,7 @@ export async function recordStockMovement(data: { serviceId: string; type: 'INVE
   const session = await getSession();
   if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
 
-  if (session.role !== 'admin' && session.role !== 'user') {
+  if (!Permissions.recordStockMovement(session.role)) {
     return { success: false, error: 'Vous n\'avez pas le droit d\'enregistrer un mouvement de stock.' };
   }
 

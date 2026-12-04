@@ -17,6 +17,7 @@ import { assertLicenseAllowsCreation, LicenseRestrictedError } from '@/lib/api/l
 import { getErrorMessage } from '@/lib/utils/action-error';
 import type { QuoteCreateRequest, QuoteResponse, QuoteItem, DbClient, DbQuoteItem } from '@/lib/types/api';
 import type { ActionResponse } from '@/lib/types/api';
+import { Permissions } from '@/lib/permissions';
 
 /**
  * Contrôle du client d'un devis (mission 09, lot 2) : il doit exister, ne pas être supprimé et être ACTIF.
@@ -93,8 +94,8 @@ export async function createQuote(data: QuoteCreateRequest): Promise<ActionRespo
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
 
-    const user = db.prepare('SELECT role FROM users WHERE id = ?').get(session.userId) as { role: string } | undefined;
-    if (!user || (user.role !== 'user' && user.role !== 'admin')) {
+    // Lot L3 (ADR-0100) : le role est deja relu en base par getSession (lot L2) ; une seule regle nommee.
+    if (!Permissions.createQuote(session.role)) {
       return { success: false, error: 'Unauthorized: You do not have permission to create quotes' };
     }
 
@@ -387,7 +388,7 @@ export async function deleteQuote(id: string): Promise<ActionResponse<boolean>> 
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
-    if (session.role !== 'admin') return { success: false, error: 'Forbidden' };
+    if (!Permissions.deleteQuote(session.role)) return { success: false, error: 'Forbidden' };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const quote = QuoteRepository.findWithStatus(id, session.userId, session.role, activeTenantId);
@@ -416,8 +417,7 @@ export async function updateQuoteStatus(id: string, status: string): Promise<Act
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
 
-    const user = db.prepare('SELECT role FROM users WHERE id = ?').get(session.userId) as { role: string } | undefined;
-    if (!user) return { success: false, error: 'Unauthorized' };
+    if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: 'Unauthorized' };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const quote = QuoteRepository.findWithStatus(id, session.userId, session.role, activeTenantId);
@@ -448,8 +448,8 @@ export async function convertQuoteToInvoice(quoteId: string): Promise<ActionResp
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
 
-    const user = db.prepare('SELECT role FROM users WHERE id = ?').get(session.userId) as { role: string } | undefined;
-    if (!user || (user.role !== 'user' && user.role !== 'admin')) return { success: false, error: 'Unauthorized: Only Users and Admins can convert quotes' };
+    // La propriete du devis est verifiee par QuoteService (regle manageOwnQuote).
+    if (!Permissions.createInvoice(session.role)) return { success: false, error: 'Unauthorized: Only Users and Admins can convert quotes' };
 
     const validation = quoteConvertSchema.safeParse({ quoteId });
     if (!validation.success) {

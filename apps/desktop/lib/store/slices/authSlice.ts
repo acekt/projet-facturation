@@ -2,11 +2,10 @@
 
 import { StateCreator } from "zustand";
 import type { DashboardMetricsResponse } from "@/lib/types/api";
-import { User, RolePermissions, getPermissionsForRole } from "../types";
+import { User } from "../types";
 
 export interface AuthSlice {
   user: User | null;
-  permissions: RolePermissions | null;
   isAuthenticated: boolean;
   isDataLoaded: boolean;
   dashboardMetrics: DashboardMetricsResponse | null;
@@ -18,7 +17,6 @@ export interface AuthSlice {
 
 export const createAuthSlice: StateCreator<AuthSlice, [], [], AuthSlice> = (set) => ({
   user: null,
-  permissions: null,
   isAuthenticated: false,
   isDataLoaded: false,
   dashboardMetrics: null,
@@ -26,7 +24,6 @@ export const createAuthSlice: StateCreator<AuthSlice, [], [], AuthSlice> = (set)
   setIsDataLoaded: (isDataLoaded) => set({ isDataLoaded }),
   setDashboardMetrics: (dashboardMetrics) => set({ dashboardMetrics }),
   setUser: (user) => {
-    const permissions = user ? getPermissionsForRole(user.role) : null;
-    set({ user, permissions, isAuthenticated: !!user });
+    set({ user, isAuthenticated: !!user });
   },
 });

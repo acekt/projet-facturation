@@ -11,6 +11,8 @@ import {
   type CustomSelectOptionItem,
 } from "@/app/actions/custom-options.actions";
 import { toast } from "sonner";
+import { useStore } from "@/lib/store";
+import { Permissions } from "@/lib/permissions";
 
 export interface SelectOptionItem {
   value: string;
@@ -83,6 +85,8 @@ export function EditableSelect({
   align = "auto",
 }: EditableSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
+  // Lot L3 (ADR-0100, BD-01) : seul l'administrateur ajoute ou retire des options ; l'operateur choisit.
+  const canManageOptions = Permissions.manageCustomOptions(useStore((s) => s.user?.role));
   const [resolvedAlign, setResolvedAlign] = useState<"left" | "right">(
     align === "right" ? "right" : "left"
   );
@@ -289,6 +293,7 @@ export function EditableSelect({
                       />
                       <span className="truncate">{opt.label}</span>
                     </div>
+                    {canManageOptions && (
                     <button
                       type="button"
                       title="Retirer de la liste (n'affecte pas les éléments existants)"
@@ -297,12 +302,14 @@ export function EditableSelect({
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
+                    )}
                   </div>
                 );
               })
             )}
           </div>
 
+          {canManageOptions && (
           <div className="border-t border-border bg-muted/30 p-2">
             <div className="flex items-center gap-1.5">
               <Input
@@ -331,6 +338,7 @@ export function EditableSelect({
               </Button>
             </div>
           </div>
+          )}
         </div>
       )}
     </div>

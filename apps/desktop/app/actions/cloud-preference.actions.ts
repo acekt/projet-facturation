@@ -4,6 +4,7 @@ import { getSession } from '@/lib/api/auth';
 import { logAudit } from '@/lib/api/audit';
 import { isCloudSyncEnabled, setCloudSyncEnabled } from '@/lib/cloud/cloudSyncPreference';
 import type { ActionResponse } from '@/lib/types/api';
+import { Permissions } from '@/lib/permissions';
 
 /**
  * État du réglage « Synchronisation Cloud » de ce poste.
@@ -22,7 +23,7 @@ export async function setCloudSyncPreference(enabled: boolean): Promise<ActionRe
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Non authentifié' };
-    if (session.role !== 'admin') return { success: false, error: "Seul un administrateur peut modifier ce réglage." };
+    if (!Permissions.manageCloudPreference(session.role)) return { success: false, error: "Seul un administrateur peut modifier ce réglage." };
     if (typeof enabled !== 'boolean') return { success: false, error: 'Valeur invalide' };
 
     const author = session.name || session.username || null;

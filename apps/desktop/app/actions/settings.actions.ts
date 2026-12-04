@@ -9,6 +9,7 @@ import { settingsSchema } from '@/lib/validations';
 import type { SettingsUpdateRequest, DbSettings } from '@/lib/types/api';
 import type { ActionResponse } from '@/lib/types/api';
 import { getErrorMessage } from '@/lib/utils/action-error';
+import { Permissions } from '@/lib/permissions';
 
 /**
  * Paramètres renvoyés à l'interface (SEC-06, lot L1, ADR-0098) : aucun secret n'est jamais renvoyé, quel que
@@ -23,7 +24,7 @@ function toPublicSettings(row: DbSettings): DbSettings {
 export async function getSettings(): Promise<ActionResponse<DbSettings>> {
   try {
     const session = await getSession();
-    if (!session || (session.role !== 'admin' && session.role !== 'user')) {
+    if (!session || !Permissions.viewCompanySettings(session.role)) {
       return { success: false, error: 'Forbidden' };
     }
 
@@ -41,7 +42,7 @@ export async function getSettings(): Promise<ActionResponse<DbSettings>> {
 export async function updateSettings(data: SettingsUpdateRequest): Promise<ActionResponse<DbSettings>> {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'admin') {
+    if (!session || !Permissions.manageCompanySettings(session.role)) {
       return { success: false, error: 'Forbidden' };
     }
     if (!session.userId) {
