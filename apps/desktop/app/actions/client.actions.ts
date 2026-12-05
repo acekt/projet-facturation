@@ -137,7 +137,14 @@ export async function updateClient(id: string, data: ClientUpdateRequest): Promi
         id
       );
 
-    logAudit('UPDATE', 'client', id, `Client mis à jour: ${name.trim()}`, session.userId, session.name || session.username || null, activeTenantId);
+    // Revue M4 : l'adresse e-mail de la fiche est le seul destinataire accepté pour l'envoi des documents ; son
+    // changement est tracé avec l'ancienne et la nouvelle valeur. Aucune règle d'accès n'est modifiée.
+    const previousEmail = (existingClient.email || '').trim();
+    const storedEmail = nextEmail && nextEmail.trim() !== '' ? nextEmail.trim() : '';
+    const emailChange = previousEmail.toLowerCase() !== storedEmail.toLowerCase()
+      ? ` ; email : ${previousEmail || '(vide)'} → ${storedEmail || '(vide)'}`
+      : '';
+    logAudit('UPDATE', 'client', id, `Client mis à jour: ${name.trim()}${emailChange}`, session.userId, session.name || session.username || null, activeTenantId);
 
     const client = db.prepare('SELECT * FROM clients WHERE id = ?').get(id) as DbClient;
     return { success: true, data: client };

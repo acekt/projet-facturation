@@ -3,7 +3,8 @@
  *  - le document (type + numéro) doit exister dans l'organisation de la session ;
  *  - le seul destinataire accepté est l'adresse enregistrée sur la fiche du client du document ;
  *  - aucune copie (CC) ;
- *  - la pièce jointe doit être un PDF, et son nom est nettoyé.
+ *  - la pièce jointe doit être un PDF, et son nom est nettoyé ;
+ *  - revue M4 : un changement d'adresse e-mail d'un client est journalisé avec l'ancienne et la nouvelle valeur.
  * Base de test en mémoire, session simulée ; l'envoi SMTP est simulé (aucun appel réseau).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -11,6 +12,7 @@ import db from '@/lib/db';
 import * as authApi from '@/lib/api/auth';
 import * as smtpMailer from '@/lib/services/SmtpMailer';
 import { sendDocumentEmailInAppAction, type SendDocumentEmailPayload } from '@/app/actions/share.actions';
+import { updateClient } from '@/app/actions/client.actions';
 
 vi.mock('@/lib/api/auth', () => ({ getSession: vi.fn() }));
 vi.mock('@/lib/services/SmtpMailer', () => ({
@@ -139,5 +141,31 @@ describe('M4 — pièce jointe', () => {
     const res = await sendDocumentEmailInAppAction(payload({ pdfBase64: PDF, pdfFilename: '..\\..\\Windows\\programme.exe' }));
     expect(res.success).toBe(true);
     expect(sent()[0][1].attachments?.[0].filename).toBe('programme.exe.pdf');
+  });
+});
+
+describe('Revue M4 — changement d’adresse e-mail d’un client tracé', () => {
+  const fiche = (email: string | null) => ({ name: 'Client M4 (fictif)', email, phone: '+241 000 00 04' }) as Parameters<typeof updateClient>[1];
+  const lastClientLog = () =>
+    (db.prepare("SELECT details, userId FROM audit_logs WHERE entityType = 'client' ORDER BY rowid DESC LIMIT 1").get() as { details: string; userId: string } | undefined);
+
+  it("l'ancienne et la nouvelle adresse figurent au journal, avec l'auteur du changement", async () => {
+    actAs(OPERATOR);
+    const res = await updateClient('cli-m4', fiche('nouvelle.adresse@exemple.test'));
+    expect(res.success, String((res as { error?: string }).error)).toBe(true);
+    expect(lastClientLog()).toMatchObject({ userId: 'op-m4' });
+    expect(lastClientLog()?.details).toContain(`email : ${CLIENT_EMAIL} → nouvelle.adresse@exemple.test`);
+  });
+
+  it('adresse effacée : le journal indique la valeur vide', async () => {
+    const res = await updateClient('cli-m4', fiche(null));
+    expect(res.success).toBe(true);
+    expect(lastClientLog()?.details).toContain(`email : ${CLIENT_EMAIL} → (vide)`);
+  });
+
+  it("adresse inchangée (casse comprise) : aucune mention d'adresse au journal", async () => {
+    const res = await updateClient('cli-m4', fiche(CLIENT_EMAIL.toUpperCase()));
+    expect(res.success).toBe(true);
+    expect(lastClientLog()?.details).not.toContain('email :');
   });
 });
