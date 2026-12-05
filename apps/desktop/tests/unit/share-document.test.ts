@@ -1,8 +1,33 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import * as React from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { ShareService } from '../../lib/services/ShareService';
 import { formatCurrency } from '../../lib/utils';
+import { ShareDocumentModal } from '@/components/features/share/ShareDocumentModal';
+import { sendDocumentEmailInAppAction } from '@/app/actions/share.actions';
 import fs from 'fs';
 import path from 'path';
+
+// Fenêtre de partage (réponse « SMTP non configuré ») : actions serveur, export PDF, rendu A4 et store simulés.
+// `storeState` garde des références stables : la fenêtre se réinitialise quand `settings` change de référence.
+const storeState = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+vi.mock('@/lib/store', () => ({ useStore: (selector: (s: Record<string, unknown>) => unknown) => selector(storeState.current) }));
+vi.mock('@/app/actions/share.actions', () => ({
+  logDocumentShareAction: vi.fn(),
+  sendDocumentEmailInAppAction: vi.fn(),
+  testSmtpConnectionAction: vi.fn(),
+}));
+vi.mock('@/app/actions/client.actions', () => ({ updateClient: vi.fn() }));
+vi.mock('@/app/actions/settings.actions', () => ({ updateSettings: vi.fn(), clearSmtpPasswordAction: vi.fn() }));
+vi.mock('@/lib/electron-print', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/electron-print')>()),
+  exportElementToPdfBase64: vi.fn().mockResolvedValue({ pdfBase64: 'JVBERi0xLjQ=' }),
+  exportElementToPdfDialog: vi.fn(),
+}));
+vi.mock('@/components/document-a4', () => ({ DocumentA4: () => null }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
 
 describe('ShareService', () => {
   describe('normalizePhoneForWhatsApp & isValidWhatsAppPhone (Séparation stricte phone vs email)', () => {
@@ -217,5 +242,62 @@ describe('ShareService', () => {
       expect(html).not.toContain('src="/logo.png"');
       expect(html).toContain('data:image/png;base64,');
     });
+  });
+});
+
+describe('ShareDocumentModal — réponse « SMTP non configuré » du serveur', () => {
+  const CLIENT = { id: 'cli-t', name: 'Client test (fictif)', email: 'client@exemple.test', phone: '+241 000 00 01', status: 'active' };
+  const INVOICE = {
+    id: 'inv-t', number: 'FAC-T-1', clientId: 'cli-t', clientName: 'Client test (fictif)', clientEmail: 'client@exemple.test',
+    date: '2026-12-05', dueDate: '2026-12-31', items: [], subtotal: 10000, total: 10000, status: 'UNPAID',
+  };
+  const withRole = (role: string) => {
+    storeState.current = {
+      settings: { companyName: 'Société test', smtpHost: '', smtpUser: '', smtpPassConfigured: false },
+      setSettings: vi.fn(),
+      clients: [CLIENT],
+      updateClient: vi.fn(),
+      user: { id: 'u-t', role },
+    };
+  };
+  const sendEmail = async () => {
+    const user = userEvent.setup();
+    render(React.createElement(ShareDocumentModal, { open: true, onOpenChange: vi.fn(), document: INVOICE as never, type: 'invoice' }));
+    await user.click(screen.getByRole('tab', { name: /Email/ }));
+    expect(screen.queryByText('Hôte SMTP')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Envoyer maintenant/ }));
+    await waitFor(() => expect(sendDocumentEmailInAppAction).toHaveBeenCalledTimes(1));
+  };
+
+  beforeEach(() => {
+    vi.mocked(sendDocumentEmailInAppAction).mockReset();
+    vi.mocked(toast.info).mockClear();
+    vi.mocked(toast.error).mockClear();
+  });
+
+  it("code SMTP_NOT_CONFIGURED : l'administrateur voit le formulaire de configuration rapide", async () => {
+    withRole('admin');
+    vi.mocked(sendDocumentEmailInAppAction).mockResolvedValue({ success: false, code: 'SMTP_NOT_CONFIGURED', error: 'SMTP non configuré' } as never);
+    await sendEmail();
+    expect(await screen.findByText('Hôte SMTP')).toBeTruthy();
+    expect(toast.info).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("code SMTP_NOT_CONFIGURED : l'opérateur est informé, sans formulaire de configuration", async () => {
+    withRole('user');
+    vi.mocked(sendDocumentEmailInAppAction).mockResolvedValue({ success: false, code: 'SMTP_NOT_CONFIGURED', error: 'SMTP non configuré' } as never);
+    await sendEmail();
+    await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText('Hôte SMTP')).toBeNull();
+  });
+
+  it("autre erreur : message d'échec, le formulaire de configuration reste fermé", async () => {
+    withRole('admin');
+    vi.mocked(sendDocumentEmailInAppAction).mockResolvedValue({ success: false, code: 'RECIPIENT_NOT_ALLOWED', error: 'Destinataire refusé' } as never);
+    await sendEmail();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Échec de l'envoi de l'email", { description: 'Destinataire refusé' }));
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(screen.queryByText('Hôte SMTP')).toBeNull();
   });
 });

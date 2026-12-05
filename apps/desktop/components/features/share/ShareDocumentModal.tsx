@@ -489,7 +489,8 @@ export function ShareDocumentModal({
       });
 
       if (!response.success) {
-        if ((response.details as { code?: string } | undefined)?.code === "SMTP_NOT_CONFIGURED") {
+        // Le serveur renvoie le code au premier niveau de la réponse (`code`), pas dans `details`.
+        if (response.code === "SMTP_NOT_CONFIGURED") {
           setShowQuickSmtpForm(canConfigureSmtp);
           toast.info("Configuration SMTP requise pour l'envoi direct", {
             description: canConfigureSmtp
