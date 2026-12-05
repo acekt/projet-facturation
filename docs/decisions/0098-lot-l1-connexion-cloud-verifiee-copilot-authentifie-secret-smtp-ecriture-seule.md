@@ -25,6 +25,7 @@ Accepted
 - Official fallback source : actions serveur Next.js (`'use server'`) : une action exportée est appelable par le client, elle doit donc vérifier elle-même ses droits (`node_modules/next/dist/docs/01-app/02-guides/authentication.md`, Data Access Layer).
 - Date checked: 2026-12-03
 - Complément du 2026-12-05 (R5) : Context7 `/websites/ai_google_dev_api`, référence de l'API Gemini, § Authentication : « All requests to the Gemini API must include a `x-goog-api-key` header with your API key ».
+- Complément du 2026-12-06 (D-M6-1) : Context7 `/supabase/supabase`, gestion des données utilisateur : `raw_user_meta_data` (`user_metadata`) est modifiable par l'utilisateur lui-même et ne doit pas servir aux décisions d'autorisation ; les données d'autorisation se placent dans `raw_app_meta_data` ou dans une table protégée.
 
 ## Context
 
@@ -117,3 +118,42 @@ Vérification :
   - masquage dans les messages ;
   - `getSettings` sans `geminiApiKey`.
 - `tests/unit/ai-copilot.test.tsx` (adapté) : l'adresse appelée ne contient plus la clé, et l'en-tête la porte.
+
+## Complément du 2026-12-06 — D-M6-1 : normalisation unique du rôle Cloud (sans migration)
+
+Constat : quatre chemins lisaient le rôle du profil Cloud, chacun à sa façon.
+- `syncSupabaseSession` et `EnrollmentService.enrollWithCloudTenant` donnaient le rôle `user` à tout rôle autre que `admin`, y compris un rôle vide, NULL ou inconnu.
+- `resolveContext` (`CloudSyncService`) gardait la valeur brute.
+- L'écran de connexion lisait d'abord `user_metadata.role` et `user_metadata.tenant_id`, que l'utilisateur modifie lui-même. Le serveur corrigeait ensuite le rôle, mais pas l'organisation affichée.
+- L'enrôlement ne refusait ni le Superadmin ni un compte Cloud désactivé.
+
+Décision (proposée par l'utilisateur, D-M6-1) :
+
+1. `lib/auth/cloudRole.ts` (nouveau, sans dépendance serveur) porte la règle unique `normalizeCloudRole` :
+   - `admin` → `admin` ;
+   - `user`, `operator`, `operateur` → `user` (anciennes orthographes lues, jamais réécrites) ;
+   - `superadmin`, `super_admin` → aucun rôle d'entreprise ;
+   - vide, NULL ou inconnu → aucun rôle : accès refusé.
+2. Elle s'applique à la connexion Cloud (`syncSupabaseSession`), à l'enrôlement d'un poste et à la synchronisation (`resolveContext`, après un éventuel rattachement). Un rôle non reconnu est refusé avec le même message et ne crée ni session ni compte local. Le traitement des membres en attente (`processPendingMembers`) reste réservé au rôle normalisé `admin`.
+3. L'enrôlement refuse aussi le Superadmin et un compte Cloud désactivé (`profiles.is_active = false`).
+4. L'écran de connexion ne lit plus aucun rôle ni aucune organisation dans `user_metadata` ou `app_metadata`. Le rôle et l'organisation affichés sont ceux que renvoie le serveur après vérification du jeton.
+5. Inchangé : un administrateur local n'est jamais rétrogradé par une connexion Cloud (décision D-M6-4 encore ouverte). Aucun profil distant n'est modifié ; aucune politique RLS, aucune migration.
+
+Vérification P3 (constat, sans correction dans ce lot) : la quarantaine de synchronisation (`sync_failures`) compte les échecs par ligne, sans tenir compte de la session qui pousse.
+- Une ligne refusée est retentée avec le jeton de la session suivante, quel que soit l'utilisateur.
+- Après 5 échecs, elle est exclue de l'envoi sans limite de durée. Une modification ultérieure de la ligne ne la réintègre pas, et aucun écran ne montre la quarantaine.
+- Dans `pushTable`, un lot complet (200 lignes) refusé est resélectionné dans la même synchronisation : les 5 tentatives peuvent s'épuiser en une seule exécution.
+- Avec la politique Cloud actuelle (isolation par organisation seulement), le refus ne dépend pas de l'auteur. Ce point devient bloquant pour M6-B : un contrôle par auteur côté Cloud mettrait en quarantaine définitive les lignes d'un utilisateur poussées par la session d'un autre.
+
+Vérification :
+- `tests/unit/security/tenant-isolation-hardening.test.ts` :
+  - B9 : table de normalisation complète ;
+  - B10 : rôle NULL, vide ou inconnu, connexion refusée sans session ni compte local ;
+  - B11 : `operator` et `operateur` ouvrent une session opérateur, sans écriture du profil Cloud ;
+  - C7 : rôle inconnu, synchronisation refusée sans écriture ni traitement administrateur ;
+  - C8 : `operateur` synchronise comme opérateur.
+- `tests/unit/phase2-enrollment-license-migration.test.ts` (Supabase simulé, aucun appel réseau) :
+  - 3.2 : profil absent, rôle NULL, vide ou inconnu, enrôlement refusé ;
+  - 3.3 : Superadmin refusé ;
+  - 3.4 : compte désactivé refusé ;
+  - 3.5 : `operateur` est enrôlé comme opérateur.

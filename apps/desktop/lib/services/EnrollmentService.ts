@@ -5,6 +5,7 @@ import { UserRepository } from '@/lib/repositories/UserRepository';
 import { SettingsRepository } from '@/lib/repositories/SettingsRepository';
 import { reconcileLocalTenantId } from '@/lib/api/tenant';
 import { updateCachedLicenseStatus } from '@/lib/api/license';
+import { normalizeCloudRole, isPlatformAdminRoleName, UNRECOGNIZED_CLOUD_ROLE_ERROR } from '@/lib/auth/cloudRole';
 
 export interface IEnrollmentInput {
   email: string;
@@ -84,6 +85,19 @@ export const EnrollmentService = {
       throw new Error(`Lecture du profil Cloud impossible : ${profileErr.message}`);
     }
 
+    // Rôle et état du compte : uniquement le profil Cloud, normalisé par la règle unique D-M6-1
+    // (lib/auth/cloudRole.ts). Profil absent, rôle vide ou inconnu : aucun poste n'est enrôlé.
+    if (isPlatformAdminRoleName(profile?.role)) {
+      throw new Error("Le rôle Superadmin est réservé au Web Hub Cloud : il ne peut pas enrôler ce poste.");
+    }
+    const userRole = normalizeCloudRole(profile?.role);
+    if (!userRole) {
+      throw new Error(UNRECOGNIZED_CLOUD_ROLE_ERROR);
+    }
+    if (profile?.is_active === false) {
+      throw new Error('Compte Cloud désactivé. Veuillez contacter votre administrateur.');
+    }
+
     let effectiveTenantId = profile?.tenant_id ? String(profile.tenant_id) : null;
 
     // Si le profil n'a pas encore de tenant_id mais qu'une clé/UUID a été fournie
@@ -112,7 +126,6 @@ export const EnrollmentService = {
 
     const companyName = tenant.name || 'Mon Entreprise';
     const cleanName = profile?.full_name || sbUser.user_metadata?.full_name || cleanEmail.split('@')[0];
-    const userRole: 'admin' | 'user' = (profile?.role || '').toLowerCase() === 'admin' ? 'admin' : 'user';
 
     // 4. Hachage du mot de passe pour persistance locale SQLite (permet la connexion locale autonome hors-ligne)
     const localHashedPassword = await bcrypt.hash(password, 10);

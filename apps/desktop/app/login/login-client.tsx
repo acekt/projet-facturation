@@ -162,57 +162,21 @@ export default function LoginClient() {
           const { user, session: cloudSession } = await supabaseSession.login(cleanEmail, password);
 
           if (user) {
-            let rawRole = (user.user_metadata?.role || (user.app_metadata as any)?.role || '').toLowerCase().trim();
-            let tenantId = user.user_metadata?.tenant_id;
-
-            if (!rawRole) {
-              try {
-                const { data: profile } = await supabaseSession.client
-                  .from('profiles')
-                  .select('role, tenant_id')
-                  .eq('id', user.id)
-                  .single();
-                if (profile) {
-                  rawRole = (profile.role || '').toLowerCase().trim();
-                  if (!tenantId) tenantId = profile.tenant_id;
-                }
-              } catch (profileErr) {
-                console.warn("[Auth Desktop] Lecture profiles:", profileErr);
-              }
-            }
-
-            const isSuperAdmin = 
-              rawRole === 'superadmin' || 
-              rawRole === 'super_admin' || 
-              cleanEmail.toLowerCase().includes('superadmin') || 
-              (user.email && user.email.toLowerCase().includes('superadmin')) ||
-              (user.user_metadata?.name || '').toLowerCase().includes('superadmin') ||
-              (user.user_metadata?.name || '').toLowerCase().includes('super admin');
-
-            if (isSuperAdmin) {
-              await supabaseSession.logout();
-              toast.error(
-                "Accès refusé : Le rôle Superadmin est réservé exclusivement au Web Hub Cloud. Seuls l'Administrateur et l'Opérateur peuvent se connecter sur cette application Desktop.",
-                { duration: 7000 }
-              );
-              setIsSubmitting(false);
-              return;
-            }
-
-            // Mission 09, lot 1 : le rôle ne se déduit jamais de l'adresse e-mail (préfixe « admin@ »).
-            const effectiveRole: 'admin' | 'user' = rawRole === 'admin' ? 'admin' : 'user';
-
+            // D-M6-1 (2026-12-06) : l'écran ne lit plus aucun rôle ni aucune organisation dans `user_metadata` ou
+            // `app_metadata` (l'utilisateur modifie librement `user_metadata`). Le serveur vérifie le jeton, lit le
+            // profil Cloud, normalise le rôle (lib/auth/cloudRole.ts) et refuse le Superadmin, un rôle inconnu et un
+            // compte désactivé ; le rôle et l'organisation affichés sont ceux qu'il renvoie.
             loggedUser = {
               id: user.id,
               name: user.user_metadata?.full_name || user.user_metadata?.name || user.email?.split('@')[0] || 'Utilisateur',
               email: user.email || cleanEmail,
-              role: effectiveRole,
-              tenantId: tenantId || undefined,
+              role: undefined,
+              tenantId: undefined,
               force_password_change: 0,
             };
 
             // Correction F1 (ADR-0098) : le serveur vérifie ce jeton et lit lui-même le rôle et l'organisation
-            // dans le profil Cloud ; le rôle et le tenant calculés ici ne servent qu'à l'affichage.
+            // dans le profil Cloud.
             const syncRes = await syncSupabaseSession({
               accessToken: cloudSession?.access_token,
               id: loggedUser.id,
@@ -227,9 +191,8 @@ export default function LoginClient() {
               return;
             }
 
-            if (syncRes.data?.role) {
-              loggedUser.role = syncRes.data.role;
-            }
+            loggedUser.role = syncRes.data.role;
+            loggedUser.tenantId = syncRes.data.tenantId;
             if (syncRes.data?.force_password_change !== undefined) {
               loggedUser.force_password_change = syncRes.data.force_password_change;
             }

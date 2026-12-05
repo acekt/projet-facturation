@@ -168,6 +168,7 @@ import { ensureSyncSchema } from '@/lib/sync/localSchema';
 import { resetCloudSyncLockForTests } from '@/lib/sync/CloudSyncService';
 import { setCloudSyncEnabled } from '@/lib/cloud/cloudSyncPreference';
 import { syncSupabaseSession } from '@/app/actions/auth.actions';
+import { normalizeCloudRole, UNRECOGNIZED_CLOUD_ROLE_ERROR } from '@/lib/auth/cloudRole';
 import { runCloudSync } from '@/app/actions/sync.actions';
 import { getClients, getClientById, updateClient, deleteClient } from '@/app/actions/client.actions';
 import { getInvoices, updateInvoice, deleteInvoice } from '@/app/actions/invoice.actions';
@@ -511,6 +512,36 @@ describe('B. Authentification — syncSupabaseSession', () => {
     expect(res.success).toBe(false);
     expect(await currentSession()).toBeNull();
   });
+
+  // D-M6-1 (2026-12-06) : règle unique de normalisation du rôle Cloud (lib/auth/cloudRole.ts).
+  it.each([
+    ['admin', 'admin'], [' Admin ', 'admin'], ['user', 'user'], ['operator', 'user'], ['OPERATEUR', 'user'],
+    ['superadmin', null], ['super_admin', null], ['', null], [null, null], [undefined, null], ['gestionnaire', null], [42, null],
+  ])('B9 — normalisation du rôle Cloud %j → %j', (raw, expected) => {
+    expect(normalizeCloudRole(raw)).toBe(expected);
+  });
+
+  it.each([[null], [''], ['gestionnaire'], ['owner']])(
+    'B10 — rôle Cloud %j (vide, NULL ou inconnu) : connexion refusée, aucune session, aucun compte local',
+    async (role) => {
+      h.sb.profiles.set('mallory', { id: 'mallory', tenant_id: T_ALPHA, role });
+      const res = await callSync({ id: 'mallory', email: 'mallory@alpha.test', role: 'admin', accessToken: 'jwt-mallory' });
+      expect(res).toMatchObject({ success: false, error: UNRECOGNIZED_CLOUD_ROLE_ERROR });
+      expect(await currentSession(), 'Session émise pour un rôle Cloud non reconnu').toBeNull();
+      expect(db.prepare('SELECT id FROM users WHERE id = ?').get('mallory'), 'Compte local créé').toBeUndefined();
+    }
+  );
+
+  it.each([['operator'], ['operateur']])(
+    "B11 — [contrôle positif] ancienne orthographe %j : session opérateur, profil Cloud jamais réécrit",
+    async (role) => {
+      h.sb.profiles.set('mallory', { id: 'mallory', tenant_id: T_ALPHA, role });
+      const res = await callSync({ id: 'mallory', email: 'mallory@alpha.test', accessToken: 'jwt-mallory' });
+      expect(res.success, String((res as { error?: string }).error)).toBe(true);
+      expect((await currentSession())?.role).toBe('user');
+      expect(h.sb.writes.filter((w) => w.table === 'profiles'), 'Profil Cloud modifié par la connexion').toEqual([]);
+    }
+  );
 });
 
 // ===========================================================================
@@ -587,6 +618,24 @@ describe('C. Synchronisation cloud — runCloudSync', () => {
     expect(tenantOf('clients', 'client-alpha-1'), 'client-alpha-1 ré-étiqueté').toBe(T_ALPHA);
     expect(tenantOf('invoices', 'inv-alpha-1'), 'inv-alpha-1 ré-étiquetée').toBe(T_ALPHA);
     expect(countByTenant(), 'Répartition des lignes par tenant modifiée par la synchronisation').toEqual(before);
+  });
+
+  it("C7 — rôle Cloud inconnu (D-M6-1) : synchronisation refusée, aucune écriture, aucun traitement administrateur", async () => {
+    h.sb.profiles.set('admin-alpha', { id: 'admin-alpha', tenant_id: T_ALPHA, role: 'gestionnaire' });
+    await setSession({ userId: 'admin-alpha', role: 'admin', tenantId: T_ALPHA });
+    const res = await runCloudSync('jwt-admin-alpha', { force: true });
+    expect(res.success, 'Synchronisation acceptée avec un rôle Cloud non reconnu').toBe(false);
+    expect(h.sb.writes).toEqual([]);
+    expect(h.processPendingMembers).not.toHaveBeenCalled();
+  });
+
+  it("C8 — [contrôle positif] ancienne orthographe « operateur » : synchronisation d'opérateur, sans traitement administrateur", async () => {
+    h.sb.tokens.set('jwt-user-alpha', { user: { id: 'user-alpha', email: 'user-alpha@alpha.test' } });
+    h.sb.profiles.set('user-alpha', { id: 'user-alpha', tenant_id: T_ALPHA, role: 'operateur' });
+    await setSession({ userId: 'user-alpha', role: 'user', tenantId: T_ALPHA });
+    const res = await runCloudSync('jwt-user-alpha', { force: true });
+    expect(res.success, String((res as { error?: string }).error)).toBe(true);
+    expect(h.processPendingMembers).not.toHaveBeenCalled();
   });
 });
 

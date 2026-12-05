@@ -12,6 +12,39 @@ import {
 } from '@/lib/api/license';
 import { migrateLegacyDatabase } from '@/lib/db/migrateLegacy';
 import { EnrollmentService } from '@/lib/services/EnrollmentService';
+import { UNRECOGNIZED_CLOUD_ROLE_ERROR } from '@/lib/auth/cloudRole';
+import db from '@/lib/db';
+
+// Faux client Supabase (aucun appel réseau) : seul l'enrôlement l'utilise dans ce fichier.
+const cloud = vi.hoisted(() => ({
+  profile: null as null | Record<string, unknown>,
+}));
+vi.mock('@supabase/supabase-js', () => {
+  const query = (table: string) => {
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      maybeSingle: async () => ({
+        data: table === 'profiles'
+          ? cloud.profile
+          : table === 'tenants' ? { id: 'tenant-enrol', name: 'Organisation fictive', status: 'active', license_expires_at: null, country: 'GA' } : null,
+        error: null,
+      }),
+    };
+    return chain;
+  };
+  return {
+    createClient: () => ({
+      auth: {
+        signInWithPassword: async () => ({
+          data: { user: { id: 'cloud-enrol-1', email: 'poste@enrol.test', user_metadata: {} }, session: { access_token: 'jwt-enrol' } },
+          error: null,
+        }),
+      },
+      from: query,
+    }),
+  };
+});
 
 describe('Phase 2 : Enrollment, License Management & SQLite Migration', () => {
   // ---------------------------------------------------------------------------
@@ -226,6 +259,48 @@ describe('Phase 2 : Enrollment, License Management & SQLite Migration', () => {
       await expect(
         EnrollmentService.enrollWithCloudTenant({ email: 'valid@test.ga', password: '123' })
       ).rejects.toThrow('au moins 6 caractères');
+    });
+
+    // D-M6-1 (2026-12-06) : le rôle vient du seul profil Cloud, normalisé par lib/auth/cloudRole.ts.
+    describe('Rôle Cloud à l’enrôlement (D-M6-1)', () => {
+      const enroll = () => EnrollmentService.enrollWithCloudTenant({ email: 'poste@enrol.test', password: 'MotDePasse#1' });
+      const localUser = () => db.prepare('SELECT id, role FROM users WHERE id = ?').get('cloud-enrol-1') as { role: string } | undefined;
+
+      beforeEach(() => {
+        vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://supabase.invalid');
+        vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon-fictive');
+        cloud.profile = { id: 'cloud-enrol-1', tenant_id: 'tenant-enrol', role: 'user', full_name: 'Poste', phone: null, is_active: true };
+        db.prepare('DELETE FROM users WHERE id = ?').run('cloud-enrol-1');
+      });
+      afterEach(() => vi.unstubAllEnvs());
+
+      it.each([['profil absent', null], ['rôle NULL', { role: null }], ['rôle vide', { role: '' }], ['rôle inconnu', { role: 'gestionnaire' }]])(
+        '3.2 %s : enrôlement refusé, aucun compte local',
+        async (_label, over) => {
+          cloud.profile = over === null ? null : { ...cloud.profile!, ...over };
+          await expect(enroll()).rejects.toThrow(UNRECOGNIZED_CLOUD_ROLE_ERROR);
+          expect(localUser()).toBeUndefined();
+        }
+      );
+
+      it('3.3 rôle superadmin : enrôlement refusé', async () => {
+        cloud.profile = { ...cloud.profile!, role: 'super_admin' };
+        await expect(enroll()).rejects.toThrow('Superadmin');
+        expect(localUser()).toBeUndefined();
+      });
+
+      it('3.4 compte Cloud désactivé : enrôlement refusé', async () => {
+        cloud.profile = { ...cloud.profile!, is_active: false };
+        await expect(enroll()).rejects.toThrow('désactivé');
+        expect(localUser()).toBeUndefined();
+      });
+
+      it('3.5 [contrôle positif] ancienne orthographe « operateur » : poste enrôlé avec le rôle opérateur', async () => {
+        cloud.profile = { ...cloud.profile!, role: 'operateur' };
+        const res = await enroll();
+        expect(res.role).toBe('user');
+        expect(localUser()?.role).toBe('user');
+      });
     });
   });
 });

@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import db from '@/lib/db';
 import { reconcileLocalTenantId } from '@/lib/api/tenant';
+import { normalizeCloudRole, isPlatformAdminRoleName, UNRECOGNIZED_CLOUD_ROLE_ERROR } from '@/lib/auth/cloudRole';
 import { SYNC_TABLES, type SyncTableConfig } from './localSchema';
 import { processPendingMembers } from './cloudMembers';
 import { sendSyncTelemetry } from './TelemetryReporter';
@@ -310,8 +311,7 @@ async function resolveContext(sb: SupabaseClient, accessToken: string, local: Lo
   };
 
   let profile = await readProfile();
-  const role = (profile?.role || '').toLowerCase();
-  if (role === 'superadmin' || role === 'super_admin') {
+  if (isPlatformAdminRoleName(profile?.role)) {
     throw new Error('Le Superadmin ne peut pas synchroniser le Desktop (réservé au Web Hub).');
   }
 
@@ -339,6 +339,11 @@ async function resolveContext(sb: SupabaseClient, accessToken: string, local: Lo
   }
 
   if (!profile?.tenant_id) throw new Error('Aucun tenant associé à ce compte.');
+
+  // Rôle normalisé par la règle unique D-M6-1 (lib/auth/cloudRole.ts), lu après un éventuel rattachement.
+  // Rôle vide, NULL ou inconnu : aucune synchronisation (et jamais de traitement réservé à l'administrateur).
+  const role = normalizeCloudRole(profile.role);
+  if (!role) throw new Error(UNRECOGNIZED_CLOUD_ROLE_ERROR);
 
   const cloudTenantId = String(profile.tenant_id);
 
@@ -384,7 +389,7 @@ async function resolveContext(sb: SupabaseClient, accessToken: string, local: Lo
   // Cloud créée à l'instant pour ce compte). Sinon, seules les lignes sans organisation sont complétées.
   reconcileLocalTenantId(cloudTenantId, provisionedNow ? previousLocalTenantId : null);
 
-  return { userId: user.id, tenantId: cloudTenantId, role: (profile.role || '').toLowerCase() };
+  return { userId: user.id, tenantId: cloudTenantId, role };
 }
 
 /**

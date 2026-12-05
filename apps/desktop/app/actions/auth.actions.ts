@@ -13,6 +13,7 @@ import { forgetSession, getIdleTimeoutMinutes, sessionActivityKey, touchSession 
 import { resolveActiveTenantId, reconcileLocalTenantId } from "@/lib/api/tenant";
 import { encryptSecret } from "@/lib/crypto/secretStore";
 import { verifyCloudIdentity } from "@/lib/auth/cloudIdentity";
+import { normalizeCloudRole, isPlatformAdminRoleName, UNRECOGNIZED_CLOUD_ROLE_ERROR } from "@/lib/auth/cloudRole";
 import { isCloudSyncEnabled } from "@/lib/cloud/cloudSyncPreference";
 import type { ActionResponse } from '@/lib/types/api';
 import { logger } from "@/lib/logger";
@@ -516,8 +517,7 @@ export async function syncSupabaseSession(supabaseUser: {
 
     // 2. REJET STRICT ET DÉFINITIF DU SUPERADMIN SUR DESKTOP (rôle Cloud vérifié, plus les garde-fous historiques)
     if (
-      verified.rawRole === 'superadmin' ||
-      verified.rawRole === 'super_admin' ||
+      isPlatformAdminRoleName(verified.rawRole) ||
       cleanEmail.includes('superadmin') ||
       nameLower.includes('superadmin') ||
       nameLower.includes('super admin')
@@ -529,8 +529,13 @@ export async function syncSupabaseSession(supabaseUser: {
       return { success: false, error: "Compte Cloud désactivé. Veuillez contacter votre administrateur." };
     }
 
-    // 3. Rôle et tenant : uniquement ceux du profil Cloud vérifié.
-    //    Anciennes orthographes acceptées en lecture (operateur, operator) : elles valent « user ».
+    // 3. Rôle et tenant : uniquement ceux du profil Cloud vérifié, rôle normalisé par la règle unique D-M6-1
+    //    (lib/auth/cloudRole.ts). Rôle vide, NULL ou inconnu : refus, jamais de droit « user » implicite.
+    const cloudRole = normalizeCloudRole(verified.rawRole);
+    if (!cloudRole) {
+      logAuditAsync("LOGIN_BLOCKED", "security", verified.userId, "Connexion Cloud refusée : rôle Cloud non reconnu", verified.userId, displayName, verified.tenantId);
+      return { success: false, error: UNRECOGNIZED_CLOUD_ROLE_ERROR };
+    }
     const effectiveTenantId = verified.tenantId;
 
     const existing = db.prepare('SELECT id, role, name, tenant_id, force_password_change, is_active, deletedAt FROM users WHERE id = ? OR LOWER(email) = ? OR LOWER(username) = ?').get(verified.userId, cleanEmail, cleanEmail) as { id: string; role: string; name: string; tenant_id?: string | null; force_password_change?: number; is_active?: number; deletedAt?: string | null } | undefined;
@@ -538,7 +543,7 @@ export async function syncSupabaseSession(supabaseUser: {
     // Un administrateur LOCAL n'est jamais rétrogradé par une connexion Cloud (la rétrogradation se fait dans la
     // gestion des utilisateurs du Desktop) : on évite qu'un profil Cloud créé avec le rôle par défaut prive
     // l'entreprise de son administrateur. Cette information vient de la base locale, jamais de l'appelant.
-    const resolvedRole: 'admin' | 'user' = verified.rawRole === 'admin' || existing?.role === 'admin' ? 'admin' : 'user';
+    const resolvedRole: 'admin' | 'user' = cloudRole === 'admin' || existing?.role === 'admin' ? 'admin' : 'user';
 
     if (existing && (existing.is_active === 0 || existing.deletedAt)) {
       return { success: false, error: "Compte inactif. Veuillez contacter votre administrateur." };
