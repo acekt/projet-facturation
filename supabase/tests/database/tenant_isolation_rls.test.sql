@@ -16,8 +16,10 @@
 --   user-gamma    (nouveau compte, sans tenant — provisioning)
 --   user-delta / user-epsilon (comptes sans profil — rattachement)
 --
--- Les tests décrivent le comportement SÉCURISÉ ATTENDU. Avec les migrations
--- actuelles, les sections 3 et 4 doivent ÉCHOUER (vulnérabilité F3).
+-- Les tests décrivent le comportement SÉCURISÉ ATTENDU. Sans les migrations F3
+-- (20261117120000, 20261117130000, 20261117140000), les sections 3 et 4 ÉCHOUENT
+-- (vulnérabilité F3, ADR-0087). Une fois ces migrations appliquées, toutes les
+-- sections doivent réussir.
 -- =============================================================================
 
 begin;
