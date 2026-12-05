@@ -75,7 +75,7 @@ export function CreditNotesPage() {
     () => invoices.filter((inv) => Permissions.issueCreditNote(user?.role, inv.created_by === user?.id)),
     [invoices, user?.role, user?.id]
   )
-  const isAdmin = user?.role === "admin"
+  const canRefundRole = Permissions.refundCreditNote(user?.role)
 
   const getInvoiceStatusInfo = React.useCallback(
     (invoiceId: string): InvoiceStatusInfo | null => {
@@ -107,12 +107,12 @@ export function CreditNotesPage() {
   // faits compris) et reste seul juge du montant.
   const canRefund = React.useCallback(
     (note: CreditNote): boolean => {
-      if (!isAdmin) return false
+      if (!canRefundRole) return false
       const info = getInvoiceStatusInfo(note.invoiceId)
       if (!info) return false
       return info.paidAmount + (info.creditedAmount ?? 0) - info.total > 0
     },
-    [isAdmin, getInvoiceStatusInfo]
+    [canRefundRole, getInvoiceStatusInfo]
   )
 
   const counts = React.useMemo(() => {

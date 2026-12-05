@@ -24,18 +24,17 @@ describe('Remédiation Intégrité Clés Étrangères (FK) & Services Invalides'
     vi.restoreAllMocks();
   });
 
-  it('resolveValidLocalUserId résout les utilisateurs locaux et replie vers l administrateur local pour les ID externes Supabase', () => {
+  it('resolveValidLocalUserId résout les utilisateurs locaux et ne réattribue jamais un ID externe au premier administrateur', () => {
     testDb.prepare(`INSERT OR IGNORE INTO users (id, username, email, password, name, role, is_active, force_password_change, created_at, tenant_id) VALUES ('admin-user', 'admin_test', 'ad@test.com', 'hash', 'Admin Test', 'admin', 1, 0, '2026-01-01', '00000000-0000-4000-a000-000000000001')`).run();
 
     // 1. Utilisateur existant
     const validId = resolveValidLocalUserId(testDb, 'admin-user');
     expect(validId).toBe('admin-user');
 
-    // 2. ID Supabase externe inconnu dans le SQLite local
+    // 2. ID Supabase externe inconnu dans le SQLite local : aucun repli sur l'administrateur (lot L8, ADR-0101, BD-08)
     const externalSupabaseId = 'supabase-uuid-999-not-in-sqlite';
     const fallbackId = resolveValidLocalUserId(testDb, externalSupabaseId);
-    expect(fallbackId).toBeDefined();
-    expect(typeof fallbackId).toBe('string');
+    expect(fallbackId).toBeNull();
 
     // 3. Sans utilisateur
     const nullId = resolveValidLocalUserId(testDb, null);

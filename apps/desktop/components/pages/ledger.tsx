@@ -87,6 +87,7 @@ import { useStore } from "@/lib/store"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
 import { DataExportModal } from "@/components/features/export/DataExportModal"
 import { formatDate, getLocalTodayIso } from "@/lib/utils"
+import { Permissions } from "@/lib/permissions"
 
 const CATEGORIES = [
   "Toutes les catégories",
@@ -122,12 +123,11 @@ const ITEMS_PER_PAGE = 9
 
 export function LedgerPage() {
   const user = useStore((state) => state.user)
-  const isAdmin = user?.role === "admin"
   // Même règle que le serveur : écriture manuelle (non liée), et pour l'opérateur seulement les siennes.
   const canDeleteEntry = (entry: LedgerEntry) =>
     !entry.linkedInvoiceId &&
     !entry.linkedPaymentId &&
-    (isAdmin || (user?.role === "user" && Boolean(user?.id) && entry.created_by === user?.id))
+    Permissions.deleteManualLedgerEntry(user?.role, Boolean(user?.id) && entry.created_by === user?.id)
 
   const ledgerCache = useStore((state) => state.ledgerCache)
   const setLedgerCacheEntry = useStore((state) => state.setLedgerCacheEntry)

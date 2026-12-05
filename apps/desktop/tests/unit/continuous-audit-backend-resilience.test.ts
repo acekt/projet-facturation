@@ -82,7 +82,9 @@ describe('Audit Backend Resilience (DGI/OHADA Standards)', () => {
         expect(result).toHaveProperty('id');
 
         const dbInvoice = db.prepare('SELECT created_by FROM invoices WHERE id = ?').get(result.id) as any;
-        expect(dbInvoice.created_by).toBe(adminUserId); // Fell back to admin
+        // Lot L8 (ADR-0101, BD-08) : l'auteur réel est conservé ; plus de réattribution au premier administrateur.
+        expect(dbInvoice.created_by).toBe("external-supabase-uuid");
+        expect(dbInvoice.created_by).not.toBe(adminUserId);
 
         const dbItems = db.prepare('SELECT serviceId FROM invoice_items WHERE invoiceId = ?').all(result.id) as any[];
         expect(dbItems.every(i => i.serviceId === null)).toBe(true); // Invalid IDs became null

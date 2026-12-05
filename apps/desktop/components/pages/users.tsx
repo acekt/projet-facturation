@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
 import { Pagination } from "@workspace/ui/components/pagination-custom"
 import { UserResponse } from "@/lib/types/api"
+import { Permissions } from "@/lib/permissions"
 
 const checkIsActive = (u: UserResponse): boolean => {
   if (!u) return false
@@ -112,7 +113,7 @@ export function UsersPage({ onCreateUser, onEditUser }: UsersPageProps) {
 
   React.useEffect(() => {
     const controller = new AbortController()
-    if (currentUser?.role !== "admin") {
+    if (!Permissions.manageUsers(currentUser?.role)) {
       setIsLoading(false)
     } else {
       void fetchUsers(controller.signal)
@@ -273,7 +274,7 @@ export function UsersPage({ onCreateUser, onEditUser }: UsersPageProps) {
   return (
     <div className="flex flex-col h-full overflow-hidden gap-4">
       <div className="shrink-0 bg-background z-10 space-y-3">
-        {currentUser?.role !== "admin" && (
+        {!Permissions.manageUsers(currentUser?.role) && (
           <Alert
             variant="default"
             className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/20 dark:text-amber-400 dark:border-amber-900/50"
@@ -291,7 +292,7 @@ export function UsersPage({ onCreateUser, onEditUser }: UsersPageProps) {
           actions={
             <Button
               onClick={onCreateUser}
-              disabled={currentUser?.role !== "admin"}
+              disabled={!Permissions.manageUsers(currentUser?.role)}
               variant="primary-shadow"
               className="gap-2 cursor-pointer"
             >

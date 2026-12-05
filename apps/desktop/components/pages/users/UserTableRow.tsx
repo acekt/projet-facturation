@@ -24,6 +24,7 @@ import { StatusBadge } from "@workspace/ui/components/status-badge"
 import { TableRow, TableCell } from "@workspace/ui/components/table"
 import { cn } from "@/lib/utils"
 import { UserResponse } from "@/lib/types/api"
+import { Permissions } from "@/lib/permissions"
 
 interface UserTableRowProps {
   user: UserResponse
@@ -143,7 +144,7 @@ export function UserTableRow({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
-              disabled={currentUser?.role !== "admin"}
+              disabled={!Permissions.manageUsers(currentUser?.role)}
               variant="ghost"
               size="icon"
               className="h-8 w-8 text-muted-foreground hover:text-foreground"

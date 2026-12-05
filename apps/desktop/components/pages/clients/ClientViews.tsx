@@ -26,6 +26,7 @@ import {
 } from "@workspace/ui/components/data-table";
 import { formatCurrency, getInitials, cn } from "@/lib/utils";
 import type { Client, Invoice, User } from "@/lib/store";
+import { Permissions } from "@/lib/permissions";
 
 interface ClientViewsProps {
   clients: Client[];
@@ -52,8 +53,8 @@ export function ClientViews({
   onDelete,
   onOpenAdd,
 }: ClientViewsProps) {
-  const canEdit = user?.role === "admin" || user?.role === "user";
-  const canDelete = user?.role === "admin";
+  const canEdit = Permissions.manageClients(user?.role);
+  const canDelete = Permissions.deleteClient(user?.role);
 
   const getClientPaidTotal = (clientId: string) => {
     return invoices

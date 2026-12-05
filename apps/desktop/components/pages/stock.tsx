@@ -34,6 +34,7 @@ import { getStockCatalog } from "@/app/actions/stock.actions"
 import { StockMovementDialog } from "./stock/StockMovementDialog"
 import { StockHistoryDialog } from "./stock/StockHistoryDialog"
 import { DataExportModal } from "@/components/features/export/DataExportModal"
+import { Permissions } from "@/lib/permissions"
 
 function getPhysicalStockTitle(item: { name: string; stockItemName?: string | null }): string {
   if (item.stockItemName && item.stockItemName.trim() !== "") {
@@ -54,7 +55,7 @@ const ITEMS_PER_PAGE = 9
 export function StockPage() {
   // Entrées et sorties manuelles : administrateur et opérateur (même règle que le serveur, ADR-0090 amendement 1).
   const currentUser = useStore((state) => state.user)
-  const canRecordMovements = currentUser?.role === "admin" || currentUser?.role === "user"
+  const canRecordMovements = Permissions.recordStockMovement(currentUser?.role)
   const cachedCatalog = useStore((state) => state.stockCatalog)
   const setStockCatalog = useStore((state) => state.setStockCatalog)
   const refreshStockData = useStore((state) => state.refreshStockData)

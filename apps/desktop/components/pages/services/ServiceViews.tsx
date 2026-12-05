@@ -26,6 +26,7 @@ import {
 } from "@workspace/ui/components/data-table";
 import { formatCurrency } from "@/lib/utils";
 import type { Service, User } from "@/lib/store";
+import { Permissions } from "@/lib/permissions";
 
 interface ServiceViewsProps {
   services: Service[];
@@ -48,7 +49,7 @@ export function ServiceViews({
   onDelete,
   onOpenCreate,
 }: ServiceViewsProps) {
-  const isAdmin = user?.role === "admin";
+  const isAdmin = Permissions.manageCatalog(user?.role);
 
   // ── 1. VUE TABLEAU ──────────────────────────────────────────────────────────
   if (!viewFormat || viewFormat === "table") {

@@ -150,16 +150,15 @@ export function InvoiceViews({
   onCreateInvoice,
 }: InvoiceViewsProps) {
   const [sharingInvoice, setSharingInvoice] = React.useState<Invoice | null>(null);
-  const isOperatorOrAdmin = user?.role === "user" || user?.role === "admin";
-  const isAdmin = user?.role === "admin";
+  const isOperatorOrAdmin = Permissions.createInvoice(user?.role);
   const scrollContainerRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
     scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   }, [invoices]);
 
-  const canModify = (inv: Invoice) =>
-    isOperatorOrAdmin && (inv.created_by === user?.id || isAdmin);
+  // Lot L8 (ADR-0101) : « agir sur les siens » (même forme que issueCreditNote / deleteDraftInvoice côté serveur).
+  const canModify = (inv: Invoice) => Permissions.issueCreditNote(user?.role, inv.created_by === user?.id);
 
   const renderActionsMenu = (invoice: Invoice) => {
     const isProtected = isInvoiceProtected(invoice, creditNotes);

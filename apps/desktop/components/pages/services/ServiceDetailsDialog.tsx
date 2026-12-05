@@ -14,6 +14,7 @@ import { StatusBadge } from "@workspace/ui/components/status-badge";
 import { Briefcase, Tag, Info, Edit2 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import type { Service, User } from "@/lib/store";
+import { Permissions } from "@/lib/permissions";
 
 interface ServiceDetailsDialogProps {
   isOpen: boolean;
@@ -90,7 +91,7 @@ export function ServiceDetailsDialog({
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               Fermer
             </Button>
-            {user?.role === "admin" && (
+            {Permissions.manageCatalog(user?.role) && (
               <Button
                 variant="default"
                 className="gap-1.5"

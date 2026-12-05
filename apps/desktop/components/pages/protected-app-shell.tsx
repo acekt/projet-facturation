@@ -14,6 +14,7 @@ import { DataSync } from "@/components/data-sync"
 import { SessionIdleGuard } from "@/components/auth/session-idle-guard"
 import { AnnouncementBanner } from "@/components/layout/announcement-banner"
 import type { UserResponse } from "@/lib/types/api"
+import { Permissions } from "@/lib/permissions"
 
 const PageLoadingFallback = () => (
   <div className="flex-1 flex flex-col items-center justify-center min-h-[300px]">
@@ -114,6 +115,9 @@ function usePreloadPageModules(enabled: boolean) {
 }
 
 const ADMIN_ONLY_PAGES = new Set(["users", "new-user", "edit-user", "audit"])
+// Lot L8 (ADR-0101) : l'accès aux pages d'administration suit la table unique des droits.
+const canOpenPage = (page: string, role: string | null | undefined) =>
+  !ADMIN_ONLY_PAGES.has(page) || (page === "audit" ? Permissions.viewAuditLog(role) : Permissions.manageUsers(role))
 
 interface ProtectedAppShellProps {
   initialUser: UserResponse
@@ -181,7 +185,7 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
 
   const navigateTo = React.useCallback(
     (page: string, options?: { editingId?: string | null }) => {
-      if (effectiveUser?.role !== "admin" && ADMIN_ONLY_PAGES.has(page)) {
+      if (!canOpenPage(page, effectiveUser?.role)) {
         return
       }
       React.startTransition(() => {
@@ -201,7 +205,7 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
 
   const renderPage = React.useCallback(() => {
     // Protection RBAC stricte sur les vues réservées à l'Administrateur
-    if (effectiveUser?.role !== "admin" && ADMIN_ONLY_PAGES.has(currentPage)) {
+    if (!canOpenPage(currentPage, effectiveUser?.role)) {
       return <Dashboard onNavigate={handlePageChange} user={effectiveUser} />
     }
 

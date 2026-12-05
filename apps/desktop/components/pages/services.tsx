@@ -30,6 +30,7 @@ import { CreationSuccessModal } from "@/components/features/common/CreationSucce
 import { useCommandFilter } from "@/lib/command-navigation"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
 import { useRevealCreated } from "@/hooks/use-reveal-created"
+import { Permissions } from "@/lib/permissions"
 
 type ServiceTypeFilter = "all" | "physical" | "intellectual"
 type ServiceSortOption = "default" | "alpha_asc" | "alpha_desc" | "price_desc" | "price_asc"
@@ -372,7 +373,7 @@ export function ServicesPage() {
       ) : (
         <div className="flex flex-col h-full overflow-hidden gap-4">
           <div className="shrink-0 bg-background z-10 space-y-3">
-            {user?.role !== "admin" && (
+            {!Permissions.manageCatalog(user?.role) && (
               <Alert
                 variant="default"
                 className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/20 dark:text-amber-400 dark:border-amber-900/50"
@@ -396,7 +397,7 @@ export function ServicesPage() {
                   >
                     <DownloadCloud className="w-4 h-4" /> Export Excel
                   </Button>
-                  {user?.role === "admin" && (
+                  {Permissions.manageCatalog(user?.role) && (
                     <Button variant="primary-shadow" className="gap-2 cursor-pointer" onClick={handleOpenCreate}>
                       <Plus className="w-4 h-4" />
                       Nouveau service

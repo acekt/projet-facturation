@@ -334,7 +334,7 @@ export function InvoicesPage({ onCreateInvoice, onEditInvoice }: InvoicesPagePro
               >
                 <DownloadCloud className="w-4 h-4" /> Export Excel
               </Button>
-              {(user?.role === "user" || user?.role === "admin") && (
+              {Permissions.createInvoice(user?.role) && (
                 <Button
                   className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm cursor-pointer"
                   onClick={() => onCreateInvoice()}

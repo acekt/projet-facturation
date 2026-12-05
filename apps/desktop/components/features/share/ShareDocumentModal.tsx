@@ -37,7 +37,8 @@ import {
   testSmtpConnectionAction,
 } from "@/app/actions/share.actions";
 import { updateClient } from "@/app/actions/client.actions";
-import { updateSettings } from "@/app/actions/settings.actions";
+import { updateSettings, clearSmtpPasswordAction } from "@/app/actions/settings.actions";
+import { Permissions } from "@/lib/permissions";
 import { toast } from "sonner";
 import {
   exportElementToPdfBase64,
@@ -94,6 +95,9 @@ export function ShareDocumentModal({
 
   // SEC-06 (ADR-0098) : le mot de passe SMTP n'est jamais renvoyé ; seul l'indicateur « configuré » l'est.
   const isSmtpPassConfigured = Boolean(settings?.smtpPassConfigured);
+  // Lot L8 (ADR-0101) : la configuration SMTP est réservée à l'administrateur, comme côté serveur.
+  const canConfigureSmtp = Permissions.configureSmtp(useStore((s) => s.user?.role));
+  const [isClearingSmtpPass, setIsClearingSmtpPass] = React.useState(false);
   const isSmtpConfigured = Boolean(
     settings?.smtpHost?.trim() &&
       settings?.smtpUser?.trim() &&
@@ -308,6 +312,22 @@ export function ShareDocumentModal({
     }
   };
 
+  const handleClearSmtpPass = async () => {
+    setIsClearingSmtpPass(true);
+    try {
+      const res = await clearSmtpPasswordAction();
+      if (res.success && res.data) {
+        setSettings({ ...settings, ...res.data });
+        setSmtpPass("");
+        toast.success("Mot de passe SMTP supprimé");
+      } else {
+        toast.error(res.error || "Impossible de supprimer le mot de passe SMTP");
+      }
+    } finally {
+      setIsClearingSmtpPass(false);
+    }
+  };
+
   const handleSaveQuickSmtp = async () => {
     // Mot de passe vide accepté s'il en existe déjà un : le serveur utilise alors celui qui est enregistré.
     if (!smtpHost.trim() || !smtpUser.trim() || (!smtpPass.trim() && !isSmtpPassConfigured)) {
@@ -470,10 +490,11 @@ export function ShareDocumentModal({
 
       if (!response.success) {
         if ((response.details as { code?: string } | undefined)?.code === "SMTP_NOT_CONFIGURED") {
-          setShowQuickSmtpForm(true);
+          setShowQuickSmtpForm(canConfigureSmtp);
           toast.info("Configuration SMTP requise pour l'envoi direct", {
-            description:
-              "Configurez votre serveur SMTP ci-dessous ou utilisez l'enregistrement PDF rapide.",
+            description: canConfigureSmtp
+              ? "Configurez votre serveur SMTP ci-dessous ou utilisez l'enregistrement PDF rapide."
+              : "Demandez à un administrateur de configurer le serveur SMTP, ou utilisez l'enregistrement PDF rapide.",
           });
           return;
         }
@@ -635,6 +656,7 @@ export function ShareDocumentModal({
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {canConfigureSmtp && (
                       <Button
                         type="button"
                         size="sm"
@@ -645,6 +667,7 @@ export function ShareDocumentModal({
                         <Settings2 className="w-3.5 h-3.5" />
                         {showQuickSmtpForm ? "Masquer la configuration SMTP" : "Configurer le SMTP en 1 clic"}
                       </Button>
+                      )}
                       <Button
                         type="button"
                         size="sm"
@@ -658,7 +681,7 @@ export function ShareDocumentModal({
                       </Button>
                     </div>
 
-                    {showQuickSmtpForm && (
+                    {canConfigureSmtp && showQuickSmtpForm && (
                       <div className="pt-2 border-t border-amber-500/20 grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-background/80 p-3 rounded-lg">
                         <div className="space-y-1">
                           <Label className="text-[11px]">Hôte SMTP</Label>
@@ -697,6 +720,16 @@ export function ShareDocumentModal({
                             placeholder={isSmtpPassConfigured ? "Enregistré — laisser vide pour le conserver" : "Mot de passe SMTP"}
                             className="h-8 text-xs"
                           />
+                          {isSmtpPassConfigured && (
+                            <button
+                              type="button"
+                              onClick={handleClearSmtpPass}
+                              disabled={isClearingSmtpPass}
+                              className="text-[11px] text-muted-foreground underline-offset-2 hover:text-destructive hover:underline cursor-pointer disabled:opacity-50"
+                            >
+                              Supprimer le mot de passe enregistré
+                            </button>
+                          )}
                         </div>
                         <div className="sm:col-span-2 flex items-center justify-between pt-1">
                           <label className="flex items-center gap-2 text-xs cursor-pointer">

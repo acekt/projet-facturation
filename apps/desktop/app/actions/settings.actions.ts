@@ -39,6 +39,30 @@ export async function getSettings(): Promise<ActionResponse<DbSettings>> {
   }
 }
 
+/**
+ * Efface le mot de passe SMTP enregistré (lot L8, ADR-0101, règle S4) : action explicite, réservée à
+ * l'administrateur et journalisée. C'est le seul moyen de vider ce secret, puisqu'un champ vide le conserve.
+ */
+export async function clearSmtpPasswordAction(): Promise<ActionResponse<DbSettings>> {
+  try {
+    const session = await getSession();
+    if (!session || !session.userId || !Permissions.configureSmtp(session.role)) {
+      return { success: false, error: 'Forbidden' };
+    }
+    const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
+    const result = db.prepare('UPDATE settings SET smtpPass = NULL WHERE id = 1').run();
+    if (result.changes === 0) {
+      return { success: false, error: 'Settings not found' };
+    }
+    logAudit('UPDATE', 'settings', '1', 'Mot de passe SMTP supprimé', session.userId, session.name || session.username || null, activeTenantId);
+    const settings = db.prepare('SELECT * FROM settings WHERE id = 1').get() as DbSettings;
+    return { success: true, data: toPublicSettings(settings) };
+  } catch (error: unknown) {
+    console.error('[Action clearSmtpPassword] Error:', error);
+    return { success: false, error: 'Impossible de supprimer le mot de passe SMTP.', details: getErrorMessage(error) };
+  }
+}
+
 export async function updateSettings(data: SettingsUpdateRequest): Promise<ActionResponse<DbSettings>> {
   try {
     const session = await getSession();

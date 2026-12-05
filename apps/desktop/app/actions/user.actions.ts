@@ -199,7 +199,18 @@ export async function updateUser(id: string, data: z.infer<typeof userUpdateSche
       }
     }
 
-    logAudit('UPDATE', 'user', id, `Utilisateur mis à jour: ${name || targetUser.email || id}`, session.userId, session.name || session.username || null, activeTenantId);
+    // Lot L8 (ADR-0101, T6) : le journal garde l'ancien et le nouveau rôle, et le changement d'activation.
+    const roleLabel = (r?: string | null) => (r === 'admin' ? 'Administrateur' : r === 'user' ? 'Opérateur' : String(r ?? 'inconnu'));
+    const changes: string[] = [];
+    if (name !== undefined && role !== undefined && role !== targetUser.role) {
+      changes.push(`rôle : ${roleLabel(targetUser.role)} → ${roleLabel(role)}`);
+    }
+    if (is_active !== undefined && (is_active ? 1 : 0) !== (targetUser.is_active === 0 ? 0 : 1)) {
+      changes.push(is_active ? 'compte réactivé' : 'compte désactivé');
+    }
+    if (password && password !== '') changes.push('mot de passe réinitialisé');
+    const changeSuffix = changes.length > 0 ? ` (${changes.join(' ; ')})` : '';
+    logAudit('UPDATE', 'user', id, `Utilisateur mis à jour: ${name || targetUser.email || id}${changeSuffix}`, session.userId, session.name || session.username || null, activeTenantId);
     return { success: true, data: true };
   } catch (error) {
     console.error('[Action updateUser] Error:', error);

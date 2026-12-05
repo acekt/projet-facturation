@@ -32,6 +32,7 @@ import { QuoteViews } from "./quotes/QuoteViews";
 import { DataExportModal } from "@/components/features/export/DataExportModal";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useCommandFilter } from "@/lib/command-navigation";
+import { Permissions } from "@/lib/permissions";
 
 interface QuotesPageProps {
   onCreateQuote: (id?: string) => void;
@@ -290,7 +291,7 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
                 <DownloadCloud className="w-4 h-4" />
                 Export Excel
               </Button>
-              {(user?.role === "user" || user?.role === "admin") && (
+              {Permissions.createQuote(user?.role) && (
                 <Button
                   onClick={() => onCreateQuote()}
                   variant="primary-shadow"

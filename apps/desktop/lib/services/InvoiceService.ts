@@ -17,12 +17,16 @@ export class InvoiceServiceError extends Error {
   }
 }
 
+/**
+ * Renvoie l'identifiant s'il existe localement, sinon null.
+ * Lot L8 (ADR-0101, T4 / BD-08) : plus de repli sur le premier administrateur, qui attribuait le document à une
+ * autre personne. Les appelants conservent alors l'identifiant réel de l'auteur (`|| userId`) ; `created_by`
+ * n'a pas de clé étrangère vers `users`.
+ */
 export function resolveValidLocalUserId(dbInstance: any, userId?: string | null): string | null {
   if (!userId) return null;
   const exists = dbInstance.prepare('SELECT id FROM users WHERE id = ?').get(userId);
-  if (exists) return userId;
-  const fallbackAdmin = dbInstance.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").get() as { id: string } | undefined;
-  return fallbackAdmin?.id ?? null;
+  return exists ? userId : null;
 }
 
 export function resolveValidServiceId(dbInstance: any, rawServiceId?: string | null): string | null {

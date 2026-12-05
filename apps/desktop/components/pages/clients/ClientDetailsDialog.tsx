@@ -19,6 +19,7 @@ import { getClientPaymentHistory } from "@/app/actions/payment.actions";
 import { toast } from "sonner";
 import { formatCurrency, formatDate, getInitials, cn } from "@/lib/utils";
 import type { Client, Invoice, Payment, CreditNote, User } from "@/lib/store";
+import { Permissions } from "@/lib/permissions";
 
 interface ClientDetailsDialogProps {
   isOpen: boolean;
@@ -323,7 +324,7 @@ export function ClientDetailsDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Fermer
           </Button>
-          {(user?.role === "admin" || user?.role === "user") && (
+          {Permissions.manageClients(user?.role) && (
             <Button
               variant="default"
               className="gap-1.5"

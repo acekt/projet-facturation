@@ -17,6 +17,7 @@ import { BillingSettingsTab } from "@/components/features/settings/BillingSettin
 import { BankSettingsTab } from "@/components/features/settings/BankSettingsTab"
 import { SecuritySettingsTab } from "@/components/features/settings/SecuritySettingsTab"
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts"
+import { Permissions } from "@/lib/permissions"
 
 export function SettingsPage() {
   const { settings, setSettings, user, isDataLoaded } = useStore(
@@ -27,7 +28,7 @@ export function SettingsPage() {
       isDataLoaded: state.isDataLoaded,
     }))
   )
-  const isAdmin = user?.role === "admin"
+  const isAdmin = Permissions.manageCompanySettings(user?.role)
 
   const [formData, setFormData] = React.useState(settings)
   const [activeTab, setActiveTab] = React.useState("company")

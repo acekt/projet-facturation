@@ -43,6 +43,7 @@ import {
 import { formatCurrency, formatDate } from "@/lib/utils";
 import type { Quote, User } from "@/lib/store";
 import { isQuoteValidityExpired } from "@/lib/utils/quote-validity";
+import { Permissions } from "@/lib/permissions";
 
 interface QuoteViewsProps {
   quotes: Quote[];
@@ -191,20 +192,11 @@ export function QuoteViews({
   onChangeStatus,
 }: QuoteViewsProps) {
   const [sharingQuote, setSharingQuote] = React.useState<Quote | null>(null);
-  const isAdmin = user?.role === "admin";
-  const isOperatorOrAdmin = isAdmin || user?.role === "user";
-
-  const canModify = (quote: Quote) => {
-    if (isAdmin) return true;
-    if (user?.role === "user" && quote.created_by === user?.id) return true;
-    return false;
-  };
-
-  const canDelete = (quote: Quote) => {
-    if (isAdmin) return true;
-    if (user?.role === "user" && quote.created_by === user?.id) return true;
-    return false;
-  };
+  // Lot L8 (ADR-0101) : mêmes règles que le serveur (lib/permissions.ts). La suppression d'un devis est réservée
+  // à l'administrateur (deleteQuote) : l'écran la proposait aussi à l'auteur, que le serveur refusait.
+  const isOperatorOrAdmin = Permissions.createQuote(user?.role);
+  const canModify = (quote: Quote) => Permissions.manageOwnQuote(user?.role, quote.created_by === user?.id);
+  const canDelete = (_quote: Quote) => Permissions.deleteQuote(user?.role);
 
   const scrollContainerRef = React.useRef<HTMLDivElement>(null);
 
