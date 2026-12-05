@@ -56,6 +56,17 @@ describe('Post-Action Navigation, State & Multi-Module Synchronization', () => {
   });
 
   describe('Scénario 1 : Devis -> Conversion Facture -> Déduction Stock', () => {
+    // Horloge figée pendant la validité du devis (émis le 05/11, valable jusqu'au 05/12) : le scénario ne dépend
+    // plus de la date réelle. Seul Date est simulé ; le refus d'un devis expiré est couvert par
+    // m09-lot2-cycle-commercial.test.ts.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-20T12:00:00'));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     it('convertit un devis en facture, bascule le statut en CONVERTI et décrémente le stock physique', async () => {
       // 1. Création d'un article avec gestion de stock
       const serviceId = 'service-routeur-1';
