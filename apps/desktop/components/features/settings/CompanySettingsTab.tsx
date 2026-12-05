@@ -208,7 +208,7 @@ export function CompanySettingsTab({
                     setFormData((prev) => ({ ...prev, companyName: e.target.value }))
                     setErrors((prev) => ({ ...prev, companyName: [] }))
                   }}
-                  placeholder="Nom officiel de l'entreprise (ex: Global Maintenance SARL)"
+                  placeholder="Saisir le nom officiel de l'entreprise..."
                   className={cn("bg-secondary/50 border-border text-sm", errors.companyName && "border-destructive focus-visible:ring-destructive")}
                   disabled={!isAdmin}
                 />
@@ -268,7 +268,7 @@ export function CompanySettingsTab({
                   id="company-email"
                   type="email"
                   value={formData.email || ""}
-                  placeholder="contact@global-maintenance.ga"
+                  placeholder="Saisir l'adresse email de contact..."
                   onChange={(e) => {
                     setFormData((prev) => ({ ...prev, email: e.target.value }))
                     setErrors((prev) => ({ ...prev, email: [] }))
@@ -285,7 +285,7 @@ export function CompanySettingsTab({
                 <Input
                   id="company-phone"
                   value={formData.phone || ""}
-                  placeholder="+241 01 76 54 32"
+                  placeholder="Saisir le numéro de téléphone..."
                   onChange={(e) => setFormData((prev) => ({ ...prev, phone: e.target.value }))}
                   className="bg-secondary/50 border-border text-sm"
                   disabled={!isAdmin}
@@ -298,7 +298,7 @@ export function CompanySettingsTab({
                 <Input
                   id="company-nif"
                   value={formData.nif || ""}
-                  placeholder="0789456-M"
+                  placeholder="Saisir le NIF..."
                   onChange={(e) => setFormData((prev) => ({ ...prev, nif: e.target.value }))}
                   className="bg-secondary/50 border-border text-sm"
                   disabled={!isAdmin}
@@ -311,7 +311,7 @@ export function CompanySettingsTab({
                 <Input
                   id="company-rccm"
                   value={formData.rccm || ""}
-                  placeholder="GA-LBV-2018-B-1425"
+                  placeholder="Saisir le numéro RCCM..."
                   onChange={(e) => setFormData((prev) => ({ ...prev, rccm: e.target.value }))}
                   className="bg-secondary/50 border-border text-sm"
                   disabled={!isAdmin}
@@ -352,7 +352,7 @@ export function CompanySettingsTab({
                   id="company-address"
                   value={formData.address || ""}
                   onChange={(e) => setFormData((prev) => ({ ...prev, address: e.target.value }))}
-                  placeholder="Boulevard Triomphal, Libreville, Gabon"
+                  placeholder="Saisir l'adresse du siège..."
                   className="bg-secondary/50 border-border text-xs"
                   disabled={!isAdmin}
                 />

@@ -1414,5 +1414,3 @@ export async function askFacturierCopilotAction(
     };
   }
 }
-
-export const executeCopilotQueryAction = askFacturierCopilotAction;

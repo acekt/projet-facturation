@@ -61,9 +61,11 @@ describe('Settings Schema Validation', () => {
     expect(result.success).toBe(false);
   });
 
-  it('6. should fail if sessionTimeout is less than 1', () => {
-    const result = settingsSchema.safeParse({ ...validSettings, sessionTimeout: 0 });
-    expect(result.success).toBe(false);
+  // 0 = délai d'inactivité désactivé (« Jamais », assistant d'installation ; lib/api/session-activity.ts) : valeur
+  // admise par le schéma. Seule une valeur négative est refusée.
+  it('6. should fail if sessionTimeout is negative, and accept 0 (never)', () => {
+    expect(settingsSchema.safeParse({ ...validSettings, sessionTimeout: -1 }).success).toBe(false);
+    expect(settingsSchema.safeParse({ ...validSettings, sessionTimeout: 0 }).success).toBe(true);
   });
 
   it('7. should pass if TPS is missing or null', () => {

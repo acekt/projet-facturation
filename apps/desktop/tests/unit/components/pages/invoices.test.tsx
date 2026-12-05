@@ -157,16 +157,24 @@ describe('InvoicesPage Component', () => {
   });
 
   it('affiche les filtres unifiés par liste déroulante pour la sélection des états', () => {
-    render(<InvoicesPage onCreateInvoice={vi.fn()} onEditInvoice={vi.fn()} />);
+    // Date figée avant l'échéance de FAC-2026-0001 (2026-11-26) : sans cela, le compteur « En retard » dépend du jour
+    // d'exécution. Seul `Date` est simulé, les minuteries du rendu restent réelles.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-01T12:00:00'));
+    try {
+      render(<InvoicesPage onCreateInvoice={vi.fn()} onEditInvoice={vi.fn()} />);
 
-    const statusTrigger = screen.getByLabelText('Filtrer par statut');
-    expect(statusTrigger).toBeInTheDocument();
-    expect(screen.getByText('Toutes (2)')).toBeInTheDocument();
-    expect(screen.getByText('Brouillons (0)')).toBeInTheDocument();
-    expect(screen.getByText('À encaisser (1)')).toBeInTheDocument();
-    expect(screen.getByText('Payées (1)')).toBeInTheDocument();
-    expect(screen.getByText('En retard (0)')).toBeInTheDocument();
-    expect(screen.getByText('Annulées (0)')).toBeInTheDocument();
+      const statusTrigger = screen.getByLabelText('Filtrer par statut');
+      expect(statusTrigger).toBeInTheDocument();
+      expect(screen.getByText('Toutes (2)')).toBeInTheDocument();
+      expect(screen.getByText('Brouillons (0)')).toBeInTheDocument();
+      expect(screen.getByText('À encaisser (1)')).toBeInTheDocument();
+      expect(screen.getByText('Payées (1)')).toBeInTheDocument();
+      expect(screen.getByText('En retard (0)')).toBeInTheDocument();
+      expect(screen.getByText('Annulées (0)')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('affiche les filtres Année (2023-2026), le tri et le compteur de factures sans mention Exercice', () => {

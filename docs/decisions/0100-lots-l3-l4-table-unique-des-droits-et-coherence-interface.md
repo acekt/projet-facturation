@@ -76,7 +76,7 @@ Options recommandées appliquées le 04/12/2026 :
        - `stock` : les trois lectures (`viewTeamDocuments`) ; `recordStockMovement` ;
        - `sync` : `runCloudSync` (`runCloudSync`) ;
        - `user` : `getUsers`, `createUser`, `updateUser`, `deleteUser` ;
-       - `ai-copilot` : les trois actions et l'alias `executeCopilotQueryAction` (`useCopilot`, lu à la relecture de l'utilisateur) ; `getCopilotStatusAction` vérifie en plus `manageCompanySettings` pour l'extrait masqué de la clé (R5, complément de l'ADR-0098).
+       - `ai-copilot` : les trois actions (`useCopilot`, lu à la relecture de l'utilisateur) ; l'alias `executeCopilotQueryAction`, sans aucun appelant, est supprimé (2026-12-05) ; `getCopilotStatusAction` vérifie en plus `manageCompanySettings` pour l'extrait masqué de la clé (R5, complément de l'ADR-0098).
      - **Actions qui exigent une session sans consulter la table**, car elles ne portent que sur le compte connecté : `auth` (`touchSessionActivity`, `logoutUser`, `getMe`, `changeOwnPassword`).
      - **Actions sans session, par conception** : connexion (`auth`), installation (`setup`), annonces et options du Hub (`hub`), lecture du réglage Cloud du poste (`getCloudSyncPreference`).
    - **Droits ajoutés par E1** : ils nomment un comportement existant pour les deux rôles reconnus, sans l'étendre :
