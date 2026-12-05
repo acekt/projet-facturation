@@ -17,7 +17,7 @@ import { assertLicenseAllowsCreation, LicenseRestrictedError } from '@/lib/api/l
 import { getErrorMessage } from '@/lib/utils/action-error';
 import type { QuoteCreateRequest, QuoteResponse, QuoteItem, DbClient, DbQuoteItem } from '@/lib/types/api';
 import type { ActionResponse } from '@/lib/types/api';
-import { Permissions } from '@/lib/permissions';
+import { Permissions, isDocumentOwner } from '@/lib/permissions';
 
 /**
  * Contrôle du client d'un devis (mission 09, lot 2) : il doit exister, ne pas être supprimé et être ACTIF.
@@ -37,6 +37,8 @@ export async function getQuotes(): Promise<ActionResponse<QuoteResponse[]>> {
   try {
     const session = await getSession();
     if (!session) return { success: false, error: 'Unauthorized' };
+    // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+    if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const quotes = QuoteRepository.findAll(session.userId, session.role, activeTenantId);
@@ -58,6 +60,8 @@ export async function getQuoteById(id: string): Promise<ActionResponse<QuoteResp
   try {
     const session = await getSession();
     if (!session) return { success: false, error: 'Unauthorized' };
+    // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+    if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     // Mission 09, lot 5 (décision du 2026-11-24) : l'équipe voit tous les documents de l'organisation ; les écritures restent réservées à leur auteur (ou à l'administrateur).
@@ -241,11 +245,14 @@ export async function updateQuote(id: string, data: QuoteCreateRequest): Promise
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
-    const existingQuote = QuoteRepository.findWithStatus(id, session.userId, session.role, activeTenantId);
+    // E1/E2 : devis cherché dans l'organisation, puis règle manageOwnQuote (administrateur, ou auteur) appliquée
+    // explicitement ; un rôle vide, NULL, inconnu ou hérité est refusé, même sur son propre devis.
+    const existingQuote = QuoteRepository.findWithStatus(id, undefined, undefined, activeTenantId);
     if (!existingQuote || existingQuote.deletedAt !== null) {
-      const existsInTenant = QuoteRepository.findWithStatus(id, undefined, undefined, activeTenantId);
-      if (existsInTenant && existsInTenant.deletedAt === null) return { success: false, error: 'Forbidden: You can only update your own quotes' };
       return { success: false, error: 'Quote not found' };
+    }
+    if (!Permissions.manageOwnQuote(session.role, isDocumentOwner(existingQuote.created_by, session.userId))) {
+      return { success: false, error: 'Forbidden: You can only update your own quotes' };
     }
 
     if (existingQuote.status === 'CONVERTI') {
@@ -417,14 +424,15 @@ export async function updateQuoteStatus(id: string, status: string): Promise<Act
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
 
-    if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: 'Unauthorized' };
-
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
-    const quote = QuoteRepository.findWithStatus(id, session.userId, session.role, activeTenantId);
+    // E1/E2 : changer le statut (envoyé, refusé…) relève de manageOwnQuote (administrateur, ou auteur du devis),
+    // et non plus du simple droit de consultation ; un rôle non reconnu est refusé.
+    const quote = QuoteRepository.findWithStatus(id, undefined, undefined, activeTenantId);
     if (!quote || quote.deletedAt !== null) {
-      const existsInTenant = QuoteRepository.findWithStatus(id, undefined, undefined, activeTenantId);
-      if (existsInTenant && existsInTenant.deletedAt === null) return { success: false, error: 'Forbidden: You can only update your own quotes' };
       return { success: false, error: 'Quote not found' };
+    }
+    if (!Permissions.manageOwnQuote(session.role, isDocumentOwner(quote.created_by, session.userId))) {
+      return { success: false, error: 'Forbidden: You can only update your own quotes' };
     }
 
     if (!status) return { success: false, error: 'Statut requis' };

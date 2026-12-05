@@ -20,9 +20,37 @@
  */
 export type AppRole = 'admin' | 'user' | string | null | undefined;
 
+// Comparaison STRICTE : un rôle vide, NULL, inconnu ou hérité (`operator`, `operateur`, `super_admin`…), ou une
+// variante de casse (`Admin`), n'est reconnu ni comme administrateur ni comme opérateur. Aucun droit implicite (E1).
 const isAdmin = (role: AppRole) => role === 'admin';
 const isStaff = (role: AppRole) => role === 'admin' || role === 'user';
 const staffOnOwn = (role: AppRole, isOwner: boolean) => isAdmin(role) || (isStaff(role) && isOwner);
+
+/**
+ * Portée de la règle « administrateur, ou auteur » appliquée DANS LES REQUÊTES (E2) :
+ *  - `all`  : administrateur, toutes les lignes de l'organisation ;
+ *  - `own`  : opérateur, les seules lignes dont il est l'auteur (`created_by` = son identifiant) ;
+ *  - `none` : rôle non reconnu, ou identifiant absent : aucune ligne.
+ * Un auteur absent de la table des utilisateurs n'est jamais rattaché à un autre compte : seule l'égalité stricte
+ * avec l'identifiant de la session compte (données historiques préservées, BD-10).
+ */
+export type OwnershipScope = { kind: 'all' } | { kind: 'own'; userId: string } | { kind: 'none' };
+
+export function ownershipScope(role: AppRole, userId: unknown): OwnershipScope {
+  if (isAdmin(role)) return { kind: 'all' };
+  if (isStaff(role) && typeof userId === 'string' && userId.trim() !== '') return { kind: 'own', userId };
+  return { kind: 'none' };
+}
+
+/** Rôle reconnu par l'application (`admin` ou `user`). Tout autre valeur n'a aucun droit (E1). */
+export function isRecognizedRole(role: AppRole): boolean {
+  return isStaff(role);
+}
+
+/** Vrai si la session est l'auteur du document : égalité stricte, jamais vrai pour un identifiant vide. */
+export function isDocumentOwner(createdBy: unknown, userId: unknown): boolean {
+  return typeof userId === 'string' && userId.trim() !== '' && createdBy === userId;
+}
 
 export const Permissions = {
   // ── Administration de l'entreprise ────────────────────────────────────────────
@@ -62,6 +90,11 @@ export const Permissions = {
   deleteQuote: (role: AppRole) => isAdmin(role),
   /** Créer et émettre une facture : toute l'équipe. */
   createInvoice: (role: AppRole) => isStaff(role),
+  /**
+   * Modifier un brouillon de facture : l'administrateur, ou l'auteur du brouillon.
+   * Règle déjà appliquée par le dépôt (lot 5, 2026-11-24), nommée ici par E1 sans changement de comportement.
+   */
+  editDraftInvoice: (role: AppRole, isOwner: boolean) => staffOnOwn(role, isOwner),
   /** Supprimer un brouillon de facture : l'administrateur, ou l'auteur du brouillon. */
   deleteDraftInvoice: (role: AppRole, isOwner: boolean) => staffOnOwn(role, isOwner),
   /** Annuler une facture émise (avoir d'annulation) : acte comptable réservé à l'administrateur. */
@@ -89,6 +122,17 @@ export const Permissions = {
   // ── Outils ────────────────────────────────────────────────────────────────────
   /** Partager et envoyer un document : toute l'équipe. */
   shareDocument: (role: AppRole) => isStaff(role),
+  /**
+   * Lancer un cycle de synchronisation Cloud : toute l'équipe (comportement existant pour les deux rôles, nommé par
+   * E1 ; seuls les rôles non reconnus sont désormais refusés). Activer ou couper la synchronisation reste
+   * `manageCloudPreference` (administrateur).
+   */
+  runCloudSync: (role: AppRole) => isStaff(role),
+  /**
+   * Utiliser le Copilot IA : toute l'équipe (comportement existant pour les deux rôles, nommé par E1). Un rôle non
+   * reconnu n'est plus ramené à « opérateur » : il est refusé. Les règles métier du Copilot ne changent pas.
+   */
+  useCopilot: (role: AppRole) => isStaff(role),
 } as const;
 
 /** Longueur minimale du motif d'annulation d'un paiement. */

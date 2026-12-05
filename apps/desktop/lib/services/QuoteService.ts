@@ -3,7 +3,8 @@ import { isQuoteValidityExpired } from '@/lib/utils/quote-validity';
 import crypto from 'crypto';
 import { getNextNumber } from '@/lib/api/numbering';
 import { DbQuote, DbQuoteItem, DbSettings, QuoteConvertResponse } from '@/lib/types/api';
-import { ROLES, QUOTE_STATUS, INVOICE_STATUS } from '@/lib/constants';
+import { QUOTE_STATUS, INVOICE_STATUS } from '@/lib/constants';
+import { Permissions, isDocumentOwner } from '@/lib/permissions';
 import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
 import {
   assertActiveClientForInvoice,
@@ -77,7 +78,8 @@ export const QuoteService = {
       throw new QuoteServiceError('Quote not found', 404);
     }
 
-    if (role !== ROLES.ADMIN && quote.created_by !== userId) {
+    // E2 : règle manageOwnQuote de lib/permissions.ts (administrateur, ou auteur du devis) ; rôle non reconnu refusé.
+    if (!Permissions.manageOwnQuote(role, isDocumentOwner(quote.created_by, userId))) {
       throw new QuoteServiceError('Forbidden: You can only convert your own quotes', 403);
     }
 

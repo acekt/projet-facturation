@@ -12,7 +12,7 @@ import crypto from 'crypto';
 import { getNextNumber } from '@/lib/api/numbering';
 import { assertLicenseAllowsCreation, LicenseRestrictedError } from '@/lib/api/license';
 import { getErrorMessage } from '@/lib/utils/action-error';
-import { Permissions } from '@/lib/permissions';
+import { Permissions, isDocumentOwner, isRecognizedRole } from '@/lib/permissions';
 import type {
   InvoiceResponse,
   InvoiceItem,
@@ -26,6 +26,8 @@ export async function getInvoices(): Promise<ActionResponse<InvoiceResponse[]>> 
   try {
     const session = await getSession();
     if (!session) return { success: false, error: 'Unauthorized' };
+    // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+    if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const invoices = InvoiceRepository.findAll(session.userId, session.role, activeTenantId);
@@ -47,6 +49,8 @@ export async function getInvoiceById(id: string): Promise<ActionResponse<Invoice
   try {
     const session = await getSession();
     if (!session) return { success: false, error: 'Unauthorized' };
+    // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+    if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     // Mission 09, lot 5 (décision du 2026-11-24) : l'équipe voit tous les documents de l'organisation ; les écritures restent réservées à leur auteur (ou à l'administrateur).
@@ -101,6 +105,8 @@ export async function createInvoice(data: InvoiceCreateRequest): Promise<ActionR
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
+    // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+    if (!Permissions.createInvoice(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const validation = invoiceSchema.safeParse(data);
     if (!validation.success) {
@@ -169,6 +175,8 @@ export async function deleteInvoice(id: string, deleteQuote: boolean = false): P
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Session expirée : reconnectez-vous.' };
+    // E1 : un rôle vide, NULL, inconnu ou hérité n'a aucun droit sur les factures.
+    if (!isRecognizedRole(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const invoice = InvoiceRepository.findById(id, session.userId, session.role, activeTenantId);
@@ -184,7 +192,7 @@ export async function deleteInvoice(id: string, deleteQuote: boolean = false): P
     // Mission 09, lot 4 : droits lus dans la table commune (lib/permissions.ts), identiques à l'écran.
     //  - brouillon : l'administrateur ou l'auteur (décision du 2026-11-24) ;
     //  - facture émise : annulation par avoir réservée à l'administrateur.
-    const isOwner = invoice.created_by === session.userId;
+    const isOwner = isDocumentOwner(invoice.created_by, session.userId);
     if (isDraft && !Permissions.deleteDraftInvoice(session.role, isOwner)) {
       return { success: false, error: "Seul l'auteur du brouillon ou un administrateur peut le supprimer." };
     }
@@ -193,6 +201,11 @@ export async function deleteInvoice(id: string, deleteQuote: boolean = false): P
     }
     if (statusUpper === 'CANCELLED' || statusUpper === 'ANNULEE') {
       return { success: false, error: 'Cette facture est déjà annulée.' };
+    }
+    // E1 : supprimer le devis d'origine est l'action deleteQuote (administrateur). Le paramètre `deleteQuote` fourni
+    // par le client ne permet pas de la contourner en passant par la suppression d'un brouillon.
+    if (deleteQuote && invoice.quoteId && !Permissions.deleteQuote(session.role)) {
+      return { success: false, error: "Seul un administrateur peut supprimer le devis d'origine." };
     }
 
     const deleteTx = db.transaction((): ActionResponse<boolean> => {

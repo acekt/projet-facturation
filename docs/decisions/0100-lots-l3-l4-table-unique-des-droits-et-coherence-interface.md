@@ -11,10 +11,11 @@ Accepted
 - Installed version: Next.js 16.4.3, Electron 42.11.2
 - Related files:
   - `apps/desktop/lib/permissions.ts` (table unique, étendue)
+  - `apps/desktop/lib/api/ownership.ts` (E2, filtre de propriété dans les requêtes) ; dépôts `InvoiceRepository`, `QuoteRepository`, `MetricsRepository` ; services `InvoiceService`, `QuoteService` ; `lib/api/permissions.ts`
   - actions serveur : `audit`, `client`, `cloud-preference`, `credit-note`, `custom-options`, `dashboard`, `ledger`, `quote`, `service`, `settings`, `share`, `stock`, `user` (`apps/desktop/app/actions/*.actions.ts`)
   - écran : `components/features/common/EditableSelect.tsx`, `components/pages/credit-notes.tsx`
   - code mort supprimé : `lib/store/types.ts` (`RolePermissions`, `ADMIN_PERMISSIONS`, `USER_PERMISSIONS`, `getPermissionsForRole`), `lib/store/slices/authSlice.ts` (`permissions`), `lib/services/QuoteService.ts` (`duplicateQuote`), `lib/types/api.ts` (`QuoteDuplicateRequest`, `QuoteDuplicateResponse`)
-  - tests : `tests/unit/l3-table-unique-droits.test.ts` (nouveau), `tests/unit/rbac-and-password.test.ts` (adapté)
+  - tests : `tests/unit/l3-table-unique-droits.test.ts` (nouveau, complété par E1), `tests/unit/rbac-and-password.test.ts` (adapté), `tests/unit/e1-e2-autorisations-proprietaire.test.ts` (E1/E2)
 
 ## Documentation Source
 
@@ -50,47 +51,46 @@ Options recommandées appliquées le 04/12/2026 :
 ## Decision
 
 1. **Table unique.**
-   - `lib/permissions.ts` porte 26 droits nommés, sous trois formes de règle :
+   - `lib/permissions.ts` porte 29 droits nommés (26 au lot L3, 3 ajoutés par E1 le 2026-12-05), sous trois formes de règle :
      - administrateur seulement ;
      - toute l'équipe ;
      - administrateur ou auteur (`isOwner` calculé côté serveur).
-   - **Périmètre réel** (corrigé le 2026-12-05, R6 : la version initiale affirmait à tort que toute action serveur consultait la table) :
+   - **Périmètre réel** (corrigé le 2026-12-05 par R6, puis complété le même jour par E1/E2) :
      - **Actions qui consultent la table** :
        - `audit` : `getAuditLogs`, `getPaginatedAuditLogs` ;
-       - `client` : `createClient`, `updateClient`, `deleteClient` ;
+       - `client` : `getClients`, `getClientById` (`viewTeamDocuments`) ; `createClient`, `updateClient`, `deleteClient` ;
        - `cloud-preference` : `setCloudSyncPreference` ;
        - `credit-note` : `getCreditNotes`, `getCreditNoteById`, `createCreditNote`, `deleteCreditNote`, `refundCreditNoteAction` ;
-       - `custom-options` : `addCustomSelectOptionAction`, `removeCustomSelectOptionAction` ;
-       - `dashboard` : `getInitialAppBootstrap`, pour les seules données d'administration ;
-       - `invoice` : `deleteInvoice` ;
-       - `ledger` : `createLedgerEntryAction`, `deleteLedgerEntryAction` ;
-       - `payment` : `createPayment`, `deletePayment` ;
-       - `quote` : `createQuote`, `updateQuoteStatus`, `convertQuoteToInvoice`, `deleteQuote` ;
-       - `service` : `createService`, `updateService`, `deleteService` ;
+       - `custom-options` : `getCustomSelectOptionsAction` (`viewTeamDocuments`) ; `addCustomSelectOptionAction`, `removeCustomSelectOptionAction` ;
+       - `dashboard` : `getDashboardMetrics`, `getInitialAppBootstrap` (`viewTeamDocuments`, puis `manageUsers` et `viewAuditLog` pour les données d'administration) ;
+       - `invoice` : `getInvoices`, `getInvoiceById` (`viewTeamDocuments`) ; `createInvoice` (`createInvoice`, aussi vérifié par `InvoiceService`) ; `updateInvoice` (`editDraftInvoice`, vérifié par `InvoiceService`) ; `deleteInvoice` (`deleteDraftInvoice`, `cancelIssuedInvoice`, et `deleteQuote` si le client demande la suppression du devis d'origine) ;
+       - `ledger` : les quatre lectures (`viewTeamDocuments`) ; `createLedgerEntryAction`, `deleteLedgerEntryAction` ;
+       - `payment` : `getPayments`, `getClientPaymentHistory`, `getInvoicePaymentHistory` (`viewTeamDocuments`) ; `createPayment`, `deletePayment` ;
+       - `quote` : `getQuotes`, `getQuoteById` (`viewTeamDocuments`) ; `createQuote` ; `updateQuote` et `updateQuoteStatus` (`manageOwnQuote`) ; `convertQuoteToInvoice` (`createInvoice`, puis `manageOwnQuote` dans `QuoteService`) ; `deleteQuote` ;
+       - `service` : `getServices`, `getServiceById` (`viewTeamDocuments`) ; `createService`, `updateService`, `deleteService` ;
        - `settings` : `getSettings`, `updateSettings`, ainsi que `clearSmtpPasswordAction` (ADR-0101) ;
-       - `share` : `testSmtpConnectionAction` ;
-       - `stock` : `recordStockMovement` ;
+       - `share` : `logDocumentShareAction`, `sendDocumentEmailInAppAction` (`shareDocument`) ; `testSmtpConnectionAction` ;
+       - `stock` : les trois lectures (`viewTeamDocuments`) ; `recordStockMovement` ;
+       - `sync` : `runCloudSync` (`runCloudSync`) ;
        - `user` : `getUsers`, `createUser`, `updateUser`, `deleteUser` ;
-       - `ai-copilot` : `getCopilotStatusAction`, pour l'extrait masqué de la clé (R5, complément de l'ADR-0098).
-     - **Actions qui exigent une session sans consulter la table** :
-       - `invoice` : `getInvoices`, `getInvoiceById`, `createInvoice`, `updateInvoice` ;
-       - `quote` : `getQuotes`, `getQuoteById`, `updateQuote` ;
-       - les lectures de `client`, `service`, `payment`, `ledger`, `stock` et `custom-options` ;
-       - `dashboard` : `getDashboardMetrics` ;
-       - `share` : `logDocumentShareAction`, `sendDocumentEmailInAppAction`. Le droit `shareDocument` est déclaré mais n'est appelé nulle part ;
-       - `sync` : `runCloudSync` ;
-       - `ai-copilot` : les trois autres actions, qui relisent l'utilisateur et ramènent tout rôle autre que `admin` à `user`.
+       - `ai-copilot` : les trois actions et l'alias `executeCopilotQueryAction` (`useCopilot`, lu à la relecture de l'utilisateur) ; `getCopilotStatusAction` vérifie en plus `manageCompanySettings` pour l'extrait masqué de la clé (R5, complément de l'ADR-0098).
+     - **Actions qui exigent une session sans consulter la table**, car elles ne portent que sur le compte connecté : `auth` (`touchSessionActivity`, `logoutUser`, `getMe`, `changeOwnPassword`).
      - **Actions sans session, par conception** : connexion (`auth`), installation (`setup`), annonces et options du Hub (`hub`), lecture du réglage Cloud du poste (`getCloudSyncPreference`).
-   - Des tests de rôle directs restent hors de la table :
-     - la normalisation des rôles (authentification, Copilot) ;
-     - les gardes sur le **rôle cible** dans `user.actions` (affectation, dernier administrateur) ;
-     - la règle « agir sur les siens », encore écrite `role !== ROLES.ADMIN` dans `InvoiceRepository`, `QuoteRepository`, `InvoiceService`, `QuoteService` et `MetricsRepository`. `manageOwnQuote` n'est donc appelé que par l'écran.
-   - Un rôle inconnu ou hérité (`operator`, `operateur`, `super_admin`, vide…) n'a **aucun** droit **dans la table**. En revanche :
-     - il passe les actions qui n'exigent qu'une session ;
-     - les dépôts le traitent comme un opérateur ;
-     - un rôle vide ne déclenche aucun filtre de propriété dans les dépôts (`if (role && …)`).
+   - **Droits ajoutés par E1** : ils nomment un comportement existant pour les deux rôles reconnus, sans l'étendre :
+     - `editDraftInvoice` (administrateur ou auteur) : règle que le dépôt appliquait déjà ;
+     - `runCloudSync` (équipe) : la synchronisation était déjà ouverte à toute session ; l'activer ou la couper reste `manageCloudPreference` ;
+     - `useCopilot` (équipe) : le Copilot était déjà ouvert à toute session. Ses règles métier ne changent pas.
+   - **Règle de propriété dans les requêtes (E2).** `ownershipScope` (`lib/permissions.ts`) et `buildOwnershipFilter` (`lib/api/ownership.ts`) remplacent les tests `role !== ROLES.ADMIN` de `InvoiceRepository`, `QuoteRepository`, `InvoiceService`, `QuoteService`, `MetricsRepository` et `verifyDocumentOwnership` :
+     - administrateur : toutes les lignes de l'organisation ;
+     - opérateur : les lignes dont il est l'auteur (`created_by` strictement égal à son identifiant) ;
+     - rôle non reconnu, ou identifiant absent : aucune ligne (`AND 0`).
 
-     Ces écarts (E1, E2) sont à traiter après la vérification des rôles en base (BD-10).
+     Un dépôt de documents appelé sans utilisateur ni rôle fait une lecture d'équipe (consultation, ADR-0097). Un auteur absent de la table des utilisateurs n'est jamais rattaché à un autre compte : seul l'administrateur agit sur ces documents, sans les réattribuer (BD-10).
+   - Des tests de rôle directs restent hors de la table :
+     - la normalisation des rôles à la connexion Cloud et à l'enrôlement ;
+     - les gardes sur le **rôle cible** dans `user.actions` (affectation, dernier administrateur) ;
+     - la liste des comptes de `MetricsRepository.getUserPerformance`, qui rattache encore des documents par nom de connexion ou nom affiché (affichage administrateur seulement).
+   - Un rôle inconnu ou hérité (`operator`, `operateur`, `super_admin`, vide, NULL, variante de casse…) n'a **aucun** droit, ni dans la table, ni dans les actions, ni dans les requêtes des dépôts (E1, E2, 2026-12-05). La contrainte `CHECK(role IN ('admin', 'user'))` de la table locale empêche déjà ces valeurs dans une base créée par l'application ; la règle protège les bases plus anciennes et les rôles reçus d'ailleurs.
    - Aucune valeur de rôle n'est convertie ni supprimée en base : ce sujet relève du lot L5 (BD-10).
 2. **Listes personnalisables (API-01, BD-01).**
    - Ajouter ou retirer une option est réservé à l'administrateur (`manageCustomOptions`). La lecture reste ouverte à l'équipe.
@@ -128,4 +128,8 @@ Options recommandées appliquées le 04/12/2026 :
   - listes personnalisables : administrateur autorisé, opérateur refusé sans aucune écriture, liste inconnue refusée, six listes acceptées ;
   - tableau de bord : un administrateur inexistant n'emprunte pas l'identité du premier administrateur.
 - `tests/unit/rbac-and-password.test.ts` vérifie désormais la table unique au lieu de la matrice supprimée.
+- `tests/unit/e1-e2-autorisations-proprietaire.test.ts` (E1/E2, 2026-12-05) : actions appelées directement, sans interface. Chaque cas est vérifié pour l'administrateur, l'opérateur auteur, l'opérateur non auteur, le rôle vide, NULL, inconnu, `operator`, `operateur` et l'absence de session. Le test couvre aussi :
+  - le filtrage dans les dépôts et le tableau de bord ;
+  - les paramètres fournis par le client (`created_by`, `deleteQuote`) ;
+  - les documents dont l'auteur est absent.
 - `npm run typecheck` (desktop) : 0 erreur. Suite unitaire complète : voir le rapport du lot.

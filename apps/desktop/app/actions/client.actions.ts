@@ -17,6 +17,8 @@ export async function getClients(): Promise<ActionResponse<DbClient[]>> {
   try {
     const session = await getSession();
     if (!session) return { success: false, error: 'Unauthorized' };
+    // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+    if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const tf = buildTenantFilter(activeTenantId);
@@ -33,6 +35,8 @@ export async function getClientById(id: string): Promise<ActionResponse<DbClient
   try {
     const session = await getSession();
     if (!session) return { success: false, error: 'Unauthorized' };
+    // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+    if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const tf = buildTenantFilter(activeTenantId);

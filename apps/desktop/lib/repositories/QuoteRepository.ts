@@ -1,9 +1,9 @@
 import db from '@/lib/db';
 import { DbQuote } from '@/lib/types/api';
-import { ROLES } from '@/lib/constants';
 import { getLocalTodayIso } from '@/lib/utils';
 import { effectiveQuoteStatus } from '@/lib/utils/quote-validity';
 import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
+import { buildDocumentOwnershipFilter } from '@/lib/api/ownership';
 
 export const QuoteRepository = {
   findAll(userId: string, role: string, tenantId?: string | null): (DbQuote & { items: string })[] {
@@ -44,10 +44,10 @@ export const QuoteRepository = {
     let sql = `SELECT * FROM quotes WHERE id = ? AND deletedAt IS NULL${tf.sql}`;
     const params: unknown[] = [id, ...tf.params];
 
-    if (role && role !== ROLES.ADMIN && userId) {
-      sql += ' AND created_by = ?';
-      params.push(userId);
-    }
+    // E2 : règle « administrateur, ou auteur » de lib/permissions.ts ; rôle vide ou inconnu → aucune ligne.
+    const own = buildDocumentOwnershipFilter(userId, role);
+    sql += own.sql;
+    params.push(...own.params);
 
     const quote = db.prepare(sql).get(...params) as (DbQuote & { created_by?: string }) | undefined;
     
@@ -62,10 +62,10 @@ export const QuoteRepository = {
     let sql = `SELECT status, deletedAt, created_by, number, tenant_id FROM quotes WHERE id = ?${tf.sql}`;
     const params: unknown[] = [id, ...tf.params];
 
-    if (role && role !== ROLES.ADMIN && userId) {
-      sql += ' AND created_by = ?';
-      params.push(userId);
-    }
+    // E2 : règle « administrateur, ou auteur » de lib/permissions.ts ; rôle vide ou inconnu → aucune ligne.
+    const own = buildDocumentOwnershipFilter(userId, role);
+    sql += own.sql;
+    params.push(...own.params);
 
     return db.prepare(sql).get(...params) as (DbQuote & { created_by?: string }) | undefined;
   },
@@ -77,10 +77,10 @@ export const QuoteRepository = {
     let sql = `UPDATE quotes SET deletedAt = datetime('now') WHERE id = ?${tf.sql}`;
     const params: unknown[] = [id, ...tf.params];
 
-    if (role && role !== ROLES.ADMIN && userId) {
-      sql += ' AND created_by = ?';
-      params.push(userId);
-    }
+    // E2 : règle « administrateur, ou auteur » de lib/permissions.ts ; rôle vide ou inconnu → aucune ligne.
+    const own = buildDocumentOwnershipFilter(userId, role);
+    sql += own.sql;
+    params.push(...own.params);
 
     return db.prepare(sql).run(...params);
   },
@@ -92,10 +92,10 @@ export const QuoteRepository = {
     let sql = `UPDATE quotes SET status = ? WHERE id = ?${tf.sql}`;
     const params: unknown[] = [status, id, ...tf.params];
 
-    if (role && role !== ROLES.ADMIN && userId) {
-      sql += ' AND created_by = ?';
-      params.push(userId);
-    }
+    // E2 : règle « administrateur, ou auteur » de lib/permissions.ts ; rôle vide ou inconnu → aucune ligne.
+    const own = buildDocumentOwnershipFilter(userId, role);
+    sql += own.sql;
+    params.push(...own.params);
 
     return db.prepare(sql).run(...params);
   }

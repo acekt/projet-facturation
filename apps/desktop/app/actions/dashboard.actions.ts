@@ -29,6 +29,8 @@ export async function getDashboardMetrics(
   try {
     const session = await getSession();
     if (!session) return { success: false, error: 'Non authentifié' };
+    // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+    if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     // Lot L3 (ADR-0100, RB-07) : plus aucun repli sur un autre utilisateur (adresse e-mail, premier administrateur).
     // getSession relit deja l'utilisateur en base (lot L2) ; seul l'utilisateur de la session est utilise.
@@ -498,6 +500,8 @@ export async function getInitialAppBootstrap(): Promise<ActionResponse<{
   try {
     const session = await getSession();
     if (!session) return { success: false, error: 'Non authentifié' };
+    // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+    if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const currentMonth = new Date().toISOString().slice(0, 7);
     const ledgerCacheKey = `${currentMonth}_NONE_ALL_Toutes les catégories_`;

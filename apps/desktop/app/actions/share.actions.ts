@@ -43,6 +43,8 @@ export async function logDocumentShareAction(
     if (!session) {
       return { success: false, error: "Non autorisé" };
     }
+    // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+    if (!Permissions.shareDocument(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const resolvedUserName = session.name || session.username || "Administrateur";
@@ -140,6 +142,8 @@ export async function sendDocumentEmailInAppAction(
     if (!session) {
       return { success: false, error: "Session expirée ou non autorisée" };
     }
+    // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+    if (!Permissions.shareDocument(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const parsed = sendDocumentEmailSchema.safeParse(payload);
     if (!parsed.success) {

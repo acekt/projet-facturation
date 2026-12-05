@@ -1,7 +1,8 @@
 import db from '@/lib/db';
 import { DbInvoice } from '@/lib/types/api';
-import { ROLES, INVOICE_STATUS } from '@/lib/constants';
+import { INVOICE_STATUS } from '@/lib/constants';
 import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
+import { buildDocumentOwnershipFilter } from '@/lib/api/ownership';
 
 export const InvoiceRepository = {
   /**
@@ -64,10 +65,10 @@ export const InvoiceRepository = {
     let query = `SELECT * FROM invoices WHERE id = ? AND deletedAt IS NULL${tf.sql}`;
     const params: unknown[] = [id, ...tf.params];
 
-    if (role && role !== ROLES.ADMIN && userId) {
-      query += ' AND created_by = ?';
-      params.push(userId);
-    }
+    // E2 : règle « administrateur, ou auteur » de lib/permissions.ts ; rôle vide ou inconnu → aucune ligne.
+    const own = buildDocumentOwnershipFilter(userId, role);
+    query += own.sql;
+    params.push(...own.params);
 
     return db.prepare(query).get(...params) as DbInvoice | undefined;
   },
@@ -83,10 +84,10 @@ export const InvoiceRepository = {
     let query = `UPDATE invoices SET status = '${INVOICE_STATUS.CANCELLED}' WHERE id = ? AND deletedAt IS NULL${tf.sql}`;
     const params: unknown[] = [id, ...tf.params];
 
-    if (role && role !== ROLES.ADMIN && userId) {
-      query += ' AND created_by = ?';
-      params.push(userId);
-    }
+    // E2 : règle « administrateur, ou auteur » de lib/permissions.ts ; rôle vide ou inconnu → aucune ligne.
+    const own = buildDocumentOwnershipFilter(userId, role);
+    query += own.sql;
+    params.push(...own.params);
 
     return db.prepare(query).run(...params);
   },
@@ -99,10 +100,10 @@ export const InvoiceRepository = {
     let query = `UPDATE invoices SET deletedAt = datetime('now'), status = '${INVOICE_STATUS.CANCELLED}' WHERE id = ?${tf.sql}`;
     const params: unknown[] = [id, ...tf.params];
 
-    if (role && role !== ROLES.ADMIN && userId) {
-      query += ' AND created_by = ?';
-      params.push(userId);
-    }
+    // E2 : règle « administrateur, ou auteur » de lib/permissions.ts ; rôle vide ou inconnu → aucune ligne.
+    const own = buildDocumentOwnershipFilter(userId, role);
+    query += own.sql;
+    params.push(...own.params);
 
     return db.prepare(query).run(...params);
   },

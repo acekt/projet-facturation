@@ -60,6 +60,7 @@ const EXPECTED: Record<keyof typeof Permissions, 'A' | 'S' | 'O'> = {
   manageOwnQuote: 'O',
   deleteQuote: 'A',
   createInvoice: 'S',
+  editDraftInvoice: 'O',
   deleteDraftInvoice: 'O',
   cancelIssuedInvoice: 'A',
   recordPayment: 'S',
@@ -70,6 +71,8 @@ const EXPECTED: Record<keyof typeof Permissions, 'A' | 'S' | 'O'> = {
   createLedgerEntry: 'S',
   deleteManualLedgerEntry: 'O',
   shareDocument: 'S',
+  runCloudSync: 'S',
+  useCopilot: 'S',
 };
 
 const call = (name: keyof typeof Permissions, role: unknown, isOwner: boolean) =>

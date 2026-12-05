@@ -36,6 +36,8 @@ export async function getCustomSelectOptionsAction(
     if (!session) {
       return { success: true, data: { added: [], hiddenValues: [] } };
     }
+    // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+    if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
     const tenantId = resolveActiveTenantId(session.userId, session.tenantId);
 
     const rows = db

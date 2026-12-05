@@ -4,7 +4,8 @@ import crypto from 'crypto';
 import { getNextNumber, isProvisionalInvoiceNumber, provisionalInvoiceNumber, PROVISIONAL_INVOICE_PREFIX } from '@/lib/api/numbering';
 import { getLocalTodayIso } from '@/lib/utils';
 import { DbClient } from '@/lib/types/api';
-import { ROLES, QUOTE_STATUS, INVOICE_STATUS } from '@/lib/constants';
+import { QUOTE_STATUS, INVOICE_STATUS } from '@/lib/constants';
+import { Permissions, isDocumentOwner } from '@/lib/permissions';
 import { getTaxRates } from '@/lib/api/invoice-logic';
 import { computeTotals } from '@/lib/math-logic';
 import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
@@ -191,6 +192,10 @@ export function assertInvoiceDateChronology(invoiceDate: string, tenantId: strin
 
 export const InvoiceService = {
   createInvoice(data: any, userId: string, role: string, tenantId?: string | null) {
+    // E1 : défense en profondeur — le service refuse lui aussi un rôle non reconnu, quel que soit l'appelant.
+    if (!Permissions.createInvoice(role)) {
+      throw new InvoiceServiceError('Forbidden: votre rôle ne permet pas de créer une facture', 403);
+    }
     const activeTenantId = resolveActiveTenantId(userId, tenantId);
     const tf = buildTenantFilter(activeTenantId);
 
@@ -205,7 +210,8 @@ export const InvoiceService = {
       if (!quote) {
         throw new InvoiceServiceError('Devis introuvable.', 400);
       }
-      if (role !== ROLES.ADMIN && quote.created_by !== userId) {
+      // E2 : règle manageOwnQuote de lib/permissions.ts (administrateur, ou auteur du devis).
+      if (!Permissions.manageOwnQuote(role, isDocumentOwner(quote.created_by, userId))) {
         throw new InvoiceServiceError('Forbidden: You can only invoice your own quotes', 403);
       }
       if (quote.deletedAt !== null) {
@@ -326,13 +332,14 @@ export const InvoiceService = {
     const activeTenantId = resolveActiveTenantId(userId, tenantId);
     const tf = buildTenantFilter(activeTenantId);
 
-    const existing = InvoiceRepository.findById(id, userId, role, activeTenantId);
+    // E1/E2 : la facture est cherchée dans l'organisation, puis la règle editDraftInvoice (administrateur, ou auteur
+    // du brouillon) est appliquée explicitement. Un rôle vide ou inconnu est refusé, même pour son propre document.
+    const existing = InvoiceRepository.findById(id, undefined, undefined, activeTenantId);
     if (!existing) {
-      const existsInTenant = InvoiceRepository.findById(id, undefined, undefined, activeTenantId);
-      if (existsInTenant) {
-        throw new InvoiceServiceError('Forbidden: You can only update your own draft invoices', 403);
-      }
       throw new InvoiceServiceError('Facture introuvable.', 404);
+    }
+    if (!Permissions.editDraftInvoice(role, isDocumentOwner(existing.created_by, userId))) {
+      throw new InvoiceServiceError('Forbidden: You can only update your own draft invoices', 403);
     }
 
     if (!isDraftStatus(existing.status)) {

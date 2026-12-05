@@ -1,6 +1,8 @@
 import db from '@/lib/db';
 import { ROLES, INVOICE_STATUS } from '@/lib/constants';
 import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
+import { buildOwnershipFilter } from '@/lib/api/ownership';
+import { ownershipScope } from '@/lib/permissions';
 import type {
   LedgerSummaryMetrics,
   ForecastMetrics,
@@ -23,9 +25,10 @@ export const MetricsRepository = {
       WHERE ${dateFilter} AND p.deletedAt IS NULL AND i.deletedAt IS NULL AND i.status IN ('${INVOICE_STATUS.PAID}', '${INVOICE_STATUS.PARTIALLY_PAID}')${tf.sql}
     `;
     const params: unknown[] = [...tf.params];
-    if (role !== ROLES.ADMIN) {
-      query += ' AND i.created_by = ?';
-      params.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'i.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      query += own.sql;
+      params.push(...own.params);
     }
     const row = db.prepare(query).get(...params) as DbTotal | undefined;
     return row?.total ?? 0;
@@ -53,9 +56,10 @@ export const MetricsRepository = {
       WHERE ${dateFilter} AND i.deletedAt IS NULL AND UPPER(i.status) IN ('UNPAID', 'PARTIALLY_PAID', 'PARTIAL', 'OVERDUE', 'PENDING', 'SENT', 'OPEN')${tf.sql}
     `;
     const params: unknown[] = [...tf.params];
-    if (role !== ROLES.ADMIN) {
-      query += ' AND i.created_by = ?';
-      params.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'i.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      query += own.sql;
+      params.push(...own.params);
     }
     const row = db.prepare(query).get(...params) as DbTotal | undefined;
     return row?.total ?? 0;
@@ -70,9 +74,10 @@ export const MetricsRepository = {
       WHERE dueDate < date('now', 'localtime') AND UPPER(status) IN ('UNPAID', 'PARTIALLY_PAID', 'PARTIAL', 'OVERDUE', 'PENDING', 'SENT', 'OPEN') AND deletedAt IS NULL${tf.sql}
     `;
     const params: unknown[] = [...tf.params];
-    if (role !== ROLES.ADMIN) {
-      query += ' AND created_by = ?';
-      params.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      query += own.sql;
+      params.push(...own.params);
     }
     const row = db.prepare(query).get(...params) as DbTotal | undefined;
     return row?.total ?? 0;
@@ -107,9 +112,10 @@ export const MetricsRepository = {
       const whereClause = ignoreDate ? `(${statusWhere})` : `(${statusWhere}) AND (${dateSql})`;
       let query = `SELECT COUNT(*) as count FROM invoices WHERE ${whereClause} AND deletedAt IS NULL${tf.sql}`;
       const params: unknown[] = [...tf.params];
-      if (role !== ROLES.ADMIN) {
-        query += ' AND created_by = ?';
-        params.push(userId);
+      {
+        const own = buildOwnershipFilter(role, userId, 'created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+        query += own.sql;
+        params.push(...own.params);
       }
       return (db.prepare(query).get(...params) as DbCount | undefined)?.count ?? 0;
     };
@@ -124,9 +130,10 @@ export const MetricsRepository = {
           ${tfI.sql}
       `;
       const params: unknown[] = [...tfI.params];
-      if (role !== ROLES.ADMIN) {
-        query += ' AND i.created_by = ?';
-        params.push(userId);
+      {
+        const own = buildOwnershipFilter(role, userId, 'i.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+        query += own.sql;
+        params.push(...own.params);
       }
       return (db.prepare(query).get(...params) as DbCount | undefined)?.count ?? 0;
     };
@@ -146,9 +153,10 @@ export const MetricsRepository = {
 
     let query = `SELECT COUNT(*) as count FROM quotes WHERE UPPER(status) NOT IN ('CONVERTI', 'REFUSE', 'EXPIRE', 'EXPIRED', 'REJECTED', 'DRAFT', 'BROUILLON', 'INVOICED', 'ARCHIVED', 'CANCELLED') AND deletedAt IS NULL AND (validUntil IS NULL OR date(validUntil) >= date('now', 'localtime'))${tf.sql}`;
     const params: unknown[] = [...tf.params];
-    if (role !== ROLES.ADMIN) {
-      query += ' AND created_by = ?';
-      params.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      query += own.sql;
+      params.push(...own.params);
     }
     const row = db.prepare(query).get(...params) as DbCount | undefined;
     return row?.count ?? 0;
@@ -173,9 +181,10 @@ export const MetricsRepository = {
       query += ' AND date >= ? AND date <= ?';
       params.push(customBounds.start, customBounds.end);
     }
-    if (role !== ROLES.ADMIN) {
-      query += ' AND created_by = ?';
-      params.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      query += own.sql;
+      params.push(...own.params);
     }
     query += ' GROUP BY clientName ORDER BY totalRevenue DESC LIMIT 5';
     return db.prepare(query).all(...params) as Array<{ clientName: string; totalRevenue: number }>;
@@ -186,7 +195,7 @@ export const MetricsRepository = {
     tenantId?: string | null,
     customBounds?: { start: string; end: string }
   ) {
-    if (role !== ROLES.ADMIN) return [];
+    if (ownershipScope(role, null).kind !== 'all') return []; // E2 : performance par utilisateur, administrateur seulement
     const tf = buildTenantFilter(tenantId, 'u');
     const dateJoinClause = customBounds?.start && customBounds?.end
       ? ' AND i.date >= ? AND i.date <= ?'
@@ -223,9 +232,10 @@ export const MetricsRepository = {
       WHERE p.date >= ? AND p.deletedAt IS NULL AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
     `;
     const params: unknown[] = [startDateStr, ...tf.params];
-    if (role !== ROLES.ADMIN) {
-      query += ' AND i.created_by = ?';
-      params.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'i.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      query += own.sql;
+      params.push(...own.params);
     }
     query += ' GROUP BY p.date';
     return db.prepare(query).all(...params) as Array<{ date: string; total: number }>;
@@ -242,9 +252,10 @@ export const MetricsRepository = {
       WHERE strftime('%Y', p.date) = strftime('%Y', 'now') AND p.deletedAt IS NULL AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
     `;
     const params: unknown[] = [...tf.params];
-    if (role !== ROLES.ADMIN) {
-      query += ' AND i.created_by = ?';
-      params.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'i.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      query += own.sql;
+      params.push(...own.params);
     }
     query += ' GROUP BY monthStr';
     return db.prepare(query).all(...params) as Array<{ monthStr: string; total: number }>;
@@ -298,9 +309,10 @@ export const MetricsRepository = {
         AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tfI.sql}
     `;
     const payParams: unknown[] = [...pDateParams, ...tfI.params];
-    if (role !== ROLES.ADMIN) {
-      payQuery += ' AND i.created_by = ?';
-      payParams.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'i.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      payQuery += own.sql;
+      payParams.push(...own.params);
     }
     payQuery += ' GROUP BY p.paymentMethod';
 
@@ -320,9 +332,10 @@ export const MetricsRepository = {
           AND deletedAt IS NULL${tf.sql}
       `;
       const ledgerParams: unknown[] = [...lDateParams, ...tf.params];
-      if (role !== ROLES.ADMIN) {
-        ledgerQuery += ' AND created_by = ?';
-        ledgerParams.push(userId);
+      {
+        const own = buildOwnershipFilter(role, userId, 'created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+        ledgerQuery += own.sql;
+        ledgerParams.push(...own.params);
       }
       ledgerQuery += ' GROUP BY paymentMethod';
       const ledgerRows = db.prepare(ledgerQuery).all(...ledgerParams) as Array<{ paymentMethod: string; totalAmount: number; count: number }>;
@@ -430,9 +443,10 @@ export const MetricsRepository = {
       WHERE p.date >= ? AND p.date <= ? AND p.deletedAt IS NULL AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tfI.sql}
     `;
     const payParams: unknown[] = [startDateStr, endDateStr, ...tfI.params];
-    if (role !== ROLES.ADMIN) {
-      payQuery += ' AND i.created_by = ?';
-      payParams.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'i.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      payQuery += own.sql;
+      payParams.push(...own.params);
     }
     payQuery += ' GROUP BY keyStr';
     const payments = db.prepare(payQuery).all(...payParams) as Array<{ keyStr: string; total: number }>;
@@ -474,9 +488,10 @@ export const MetricsRepository = {
       WHERE p.date >= ? AND p.date <= ? AND p.deletedAt IS NULL AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tfI.sql}
     `;
     const payParams: unknown[] = [startDateStr, endDateStr, ...tfI.params];
-    if (role !== ROLES.ADMIN) {
-      payQuery += ' AND i.created_by = ?';
-      payParams.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'i.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      payQuery += own.sql;
+      payParams.push(...own.params);
     }
     payQuery += ' GROUP BY keyStr';
     const payments = db.prepare(payQuery).all(...payParams) as Array<{ keyStr: string; total: number }>;
@@ -518,9 +533,10 @@ export const MetricsRepository = {
       WHERE p.date >= ? AND p.date <= ? AND p.deletedAt IS NULL AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tfI.sql}
     `;
     const payParams: unknown[] = [startDateStr, endDateStr, ...tfI.params];
-    if (role !== ROLES.ADMIN) {
-      payQuery += ' AND i.created_by = ?';
-      payParams.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'i.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      payQuery += own.sql;
+      payParams.push(...own.params);
     }
     payQuery += ' GROUP BY keyStr';
     const payments = db.prepare(payQuery).all(...payParams) as Array<{ keyStr: string; total: number }>;
@@ -550,9 +566,10 @@ export const MetricsRepository = {
 
     let query = `SELECT id, action, details, createdAt, userName FROM audit_logs WHERE 1=1${tf.sql}`;
     const params: unknown[] = [...tf.params];
-    if (role !== ROLES.ADMIN) {
-      query += ' AND userId = ?';
-      params.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'userId'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      query += own.sql;
+      params.push(...own.params);
     }
     query += " ORDER BY datetime(replace(createdAt, 'T', ' ')) DESC, rowid DESC LIMIT 5";
     return db.prepare(query).all(...params) as Array<{ id: string; action: string; details: string; createdAt: string; userName: string | null }>;
@@ -669,9 +686,10 @@ export const MetricsRepository = {
       WHERE p.deletedAt IS NULL AND i.deletedAt IS NULL AND UPPER(i.status) IN ('PAID', 'PARTIALLY_PAID', 'PARTIAL', 'PAYEE')${tf.sql}
     `;
     const params: unknown[] = [...tf.params];
-    if (role !== ROLES.ADMIN) {
-      query += ' AND i.created_by = ?';
-      params.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'i.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      query += own.sql;
+      params.push(...own.params);
     }
     query += ' GROUP BY yearStr ORDER BY yearStr ASC';
     return db.prepare(query).all(...params) as Array<{ yearStr: string; total: number }>;
@@ -733,9 +751,10 @@ export const MetricsRepository = {
         ${tf.sql}
     `;
     const inflowsParams: unknown[] = [...tf.params];
-    if (role !== ROLES.ADMIN) {
-      inflowsQuery += ' AND i.created_by = ?';
-      inflowsParams.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'i.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      inflowsQuery += own.sql;
+      inflowsParams.push(...own.params);
     }
     const inflowsRow = db.prepare(inflowsQuery).get(...inflowsParams) as DbTotal | undefined;
     const expectedInflows30d = inflowsRow?.total ?? 0;
@@ -752,9 +771,10 @@ export const MetricsRepository = {
         ${tfQuotes.sql}
     `;
     const quotesParams: unknown[] = [...tfQuotes.params];
-    if (role !== ROLES.ADMIN) {
-      quotesQuery += ' AND q.created_by = ?';
-      quotesParams.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'q.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      quotesQuery += own.sql;
+      quotesParams.push(...own.params);
     }
     const quotesRow = db.prepare(quotesQuery).get(...quotesParams) as { pendingCount: number; totalTtc: number } | undefined;
     const totalPendingQuotesAmount = quotesRow?.totalTtc ?? 0;
@@ -781,9 +801,10 @@ export const MetricsRepository = {
       conversionQuery += ' AND q.date >= ? AND q.date <= ?';
       conversionParams.push(customBounds.start, customBounds.end);
     }
-    if (role !== ROLES.ADMIN) {
-      conversionQuery += ' AND q.created_by = ?';
-      conversionParams.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'q.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      conversionQuery += own.sql;
+      conversionParams.push(...own.params);
     }
     const conversionRow = db.prepare(conversionQuery).get(...conversionParams) as { convertedCount: number; totalQuotes: number } | undefined;
     const totalQuotes = conversionRow?.totalQuotes ?? 0;
@@ -865,9 +886,10 @@ export const MetricsRepository = {
         ${tf.sql}
     `;
     const params: unknown[] = [...tf.params];
-    if (role !== ROLES.ADMIN) {
-      query += ' AND created_by = ?';
-      params.push(userId);
+    {
+      const own = buildOwnershipFilter(role, userId, 'created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
+      query += own.sql;
+      params.push(...own.params);
     }
     const row = db.prepare(query).get(...params) as { count: number; ttc: number; ht: number } | undefined;
     return {

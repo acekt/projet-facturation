@@ -11,6 +11,7 @@ import {
 import type { ActionResponse } from '@/lib/types/api';
 import { isCloudSyncEnabled } from '@/lib/cloud/cloudSyncPreference';
 import { getErrorMessage } from '@/lib/utils/action-error';
+import { Permissions } from '@/lib/permissions';
 
 // Verrou anti-concurrence et cooldown serveur (synchronisés avec globalThis)
 let isSyncRunning = false;
@@ -78,6 +79,8 @@ export async function runCloudSync(
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Non authentifié' };
+    // E1 : droit runCloudSync (lib/permissions.ts) ; un rôle vide, NULL, inconnu ou hérité ne déclenche aucune synchronisation.
+    if (!Permissions.runCloudSync(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
     if (!accessToken) return { success: false, error: 'Session Cloud absente' };
 
     syncExecuted = true;

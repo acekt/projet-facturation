@@ -18,6 +18,8 @@ export async function getPayments(): Promise<ActionResponse<PaymentResponse[]>> 
   try {
     const session = await getSession();
     if (!session) return { success: false, error: 'Unauthorized' };
+    // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+    if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     if (!activeTenantId) return { success: false, error: 'Tenant introuvable' };
@@ -203,6 +205,8 @@ export async function getClientPaymentHistory(clientId: string, clientName?: str
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
+    // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+    if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId || null);
 
@@ -220,6 +224,8 @@ export async function getInvoicePaymentHistory(invoiceId: string): Promise<Actio
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
+    // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+    if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId || null);
     const history = PaymentRepository.findPaymentsByInvoiceId(invoiceId, activeTenantId || "");

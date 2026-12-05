@@ -9,6 +9,8 @@ import { Permissions } from '@/lib/permissions';
 export async function getStockCatalog() {
   const session = await getSession();
   if (!session) return { success: false, error: 'Unauthorized' };
+  // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+  if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
   try {
     const data = StockRepository.getStockCatalog(session.userId, session.tenantId);
@@ -21,6 +23,8 @@ export async function getStockCatalog() {
 export async function getStockMovements(serviceId: string) {
   const session = await getSession();
   if (!session) return { success: false, error: 'Unauthorized' };
+  // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+  if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
   try {
     const data = StockRepository.getStockMovements(serviceId, session.userId, session.tenantId);
@@ -33,6 +37,8 @@ export async function getStockMovements(serviceId: string) {
 export async function getLowStockAlerts() {
   const session = await getSession();
   if (!session) return { success: false, error: 'Unauthorized' };
+  // E1 : droit métier lu dans lib/permissions.ts ; rôle vide, NULL, inconnu ou hérité refusé.
+  if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
   try {
     const data = StockRepository.getLowStockAlerts(session.userId, session.tenantId);
