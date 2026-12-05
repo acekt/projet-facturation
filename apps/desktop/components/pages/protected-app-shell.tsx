@@ -165,6 +165,9 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
     effectiveUser &&
       (effectiveUser.force_password_change === 1 || effectiveUser.force_password_change === true)
   )
+  // Copilot IA réservé à l'administrateur jusqu'à la validation de BD-02 : ni bouton, ni raccourci, ni panneau pour
+  // les autres rôles. Le serveur refuse de toute façon (resolveCopilotContext).
+  const canUseCopilot = Permissions.useCopilot(effectiveUser?.role)
 
   // Raccourcis clavier globaux Cmd/Ctrl+K (Palette) et Cmd/Ctrl+J (Facturier Copilot IA)
   React.useEffect(() => {
@@ -174,14 +177,14 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
       if (key === "k" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault()
         setCommandOpen((open) => !open)
-      } else if (key === "j" && (e.metaKey || e.ctrlKey)) {
+      } else if (key === "j" && (e.metaKey || e.ctrlKey) && canUseCopilot) {
         e.preventDefault()
         setCopilotOpen((open) => !open)
       }
     }
     document.addEventListener("keydown", down)
     return () => document.removeEventListener("keydown", down)
-  }, [isMandatoryPasswordChange])
+  }, [isMandatoryPasswordChange, canUseCopilot])
 
   const navigateTo = React.useCallback(
     (page: string, options?: { editingId?: string | null }) => {
@@ -318,8 +321,8 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
         onCommandOpen={() => !isMandatoryPasswordChange && setCommandOpen(true)} 
         onOpenPasswordChange={() => setPasswordDialogOpen(true)}
         onNavigate={handlePageChange}
-        onCopilotToggle={() => !isMandatoryPasswordChange && setCopilotOpen((prev) => !prev)}
-        copilotOpen={copilotOpen && !isMandatoryPasswordChange}
+        onCopilotToggle={canUseCopilot ? () => !isMandatoryPasswordChange && setCopilotOpen((prev) => !prev) : undefined}
+        copilotOpen={canUseCopilot && copilotOpen && !isMandatoryPasswordChange}
         user={effectiveUser}
       />
       {/* Command Menu */}
@@ -328,13 +331,15 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
         onOpenChange={setCommandOpen}
         onNavigate={handlePageChange}
       />
-      {/* Facturier Copilot IA Drawer */}
-      <FacturierCopilotDrawer
-        open={copilotOpen && !isMandatoryPasswordChange}
-        onOpenChange={setCopilotOpen}
-        contextTab={currentPage}
-        onNavigate={handlePageChange}
-      />
+      {/* Facturier Copilot IA Drawer (administrateur seulement, BD-02) */}
+      {canUseCopilot && (
+        <FacturierCopilotDrawer
+          open={copilotOpen && !isMandatoryPasswordChange}
+          onOpenChange={setCopilotOpen}
+          contextTab={currentPage}
+          onNavigate={handlePageChange}
+        />
+      )}
       {/* Main Content */}
       <motion.main
         initial={false}

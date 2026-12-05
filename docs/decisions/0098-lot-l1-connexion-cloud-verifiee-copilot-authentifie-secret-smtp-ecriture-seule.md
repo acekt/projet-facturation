@@ -98,7 +98,8 @@ Décision :
    - Ils ne sont jamais envoyés, et jamais remplacés à la réception.
    - Le stockage local reste inchangé : le chiffrement au repos (S6) est un autre sujet.
 2. **R5.**
-   - L'extrait masqué n'est renvoyé qu'à l'administrateur (`manageCompanySettings`). L'opérateur apprend seulement qu'un service est configuré, et lequel.
+   - L'extrait masqué n'est renvoyé qu'à l'administrateur (`manageCompanySettings`). L'opérateur apprenait seulement qu'un service est configuré, et lequel ; depuis M3 (2026-12-05, ADR-0100), le Copilot est réservé à l'administrateur jusqu'à la validation de BD-02, et l'opérateur est refusé.
+   - `lib/env.ts` ne lit plus `NEXT_PUBLIC_GEMINI_API_KEY` (M3) : une variable publique est intégrée au JavaScript client.
    - La clé Gemini passe uniquement par l'en-tête `x-goog-api-key`.
    - Les messages d'erreur du Copilot renvoyés au client passent par `redactSecrets` (`lib/utils/redact-secrets.ts`), qui masque la clé brute et sa forme encodée.
    - `getSettings` retire aussi un éventuel champ `geminiApiKey`. Aucune migration ne crée cette colonne, mais `lib/env.ts` la lit si elle existe.
@@ -109,7 +110,8 @@ Vérification :
   - les paramètres sont bien envoyés, mais sans `smtp_pass` ;
   - une valeur `smtp_pass` venue du Cloud ne remplace pas le mot de passe local, alors que les autres champs sont appliqués.
 - `tests/unit/r5-cle-ia-non-exposee.test.ts` (nouveau) :
-  - opérateur sans extrait ;
+  - opérateur sans extrait, puis refusé depuis M3 ;
+  - `NEXT_PUBLIC_GEMINI_API_KEY` seule : aucun service configuré (M3) ;
   - administrateur avec extrait, jamais la clé entière ;
   - refus sans session ;
   - masquage dans les messages ;

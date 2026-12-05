@@ -90,7 +90,9 @@ export function getServerEnv(): ServerEnv {
   const isSmtpConfigured = Boolean(host && user && pass);
 
   // 2. AI Copilot Configuration
-  const envGemini = (process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY || '').trim();
+  // Seule la variable serveur est lue : une variable `NEXT_PUBLIC_*` est intégrée par Next au JavaScript envoyé au
+  // navigateur, elle ne doit jamais porter un secret (audit 05, P2-9). `NEXT_PUBLIC_GEMINI_API_KEY` est ignorée.
+  const envGemini = (process.env.GEMINI_API_KEY || '').trim();
   const geminiApiKey = envGemini || (dbFallback.geminiApiKey || '').trim();
   const geminiModel = (process.env.GEMINI_MODEL || 'gemini-3.8-flash').trim();
 

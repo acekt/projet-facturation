@@ -162,7 +162,8 @@ async function resolveCopilotContext(): Promise<CopilotAuthContext | null> {
   if (!user || user.is_active === 0 || user.deletedAt) return null;
 
   // E1 : plus aucune conversion implicite d'un rôle vide, inconnu ou hérité en « opérateur » ; droit useCopilot
-  // de lib/permissions.ts. Les règles métier du Copilot (données servies, filtres) ne changent pas.
+  // de lib/permissions.ts, réservé à l'administrateur jusqu'à la validation de BD-02. Les règles métier du Copilot
+  // (données servies, filtres) ne changent pas.
   if (!Permissions.useCopilot(user.role)) return null;
   const role = user.role === 'admin' ? 'admin' : 'user';
   const tenantId = resolveActiveTenantId(user.id, user.tenant_id || session.tenantId);

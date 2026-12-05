@@ -1,6 +1,8 @@
 /**
  * R5 (complément de l'ADR-0098) — la clé d'IA ne sort pas du serveur :
- *  - l'extrait masqué de la clé n'est renvoyé qu'à l'administrateur ; l'opérateur apprend seulement qu'un service existe ;
+ *  - l'extrait masqué de la clé n'est renvoyé qu'à l'administrateur ; l'opérateur, qui n'a plus accès au Copilot
+ *    jusqu'à la validation de BD-02 (M3), est refusé sans aucune information sur la clé ;
+ *  - la variable `NEXT_PUBLIC_GEMINI_API_KEY`, intégrée par Next au JavaScript client, n'est jamais lue (M3) ;
  *  - aucun message renvoyé au client ne contient la clé, brute ou encodée ;
  *  - un éventuel champ `geminiApiKey` des paramètres n'est jamais renvoyé par getSettings.
  * Base de test en mémoire, session simulée, aucun appel réseau.
@@ -31,17 +33,15 @@ beforeEach(() => {
 
 afterEach(() => {
   delete process.env.GEMINI_API_KEY;
+  delete process.env.NEXT_PUBLIC_GEMINI_API_KEY;
 });
 
 describe('R5 — statut du Copilot', () => {
-  it("l'opérateur sait qu'un service est configuré, sans aucun extrait de la clé", async () => {
+  it("l'opérateur est refusé (Copilot réservé à l'administrateur jusqu'à BD-02), sans aucun extrait de la clé", async () => {
     actAs(OPERATOR);
     const res = await getCopilotStatusAction();
-    expect(res.success).toBe(true);
-    if (!res.success) return;
-    expect(res.data.hasApiKey).toBe(true);
-    expect(res.data.provider).toBe('gemini');
-    expect(res.data).not.toHaveProperty('maskedKey');
+    expect(res.success).toBe(false);
+    expect(res).not.toHaveProperty('data');
     const json = JSON.stringify(res);
     expect(json).not.toContain(KEY);
     expect(json).not.toContain(KEY.slice(0, 4));
@@ -61,6 +61,19 @@ describe('R5 — statut du Copilot', () => {
     vi.mocked(authApi.getSession).mockResolvedValue(null as never);
     const res = await getCopilotStatusAction();
     expect(res.success).toBe(false);
+    expect(JSON.stringify(res)).not.toContain(KEY.slice(0, 4));
+  });
+});
+
+describe('M3 — aucune clé lue depuis une variable publique', () => {
+  it('NEXT_PUBLIC_GEMINI_API_KEY seule : aucun service configuré', async () => {
+    delete process.env.GEMINI_API_KEY;
+    process.env.NEXT_PUBLIC_GEMINI_API_KEY = KEY;
+    actAs(ADMIN);
+    const res = await getCopilotStatusAction();
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data.hasApiKey).toBe(false);
     expect(JSON.stringify(res)).not.toContain(KEY.slice(0, 4));
   });
 });

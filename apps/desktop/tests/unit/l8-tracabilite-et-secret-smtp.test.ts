@@ -2,16 +2,24 @@
  * Lot L8 (ADR-0101) — traçabilité et secret SMTP :
  *  - S4 : effacement explicite du mot de passe SMTP, réservé à l'administrateur et journalisé ;
  *  - T6 : le journal d'un changement de rôle indique l'ancien et le nouveau rôle ;
- *  - T4 / BD-08 : un auteur inconnu n'est jamais remplacé par le premier administrateur.
+ *  - T4 / BD-08 : un auteur inconnu n'est jamais remplacé par le premier administrateur ;
+ *  - M3 : le test de connexion SMTP n'envoie le mot de passe enregistré qu'à l'hôte et à l'identifiant enregistrés.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import db from '@/lib/db';
 import * as authApi from '@/lib/api/auth';
 import { clearSmtpPasswordAction } from '@/app/actions/settings.actions';
 import { updateUser } from '@/app/actions/user.actions';
 import { resolveValidLocalUserId } from '@/lib/services/InvoiceService';
+import { testSmtpConnectionAction } from '@/app/actions/share.actions';
+import * as smtpMailer from '@/lib/services/SmtpMailer';
 
 vi.mock('@/lib/api/auth', () => ({ getSession: vi.fn() }));
+// Aucun appel réseau : la vérification SMTP est simulée, on contrôle seulement ce qui lui serait transmis.
+vi.mock('@/lib/services/SmtpMailer', () => ({
+  verifySmtpConnection: vi.fn().mockResolvedValue({ verified: true }),
+  sendSmtpMail: vi.fn(),
+}));
 
 const TENANT = 'tenant-l8';
 const ADMIN = { userId: 'admin-l8', name: 'Admin L8', role: 'admin', tenantId: TENANT };
@@ -92,5 +100,53 @@ describe('T4 / BD-08 — aucun repli sur le premier administrateur pour l’aute
   it('un auteur inconnu localement donne null (l’appelant garde son identifiant réel)', () => {
     expect(resolveValidLocalUserId(db, 'auteur-cloud-inconnu')).toBeNull();
     expect(resolveValidLocalUserId(db, 'op-l8')).toBe('op-l8');
+  });
+});
+
+describe('M3 — test SMTP : le mot de passe enregistré ne part jamais vers un autre serveur', () => {
+  beforeEach(() => {
+    vi.mocked(smtpMailer.verifySmtpConnection).mockClear();
+    // La configuration enregistrée en base (settings) est la seule source : aucune variable SMTP du poste n'interfère.
+    for (const k of ['SMTP_HOST', 'MAIL_HOST', 'SMTP_USER', 'MAIL_USER', 'SMTP_PASS', 'SMTP_PASSWORD', 'MAIL_PASS', 'SMTP_PORT', 'MAIL_PORT']) {
+      vi.stubEnv(k, '');
+    }
+    actAs(ADMIN);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('autre hôte sans mot de passe : refus, aucune connexion tentée', async () => {
+    const res = await testSmtpConnectionAction({ smtpHost: 'smtp.autre-serveur.test', smtpPort: 587, smtpUser: 'compte@exemple.test', smtpPass: '' });
+    expect(res.success).toBe(false);
+    expect(smtpMailer.verifySmtpConnection).not.toHaveBeenCalled();
+    expect(JSON.stringify(res)).not.toContain(SECRET);
+  });
+
+  it('autre identifiant sans mot de passe : refus, aucune connexion tentée', async () => {
+    const res = await testSmtpConnectionAction({ smtpHost: 'smtp.exemple.test', smtpPort: 587, smtpUser: 'autre@exemple.test' });
+    expect(res.success).toBe(false);
+    expect(smtpMailer.verifySmtpConnection).not.toHaveBeenCalled();
+  });
+
+  it('hôte et identifiant enregistrés, mot de passe vide : le mot de passe enregistré est utilisé', async () => {
+    const res = await testSmtpConnectionAction({ smtpHost: 'SMTP.exemple.test', smtpPort: 587, smtpUser: 'compte@exemple.test', smtpPass: '' });
+    expect(res.success, String((res as { error?: string }).error)).toBe(true);
+    expect(vi.mocked(smtpMailer.verifySmtpConnection).mock.calls[0]?.[0]).toMatchObject({ host: 'SMTP.exemple.test', pass: SECRET });
+  });
+
+  it('autre hôte avec un mot de passe saisi : seul le mot de passe saisi est transmis', async () => {
+    const res = await testSmtpConnectionAction({ smtpHost: 'smtp.autre-serveur.test', smtpPort: 587, smtpUser: 'compte@autre.test', smtpPass: 'mot-de-passe-saisi' });
+    expect(res.success, String((res as { error?: string }).error)).toBe(true);
+    const sent = vi.mocked(smtpMailer.verifySmtpConnection).mock.calls[0]?.[0];
+    expect(sent).toMatchObject({ host: 'smtp.autre-serveur.test', pass: 'mot-de-passe-saisi' });
+    expect(JSON.stringify(sent)).not.toContain(SECRET);
+  });
+
+  it("l'opérateur ne peut pas tester la configuration SMTP", async () => {
+    actAs(OPERATOR);
+    const res = await testSmtpConnectionAction({ smtpHost: 'smtp.exemple.test', smtpUser: 'compte@exemple.test' });
+    expect(res.success).toBe(false);
+    expect(smtpMailer.verifySmtpConnection).not.toHaveBeenCalled();
   });
 });

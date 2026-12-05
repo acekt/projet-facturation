@@ -73,6 +73,9 @@ export async function logDocumentShareAction(
 
 /**
  * Teste la connexion au serveur SMTP directement via la configuration serveur (.env / settings).
+ * Le mot de passe enregistré n'est réutilisé que pour l'hôte ET l'identifiant enregistrés : tester un autre hôte ou un
+ * autre identifiant exige de saisir le mot de passe, afin que le secret enregistré ne soit jamais envoyé à un serveur
+ * choisi depuis le formulaire (M3).
  */
 export async function testSmtpConnectionAction(input?: {
   smtpHost?: string;
@@ -93,6 +96,14 @@ export async function testSmtpConnectionAction(input?: {
     const host = input?.smtpHost?.trim() || smtp.host;
     const port = Number(input?.smtpPort || smtp.port || 587);
     const user = input?.smtpUser?.trim() || smtp.user;
+    const sameHost = Boolean(host) && host.toLowerCase() === String(smtp.host || "").trim().toLowerCase();
+    const sameUser = Boolean(user) && user === String(smtp.user || "").trim();
+    if (!input?.smtpPass && smtp.pass && !(sameHost && sameUser)) {
+      return {
+        success: false,
+        error: "Saisissez le mot de passe SMTP : le mot de passe enregistré ne sert qu'à l'hôte et à l'identifiant enregistrés.",
+      };
+    }
     const pass = input?.smtpPass || smtp.pass;
     const secure = input?.smtpSecure !== undefined ? Boolean(input.smtpSecure) : smtp.secure;
 

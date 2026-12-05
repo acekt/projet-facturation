@@ -72,7 +72,7 @@ const EXPECTED: Record<keyof typeof Permissions, 'A' | 'S' | 'O'> = {
   deleteManualLedgerEntry: 'O',
   shareDocument: 'S',
   runCloudSync: 'S',
-  useCopilot: 'S',
+  useCopilot: 'A',
 };
 
 const call = (name: keyof typeof Permissions, role: unknown, isOwner: boolean) =>

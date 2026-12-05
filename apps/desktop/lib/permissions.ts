@@ -16,7 +16,8 @@
  *  - 2026-11-24 : tout opérateur encaisse n'importe quelle facture émise ; l'opérateur supprime ses propres brouillons ;
  *  - 2026-11-24 (lot 5) : l'équipe VOIT tous les documents de l'organisation, mais n'AGIT que sur les siens ;
  *  - 2026-12-03 : modèle à deux rôles validé ; aucun secret lisible ; listes personnalisables réservées à
- *    l'administrateur (option recommandée BD-01, appliquée le 2026-12-04).
+ *    l'administrateur (option recommandée BD-01, appliquée le 2026-12-04) ;
+ *  - 2026-12-05 : Copilot IA réservé à l'administrateur jusqu'à la validation de BD-02 (orientation provisoire).
  */
 export type AppRole = 'admin' | 'user' | string | null | undefined;
 
@@ -129,10 +130,12 @@ export const Permissions = {
    */
   runCloudSync: (role: AppRole) => isStaff(role),
   /**
-   * Utiliser le Copilot IA : toute l'équipe (comportement existant pour les deux rôles, nommé par E1). Un rôle non
-   * reconnu n'est plus ramené à « opérateur » : il est refusé. Les règles métier du Copilot ne changent pas.
+   * Utiliser le Copilot IA : administrateur seulement, à titre provisoire jusqu'à la validation de BD-02
+   * (orientation de l'utilisateur, 2026-12-05). Le Copilot transmet au fournisseur d'IA un instantané de toute
+   * l'organisation (performances par collaborateur, dépenses et leurs auteurs, coordonnées des clients) : il n'est
+   * plus servi à l'opérateur tant que le périmètre des données envoyées n'est pas décidé.
    */
-  useCopilot: (role: AppRole) => isStaff(role),
+  useCopilot: (role: AppRole) => isAdmin(role),
 } as const;
 
 /** Longueur minimale du motif d'annulation d'un paiement. */

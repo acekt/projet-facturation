@@ -14,6 +14,7 @@ Accepted
   - `apps/desktop/lib/api/ownership.ts` (E2, filtre de propriété dans les requêtes) ; dépôts `InvoiceRepository`, `QuoteRepository`, `MetricsRepository` ; services `InvoiceService`, `QuoteService` ; `lib/api/permissions.ts`
   - actions serveur : `audit`, `client`, `cloud-preference`, `credit-note`, `custom-options`, `dashboard`, `ledger`, `quote`, `service`, `settings`, `share`, `stock`, `user` (`apps/desktop/app/actions/*.actions.ts`)
   - écran : `components/features/common/EditableSelect.tsx`, `components/pages/credit-notes.tsx`
+  - M3 : `lib/env.ts`, `app/actions/share.actions.ts`, `app/actions/ai-copilot.actions.ts`, `components/pages/protected-app-shell.tsx`, `components/pages/invoices/InvoiceViews.tsx`
   - code mort supprimé : `lib/store/types.ts` (`RolePermissions`, `ADMIN_PERMISSIONS`, `USER_PERMISSIONS`, `getPermissionsForRole`), `lib/store/slices/authSlice.ts` (`permissions`), `lib/services/QuoteService.ts` (`duplicateQuote`), `lib/types/api.ts` (`QuoteDuplicateRequest`, `QuoteDuplicateResponse`)
   - tests : `tests/unit/l3-table-unique-droits.test.ts` (nouveau, complété par E1), `tests/unit/rbac-and-password.test.ts` (adapté), `tests/unit/e1-e2-autorisations-proprietaire.test.ts` (E1/E2)
 
@@ -21,7 +22,8 @@ Accepted
 
 - Context7 source: non utilisé. Le lot ne touche aucune API de bibliothèque : il réorganise des règles métier internes.
 - Official fallback source : `node_modules/next/dist/docs/01-app/02-guides/authentication.md` (§ Data Access Layer). L'autorisation se décide côté serveur, au plus près des données. L'interface ne fait que refléter ces décisions.
-- Date checked: 2026-12-04
+- Official fallback source (M3) : `node_modules/next/dist/docs/01-app/02-guides/environment-variables.md` (§ Bundling Environment Variables for the Browser). La valeur d'une variable `NEXT_PUBLIC_*` est figée au `next build` et intégrée à tout JavaScript envoyé au navigateur qui la référence.
+- Date checked: 2026-12-04 ; 2026-12-05 pour M3
 
 ## Context
 
@@ -69,7 +71,7 @@ Options recommandées appliquées le 04/12/2026 :
        - `quote` : `getQuotes`, `getQuoteById` (`viewTeamDocuments`) ; `createQuote` ; `updateQuote` et `updateQuoteStatus` (`manageOwnQuote`) ; `convertQuoteToInvoice` (`createInvoice`, puis `manageOwnQuote` dans `QuoteService`) ; `deleteQuote` ;
        - `service` : `getServices`, `getServiceById` (`viewTeamDocuments`) ; `createService`, `updateService`, `deleteService` ;
        - `settings` : `getSettings`, `updateSettings`, ainsi que `clearSmtpPasswordAction` (ADR-0101) ;
-       - `share` : `logDocumentShareAction`, `sendDocumentEmailInAppAction` (`shareDocument`) ; `testSmtpConnectionAction` ;
+       - `share` : `logDocumentShareAction`, `sendDocumentEmailInAppAction` (`shareDocument`) ; `testSmtpConnectionAction` (`configureSmtp` ; depuis M3, le mot de passe enregistré n'est réutilisé que pour l'hôte et l'identifiant enregistrés) ;
        - `stock` : les trois lectures (`viewTeamDocuments`) ; `recordStockMovement` ;
        - `sync` : `runCloudSync` (`runCloudSync`) ;
        - `user` : `getUsers`, `createUser`, `updateUser`, `deleteUser` ;
@@ -79,7 +81,7 @@ Options recommandées appliquées le 04/12/2026 :
    - **Droits ajoutés par E1** : ils nomment un comportement existant pour les deux rôles reconnus, sans l'étendre :
      - `editDraftInvoice` (administrateur ou auteur) : règle que le dépôt appliquait déjà ;
      - `runCloudSync` (équipe) : la synchronisation était déjà ouverte à toute session ; l'activer ou la couper reste `manageCloudPreference` ;
-     - `useCopilot` (équipe) : le Copilot était déjà ouvert à toute session. Ses règles métier ne changent pas.
+     - `useCopilot` : d'abord ouvert à l'équipe (comportement existant), puis **réservé à l'administrateur** par M3 (voir ci-dessous). Ses règles métier ne changent pas.
    - **Règle de propriété dans les requêtes (E2).** `ownershipScope` (`lib/permissions.ts`) et `buildOwnershipFilter` (`lib/api/ownership.ts`) remplacent les tests `role !== ROLES.ADMIN` de `InvoiceRepository`, `QuoteRepository`, `InvoiceService`, `QuoteService`, `MetricsRepository` et `verifyDocumentOwnership` :
      - administrateur : toutes les lignes de l'organisation ;
      - opérateur : les lignes dont il est l'auteur (`created_by` strictement égal à son identifiant) ;
@@ -92,6 +94,11 @@ Options recommandées appliquées le 04/12/2026 :
      - la liste des comptes de `MetricsRepository.getUserPerformance`, qui rattache encore des documents par nom de connexion ou nom affiché (affichage administrateur seulement).
    - Un rôle inconnu ou hérité (`operator`, `operateur`, `super_admin`, vide, NULL, variante de casse…) n'a **aucun** droit, ni dans la table, ni dans les actions, ni dans les requêtes des dépôts (E1, E2, 2026-12-05). La contrainte `CHECK(role IN ('admin', 'user'))` de la table locale empêche déjà ces valeurs dans une base créée par l'application ; la règle protège les bases plus anciennes et les rôles reçus d'ailleurs.
    - Aucune valeur de rôle n'est convertie ni supprimée en base : ce sujet relève du lot L5 (BD-10).
+   - **Corrections M3 (2026-12-05, sans migration ni décision produit nouvelle).**
+     - `useCopilot` devient administrateur seulement, à titre provisoire jusqu'à la validation de BD-02 (orientation de l'utilisateur). Le Copilot transmet au fournisseur d'IA un instantané de toute l'organisation : performances par collaborateur, dépenses et leurs auteurs, coordonnées des clients. Le serveur refuse l'opérateur (`resolveCopilotContext`) ; l'interface ne lui montre ni le bouton, ni le raccourci Ctrl+J, ni le panneau (`protected-app-shell.tsx`).
+     - E3 : la liste des factures lit `editDraftInvoice` pour « Modifier le brouillon » et `issueCreditNote` pour « Émettre un avoir », au lieu d'un seul droit pour les deux. L'auteur est comparé par `isDocumentOwner`, comme côté serveur.
+     - `lib/env.ts` ne lit plus `NEXT_PUBLIC_GEMINI_API_KEY` : la valeur d'une variable `NEXT_PUBLIC_*` est figée au build et intégrée au JavaScript client qui la référence ; un secret ne doit jamais porter ce préfixe. Seule `GEMINI_API_KEY` est lue. Un poste qui n'aurait défini que la variante publique n'a plus de Copilot configuré.
+     - `testSmtpConnectionAction` refuse, sans tenter de connexion, de réutiliser le mot de passe enregistré pour un autre hôte ou un autre identifiant : il faut alors saisir le mot de passe.
 2. **Listes personnalisables (API-01, BD-01).**
    - Ajouter ou retirer une option est réservé à l'administrateur (`manageCustomOptions`). La lecture reste ouverte à l'équipe.
    - Seules les six listes utilisées par l'interface sont acceptées en écriture : `payment_method`, `credit_note_reason`, `service_category`, `stock_unit`, `ledger_income_category`, `ledger_expense_category`.
@@ -108,7 +115,7 @@ Options recommandées appliquées le 04/12/2026 :
    - Elles sont sans effet, mais trois anciens tests hors suite par défaut s'y appuient (`tests/security/auth*.test.ts`, `tests/integration/phase4-security.test.ts`).
    - Leur retrait est reporté au nettoyage de ces tests.
 7. **Reporté** (changement de schéma ou décision de l'utilisateur nécessaire) :
-   - activation explicite du Copilot (BD-02) ;
+   - activation explicite du Copilot et son éventuelle réouverture aux opérateurs, avec le périmètre des données envoyées (BD-02) ;
    - contre-passation des écritures du livre, en remplacement de `deleteManualLedgerEntry`, règle transitoire (BD-03) ;
    - valeurs de rôle en base (L5, BD-10) ;
    - administrateurs de plateforme (L6, F3) ;
@@ -132,4 +139,9 @@ Options recommandées appliquées le 04/12/2026 :
   - le filtrage dans les dépôts et le tableau de bord ;
   - les paramètres fournis par le client (`created_by`, `deleteQuote`) ;
   - les documents dont l'auteur est absent.
+- M3 (2026-12-05) :
+  - `l3-table-unique-droits.test.ts` : `useCopilot` attendu administrateur seulement ;
+  - `e1-e2-autorisations-proprietaire.test.ts` : l'opérateur reconnu est refusé par le Copilot, l'administrateur accepté ;
+  - `r5-cle-ia-non-exposee.test.ts` : opérateur refusé sans information sur la clé ; `NEXT_PUBLIC_GEMINI_API_KEY` seule ne configure aucun service ;
+  - `l8-tracabilite-et-secret-smtp.test.ts` : autre hôte ou autre identifiant sans mot de passe refusé sans connexion ; hôte et identifiant enregistrés acceptés ; mot de passe saisi seul transmis à un autre hôte ; opérateur refusé.
 - `npm run typecheck` (desktop) : 0 erreur. Suite unitaire complète : voir le rapport du lot.

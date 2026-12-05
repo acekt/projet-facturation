@@ -207,7 +207,10 @@ describe('E1 — partage, envoi, synchronisation, Copilot', () => {
       actAs({ userId: id, name: id, role: 'user', tenantId: TENANT }); // même si le cookie annonçait « user »
       expect((await getCopilotStatusAction()).success, id).toBe(false);
     }
+    // M3 : Copilot réservé à l'administrateur jusqu'à la validation de BD-02 ; l'opérateur reconnu est refusé lui aussi.
     actAs(OP1);
+    expect((await getCopilotStatusAction()).success).toBe(false);
+    actAs(ADMIN);
     expect((await getCopilotStatusAction()).success).toBe(true);
   });
 });

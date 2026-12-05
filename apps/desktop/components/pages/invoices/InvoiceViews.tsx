@@ -42,7 +42,7 @@ import {
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { INVOICE_STATUS } from "@/lib/constants";
 import type { Invoice, User, CreditNote } from "@/lib/store";
-import { Permissions } from "@/lib/permissions";
+import { Permissions, isDocumentOwner } from "@/lib/permissions";
 
 interface InvoiceViewsProps {
   invoices: Invoice[];
@@ -157,8 +157,9 @@ export function InvoiceViews({
     scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   }, [invoices]);
 
-  // Lot L8 (ADR-0101) : « agir sur les siens » (même forme que issueCreditNote / deleteDraftInvoice côté serveur).
-  const canModify = (inv: Invoice) => Permissions.issueCreditNote(user?.role, inv.created_by === user?.id);
+  // Lot L8 (ADR-0101) : « agir sur les siens ». E3 : chaque action lit SON droit (editDraftInvoice, issueCreditNote,
+  // deleteDraftInvoice), avec la même règle d'auteur que le serveur (isDocumentOwner : jamais vrai sans identifiant).
+  const isOwnInvoice = (inv: Invoice) => isDocumentOwner(inv.created_by, user?.id);
 
   const renderActionsMenu = (invoice: Invoice) => {
     const isProtected = isInvoiceProtected(invoice, creditNotes);
@@ -167,16 +168,16 @@ export function InvoiceViews({
     const isCancelled = stUpper === "CANCELLED" || stUpper === "ANNULEE";
     const ps = getPaymentStatus(invoice, creditNotes);
 
-    const canEditDraft = canModify(invoice) && isDraft && !isCancelled;
+    const canEditDraft = Permissions.editDraftInvoice(user?.role, isOwnInvoice(invoice)) && isDraft && !isCancelled;
     // Mission 09, lot 4 : droits lus dans lib/permissions.ts, identiques au serveur.
     // Encaissement : tout membre de l'équipe, quel que soit l'auteur de la facture (décision du 2026-11-24).
     const canPay = stUpper !== "PAID" && stUpper !== "PAYEE" && ps.remaining > 0 && !isCancelled && !isDraft && Permissions.recordPayment(user?.role);
-    const canCredit = canModify(invoice) && !isCancelled && !isDraft && Boolean(onEmitCreditNote);
+    const canCredit = Permissions.issueCreditNote(user?.role, isOwnInvoice(invoice)) && !isCancelled && !isDraft && Boolean(onEmitCreditNote);
     const hasBusinessActions = canEditDraft || canPay || canCredit;
 
     const totalPaid = Array.isArray(invoice.payments) ? invoice.payments.reduce((sum, p) => sum + (p.amount || 0), 0) : 0;
     const canCancelInvoice = Permissions.cancelIssuedInvoice(user?.role) && !isCancelled && !isDraft && totalPaid === 0 && !isProtected;
-    const canDeleteInvoice = isDraft && Permissions.deleteDraftInvoice(user?.role, invoice.created_by === user?.id);
+    const canDeleteInvoice = isDraft && Permissions.deleteDraftInvoice(user?.role, isOwnInvoice(invoice));
     const hasRiskActions = canCancelInvoice || canDeleteInvoice;
 
     return (
