@@ -15,6 +15,7 @@ Accepted
   - actions serveur : `audit`, `client`, `cloud-preference`, `credit-note`, `custom-options`, `dashboard`, `ledger`, `quote`, `service`, `settings`, `share`, `stock`, `user` (`apps/desktop/app/actions/*.actions.ts`)
   - écran : `components/features/common/EditableSelect.tsx`, `components/pages/credit-notes.tsx`
   - M3 : `lib/env.ts`, `app/actions/share.actions.ts`, `app/actions/ai-copilot.actions.ts`, `components/pages/protected-app-shell.tsx`, `components/pages/invoices/InvoiceViews.tsx`
+  - M4 : `app/actions/share.actions.ts` (`sendDocumentEmailInAppAction`) ; M5 : `lib/repositories/MetricsRepository.ts` (`getUserPerformance`), `app/actions/ai-copilot.actions.ts` (équipe et auteurs des dépenses)
   - code mort supprimé : `lib/store/types.ts` (`RolePermissions`, `ADMIN_PERMISSIONS`, `USER_PERMISSIONS`, `getPermissionsForRole`), `lib/store/slices/authSlice.ts` (`permissions`), `lib/services/QuoteService.ts` (`duplicateQuote`), `lib/types/api.ts` (`QuoteDuplicateRequest`, `QuoteDuplicateResponse`)
   - tests : `tests/unit/l3-table-unique-droits.test.ts` (nouveau, complété par E1), `tests/unit/rbac-and-password.test.ts` (adapté), `tests/unit/e1-e2-autorisations-proprietaire.test.ts` (E1/E2)
 
@@ -99,6 +100,14 @@ Options recommandées appliquées le 04/12/2026 :
      - E3 : la liste des factures lit `editDraftInvoice` pour « Modifier le brouillon » et `issueCreditNote` pour « Émettre un avoir », au lieu d'un seul droit pour les deux. L'auteur est comparé par `isDocumentOwner`, comme côté serveur.
      - `lib/env.ts` ne lit plus `NEXT_PUBLIC_GEMINI_API_KEY` : la valeur d'une variable `NEXT_PUBLIC_*` est figée au build et intégrée au JavaScript client qui la référence ; un secret ne doit jamais porter ce préfixe. Seule `GEMINI_API_KEY` est lue. Un poste qui n'aurait défini que la variante publique n'a plus de Copilot configuré.
      - `testSmtpConnectionAction` refuse, sans tenter de connexion, de réutiliser le mot de passe enregistré pour un autre hôte ou un autre identifiant : il faut alors saisir le mot de passe.
+   - **M4 — envoi d'un document par e-mail (2026-12-05, orientation de l'utilisateur : destinataire fixé côté serveur, aucun envoi libre).** `sendDocumentEmailInAppAction` ne relaie plus n'importe quel message :
+     - le type et le numéro du document sont vérifiés en base, dans l'organisation de la session (document non supprimé) ;
+     - le seul destinataire accepté est l'adresse enregistrée sur la fiche du client du document (comparaison sans casse) ; c'est elle qui est utilisée ;
+     - aucune copie (CC) : l'écran n'en envoyait pas ;
+     - la pièce jointe doit commencer par la signature PDF ; son nom est débarrassé de tout chemin et finit par `.pdf`.
+
+     Choix prudents, à confirmer : l'envoi reste ouvert à toute l'équipe pour tout document de l'organisation, comme avant (« l'équipe voit tout », ADR-0097) ; l'objet, le message et le PDF restent préparés par l'écran (génération du PDF côté serveur non faite). L'écran enregistre déjà l'adresse saisie sur la fiche du client avant l'envoi (`updateClient`, droit `manageClients`) : changer le destinataire passe donc par une modification de fiche, journalisée.
+   - **M5 — performance par collaborateur (2026-12-05, orientation : identifiants stables seulement).** `getUserPerformance` et l'instantané du Copilot (équipe, auteurs des dépenses) rattachent un document à un compte par `created_by = users.id` seulement. Les rattachements par nom de connexion, nom affiché ou motif `usr-<nom>` sont supprimés : un auteur absent de `users` reste inconnu, n'est compté au profit de personne, et aucune donnée n'est modifiée (BD-10). Sur une base de démonstration, les 1 460 documents d'auteurs `usr-…` n'apparaissent donc plus dans la performance par collaborateur. Pas de ligne « Non attribué » ni de changement des rôles affichés (décisions ouvertes).
 2. **Listes personnalisables (API-01, BD-01).**
    - Ajouter ou retirer une option est réservé à l'administrateur (`manageCustomOptions`). La lecture reste ouverte à l'équipe.
    - Seules les six listes utilisées par l'interface sont acceptées en écriture : `payment_method`, `credit_note_reason`, `service_category`, `stock_unit`, `ledger_income_category`, `ledger_expense_category`.
@@ -144,4 +153,6 @@ Options recommandées appliquées le 04/12/2026 :
   - `e1-e2-autorisations-proprietaire.test.ts` : l'opérateur reconnu est refusé par le Copilot, l'administrateur accepté ;
   - `r5-cle-ia-non-exposee.test.ts` : opérateur refusé sans information sur la clé ; `NEXT_PUBLIC_GEMINI_API_KEY` seule ne configure aucun service ;
   - `l8-tracabilite-et-secret-smtp.test.ts` : autre hôte ou autre identifiant sans mot de passe refusé sans connexion ; hôte et identifiant enregistrés acceptés ; mot de passe saisi seul transmis à un autre hôte ; opérateur refusé.
+- `m4-envoi-email-document.test.ts` (nouveau) : destinataire de la fiche accepté, autre adresse, CC, client sans adresse, document inconnu, supprimé, d'une autre organisation, type inconnu ou incohérent refusés sans envoi ; devis accepté ; opérateur accepté ; pièce jointe non PDF refusée ; nom de fichier nettoyé.
+- `m5-auteur-par-identifiant.test.ts` (nouveau) : seule la facture dont l'auteur est l'identifiant du compte est comptée ; auteurs absents comptés au profit de personne ; aucune donnée modifiée ; opérateur sans performance d'équipe.
 - `npm run typecheck` (desktop) : 0 erreur. Suite unitaire complète : voir le rapport du lot.

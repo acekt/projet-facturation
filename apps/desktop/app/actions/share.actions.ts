@@ -4,7 +4,7 @@ import crypto from "crypto";
 import db from "@/lib/db";
 import { getSession } from "@/lib/api/auth";
 import type { ActionResponse } from "@/lib/types/api";
-import { resolveActiveTenantId } from "@/lib/api/tenant";
+import { buildTenantFilter, resolveActiveTenantId } from "@/lib/api/tenant";
 import { sendDocumentEmailSchema, smtpTestSchema } from "@/lib/validations";
 import { sendSmtpMail, verifySmtpConnection } from "@/lib/services/SmtpMailer";
 import { getServerEnv } from "@/lib/env";
@@ -141,9 +141,60 @@ export async function testSmtpConnectionAction(input?: {
   }
 }
 
+/** Table de chaque type de document partageable (noms écrits dans le code, jamais venus du client). */
+const SHAREABLE_DOCUMENT_TABLES: Record<string, "invoices" | "quotes" | "credit_notes"> = {
+  facture: "invoices",
+  invoice: "invoices",
+  devis: "quotes",
+  quote: "quotes",
+  avoir: "credit_notes",
+  credit_note: "credit_notes",
+};
+
+/**
+ * M4 : retrouve le document à envoyer DANS l'organisation de la session, avec l'adresse enregistrée sur la fiche de
+ * son client. `null` si le type est inconnu ou si le document n'existe pas (ou plus) dans l'organisation.
+ */
+function findShareableDocument(
+  documentType: string,
+  documentNumber: string,
+  tenantId: string | null
+): { id: string; number: string; clientEmail: string } | null {
+  const table = SHAREABLE_DOCUMENT_TABLES[documentType.trim().toLowerCase()];
+  if (!table) return null;
+  const tf = buildTenantFilter(tenantId, "d");
+  const row = db
+    .prepare(
+      `SELECT d.id, d.number, c.email AS clientEmail
+       FROM ${table} d
+       LEFT JOIN clients c ON c.id = d.clientId AND c.deletedAt IS NULL
+       WHERE d.number = ? AND d.deletedAt IS NULL${tf.sql}
+       LIMIT 1`
+    )
+    .get(documentNumber.trim(), ...tf.params) as { id: string; number: string; clientEmail: string | null } | undefined;
+  if (!row) return null;
+  return { id: row.id, number: row.number, clientEmail: String(row.clientEmail || "").trim() };
+}
+
+/** Nom de pièce jointe sans chemin ni caractère de contrôle, toujours en `.pdf`. */
+function safePdfFilename(requested: string | null | undefined, documentNumber: string): string {
+  const fallback = `${documentNumber.replace(/[^\w.-]+/g, "_")}.pdf`;
+  const base = String(requested || "").split(/[\\/]/).pop() || "";
+  const cleaned = base.replace(/[^\w .()-]+/g, "_").trim().slice(0, 120);
+  if (!cleaned) return fallback;
+  return /\.pdf$/i.test(cleaned) ? cleaned : `${cleaned}.pdf`;
+}
+
 /**
  * Envoie un document commercial par Email directement depuis l'application (avec PDF A4 attaché)
  * via la configuration SMTP serveur (12-Factor / .env), et journalise l'envoi dans audit_logs.
+ *
+ * M4 — plus d'envoi libre par le serveur SMTP de l'entreprise :
+ *  - le document doit exister dans l'organisation de la session (type et numéro vérifiés en base) ;
+ *  - le seul destinataire accepté est l'adresse enregistrée sur la fiche du client du document ;
+ *  - aucune copie (CC) : l'écran n'en envoie pas ;
+ *  - la pièce jointe, si elle est fournie, doit être un PDF ; son nom est nettoyé.
+ * L'objet, le message et le PDF restent préparés par l'écran (génération serveur : décision ouverte).
  */
 export async function sendDocumentEmailInAppAction(
   payload: SendDocumentEmailPayload
@@ -165,6 +216,34 @@ export async function sendDocumentEmailInAppAction(
     }
 
     const valid = parsed.data;
+
+    const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
+    const document = findShareableDocument(valid.documentType || "facture", valid.documentNumber, activeTenantId);
+    if (!document) {
+      return { success: false, code: "DOCUMENT_NOT_FOUND", error: "Document introuvable dans votre organisation." };
+    }
+    if (!document.clientEmail) {
+      return {
+        success: false,
+        code: "CLIENT_EMAIL_MISSING",
+        error: "Enregistrez d'abord l'adresse email sur la fiche du client de ce document.",
+      };
+    }
+    if (valid.to.trim().toLowerCase() !== document.clientEmail.toLowerCase()) {
+      return {
+        success: false,
+        code: "RECIPIENT_NOT_ALLOWED",
+        error: "Le document ne peut être envoyé qu'à l'adresse email enregistrée sur la fiche de son client.",
+      };
+    }
+    if (valid.cc && valid.cc.trim()) {
+      return { success: false, code: "CC_NOT_ALLOWED", error: "L'envoi en copie (CC) n'est pas disponible." };
+    }
+    const pdfBuffer = valid.pdfBase64 && valid.pdfBase64.length > 0 ? Buffer.from(valid.pdfBase64, "base64") : null;
+    if (pdfBuffer && pdfBuffer.subarray(0, 5).toString("latin1") !== "%PDF-") {
+      return { success: false, code: "ATTACHMENT_NOT_PDF", error: "La pièce jointe doit être un document PDF." };
+    }
+
     const { smtp } = getServerEnv();
 
     if (!smtp.isConfigured) {
@@ -186,16 +265,16 @@ export async function sendDocumentEmailInAppAction(
     const replyToEmail = commercialEmail && commercialEmail !== senderEmail ? commercialEmail : null;
     const fromHeader = `"${companyName.replace(/"/g, "")}" <${senderEmail}>`;
 
-    const attachments =
-      valid.pdfBase64 && valid.pdfBase64.length > 0
-        ? [
-            {
-              filename: valid.pdfFilename || `${valid.documentNumber.replace(/\//g, "_")}.pdf`,
-              content: Buffer.from(valid.pdfBase64, "base64"),
-              contentType: "application/pdf",
-            },
-          ]
-        : [];
+    const attachments = pdfBuffer
+      ? [
+          {
+            filename: safePdfFilename(valid.pdfFilename, document.number),
+            content: pdfBuffer,
+            contentType: "application/pdf",
+          },
+        ]
+      : [];
+    const recipient = document.clientEmail;
 
     const mailRes = await sendSmtpMail(
       {
@@ -207,8 +286,8 @@ export async function sendDocumentEmailInAppAction(
       },
       {
         from: fromHeader,
-        to: valid.to.trim(),
-        cc: valid.cc?.trim() || null,
+        to: recipient,
+        cc: null,
         replyTo: replyToEmail,
         subject: valid.subject.trim(),
         text: valid.textBody,
@@ -217,7 +296,6 @@ export async function sendDocumentEmailInAppAction(
       }
     );
 
-    const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const resolvedUserName = session.name || session.username || "Administrateur";
     const sentAt = new Date().toISOString();
 
@@ -230,8 +308,8 @@ export async function sendDocumentEmailInAppAction(
       resolvedUserName,
       "SHARE",
       "DOCUMENT",
-      valid.documentNumber,
-      `Document ${valid.documentNumber} envoyé par Email SMTP à ${valid.to}${attachments.length ? " (avec PDF A4 joint)" : ""}`,
+      document.number,
+      `Document ${document.number} envoyé par Email SMTP à ${recipient}${attachments.length ? " (avec PDF A4 joint)" : ""}`,
       sentAt,
       activeTenantId
     );
@@ -241,7 +319,7 @@ export async function sendDocumentEmailInAppAction(
       data: {
         messageId: mailRes.messageId,
         sentAt,
-        recipient: valid.to.trim(),
+        recipient,
       },
     };
   } catch (error) {
