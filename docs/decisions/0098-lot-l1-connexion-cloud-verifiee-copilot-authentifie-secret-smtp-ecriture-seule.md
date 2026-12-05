@@ -24,6 +24,7 @@ Accepted
 - Context7 source: `/supabase/supabase`, note « Never trust unencoded session data server-side; use getUser instead » (`apps/docs/content/_partials/get_session_warning.mdx`) et résumé des méthodes d'authentification (`auth_methods.mdx`) : `getUser` interroge le serveur d'authentification et renvoie une identité vérifiée ; les données de `getSession` ne doivent jamais servir à autoriser côté serveur.
 - Official fallback source : actions serveur Next.js (`'use server'`) : une action exportée est appelable par le client, elle doit donc vérifier elle-même ses droits (`node_modules/next/dist/docs/01-app/02-guides/authentication.md`, Data Access Layer).
 - Date checked: 2026-12-03
+- Complément du 2026-12-05 (R5) : Context7 `/websites/ai_google_dev_api`, référence de l'API Gemini, § Authentication : « All requests to the Gemini API must include a `x-goog-api-key` header with your API key ».
 
 ## Context
 
@@ -77,3 +78,40 @@ L'utilisateur a validé (03/12/2026) : autorisations appliquées côté serveur,
   - refus de l'opérateur.
 - `npm run typecheck` (desktop) : 0 erreur.
 - Suite unitaire complète : voir le rapport du lot (comparaison avec la référence du 03/12 : 652 tests, 623 réussis, 29 échecs connus).
+
+## Complément du 2026-12-05 — R1 et R5 (sans migration)
+
+Constats de la vérification du 2026-12-05 :
+
+- **R1.** Le mot de passe SMTP, que le lot L1 ne renvoie plus à l'écran, n'était pas exclu de la synchronisation des paramètres :
+  - à l'envoi, `smtp_pass` faisait partie de la ligne envoyée à `tenant_settings` ;
+  - à la réception, une colonne distante du même nom aurait remplacé le mot de passe local.
+
+  Le 18/11, l'envoi échouait déjà, la colonne `smtp_host` étant absente à distance (`CURRENT_STATE.md`). L'ajout de ces colonnes, qui est envisagé, aurait fait partir le secret en clair.
+- **R5.** Deux constats sur la clé d'IA :
+  - `getCopilotStatusAction` renvoyait l'extrait masqué de la clé (4 premiers et 4 derniers caractères) à tout utilisateur connecté ;
+  - l'appel Gemini plaçait la clé dans l'adresse (`?key=`) en plus de l'en-tête, et une erreur réseau qui recopie l'adresse pouvait renvoyer la clé au client.
+
+Décision :
+
+1. **R1.** `LOCAL_SECRET_COLUMNS` (`lib/sync/CloudSyncService.ts`) liste les secrets des paramètres : `smtpPass` et `geminiApiKey`, sous leurs noms locaux et distants.
+   - Ils ne sont jamais envoyés, et jamais remplacés à la réception.
+   - Le stockage local reste inchangé : le chiffrement au repos (S6) est un autre sujet.
+2. **R5.**
+   - L'extrait masqué n'est renvoyé qu'à l'administrateur (`manageCompanySettings`). L'opérateur apprend seulement qu'un service est configuré, et lequel.
+   - La clé Gemini passe uniquement par l'en-tête `x-goog-api-key`.
+   - Les messages d'erreur du Copilot renvoyés au client passent par `redactSecrets` (`lib/utils/redact-secrets.ts`), qui masque la clé brute et sa forme encodée.
+   - `getSettings` retire aussi un éventuel champ `geminiApiKey`. Aucune migration ne crée cette colonne, mais `lib/env.ts` la lit si elle existe.
+
+Vérification :
+
+- `tests/unit/integrity/sync-secrets-local-only.test.ts` (nouveau, vrai `CloudSyncService`, cloud simulé) :
+  - les paramètres sont bien envoyés, mais sans `smtp_pass` ;
+  - une valeur `smtp_pass` venue du Cloud ne remplace pas le mot de passe local, alors que les autres champs sont appliqués.
+- `tests/unit/r5-cle-ia-non-exposee.test.ts` (nouveau) :
+  - opérateur sans extrait ;
+  - administrateur avec extrait, jamais la clé entière ;
+  - refus sans session ;
+  - masquage dans les messages ;
+  - `getSettings` sans `geminiApiKey`.
+- `tests/unit/ai-copilot.test.tsx` (adapté) : l'adresse appelée ne contient plus la clé, et l'en-tête la porte.

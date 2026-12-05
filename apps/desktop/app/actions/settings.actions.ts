@@ -18,6 +18,9 @@ import { Permissions } from '@/lib/permissions';
  */
 function toPublicSettings(row: DbSettings): DbSettings {
   const { smtpPass, ...rest } = row;
+  // R5 (complément de l'ADR-0098) : `lib/env.ts` lit une éventuelle colonne `geminiApiKey` ; si elle existe un jour,
+  // elle ne doit pas plus sortir du serveur que le mot de passe SMTP.
+  delete (rest as Record<string, unknown>).geminiApiKey;
   return { ...rest, smtpPassConfigured: typeof smtpPass === 'string' && smtpPass.length > 0 };
 }
 

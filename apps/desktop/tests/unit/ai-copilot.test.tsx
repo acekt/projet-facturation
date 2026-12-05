@@ -195,9 +195,11 @@ describe('Facturier Copilot IA — Online-Only Cloud AI + RAG SQLite', () => {
     process.env.GEMINI_API_KEY = 'AIzaSyMockedOnlineKey123456';
     const capturedUrls: string[] = [];
     const capturedBodies: any[] = [];
+    const capturedHeaders: Array<Record<string, string>> = [];
 
     const mockFetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
       capturedUrls.push(url);
+      capturedHeaders.push((init?.headers || {}) as Record<string, string>);
       const body = JSON.parse(String(init?.body || '{}'));
       capturedBodies.push(body);
       const promptText: string = body?.contents?.[0]?.parts?.[0]?.text || '';
@@ -243,8 +245,10 @@ describe('Facturier Copilot IA — Online-Only Cloud AI + RAG SQLite', () => {
     expect(promptPayloadText).toContain('Marc ESSONO');
     expect(promptPayloadText).toContain('Bonjour ! Comment puis-je vous aider ?');
     expect(fetchBody.contents.length).toBe(1);
-    expect(capturedUrls[0]).toContain('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=');
-    expect(capturedUrls[0]).toContain(encodeURIComponent('AIzaSyMockedOnlineKey123456'));
+    // R5 (complément de l'ADR-0098) : la clé passe uniquement par l'en-tête x-goog-api-key, jamais dans l'adresse.
+    expect(capturedUrls[0]).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent');
+    expect(capturedUrls[0]).not.toContain('AIzaSyMockedOnlineKey123456');
+    expect(capturedHeaders[0]['x-goog-api-key']).toBe('AIzaSyMockedOnlineKey123456');
 
     // B. Préparation d'un devis pour Airtel Gabon => prefillDraft exact
     const draftRes = await askFacturierCopilotAction('Préparer un devis pour Airtel Gabon avec 3 extincteurs');

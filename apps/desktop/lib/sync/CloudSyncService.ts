@@ -42,6 +42,16 @@ export interface SyncReport {
 
 const toSnake = (s: string) => s.replace(/[A-Z]/g, (m) => '_' + m.toLowerCase());
 
+/**
+ * Secrets qui restent EXCLUSIVEMENT sur le poste (R1, complément de l'ADR-0098, SEC-06).
+ * Ils ne sont jamais envoyés à Supabase (push) et jamais remplacés par une valeur venue du Cloud (pull),
+ * même si une colonne du même nom est ajoutée un jour à la table distante. Noms locaux et noms distants.
+ */
+export const LOCAL_SECRET_COLUMNS: Readonly<Record<string, ReadonlySet<string>>> = {
+  settings: new Set(['smtpPass', 'smtp_pass', 'geminiApiKey', 'gemini_api_key']),
+};
+const isLocalSecretColumn = (table: string, column: string) => LOCAL_SECRET_COLUMNS[table]?.has(column) === true;
+
 /** Normalise un horodatage SQLite ('YYYY-MM-DD HH:MM:SS') ou ISO en ISO UTC. */
 function toIso(v: unknown): string | null {
   if (!v) return null;
@@ -466,6 +476,7 @@ async function pushTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: str
     if (cfg.singleton && c === 'id') return false;
     const excludes = LOCAL_ONLY_COLUMNS[cfg.local];
     if (excludes && excludes.has(c)) return false;
+    if (isLocalSecretColumn(cfg.local, c)) return false; // R1 : un secret ne quitte jamais le poste
     return true;
   });
   const markSynced = db.prepare(`UPDATE ${cfg.local} SET synced_at = updated_at WHERE ${cfg.singleton ? 'id = 1' : 'id = ?'} AND updated_at = ?`);
@@ -622,6 +633,7 @@ function makeRowApplier(cfg: SyncTableConfig, tenantId: string, report: SyncRepo
       for (const [snake, val] of Object.entries(r)) {
         const localCol = snakeToLocal.get(snake);
         if (!localCol || localCol === 'synced_at' || snake === 'server_updated_at') continue;
+        if (isLocalSecretColumn(cfg.local, snake) || isLocalSecretColumn(cfg.local, localCol)) continue; // R1 : jamais écrasé depuis le Cloud
         if (cfg.singleton && localCol === 'id') continue;
         values[localCol] = val;
       }

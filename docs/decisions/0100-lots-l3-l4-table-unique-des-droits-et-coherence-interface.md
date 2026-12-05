@@ -54,8 +54,43 @@ Options recommandées appliquées le 04/12/2026 :
      - administrateur seulement ;
      - toute l'équipe ;
      - administrateur ou auteur (`isOwner` calculé côté serveur).
-   - Toute action serveur consulte cette table. Les seuls tests de rôle directs qui restent sont la normalisation des rôles (authentification, Copilot) et les gardes sur le **rôle cible** dans `user.actions` (affectation, dernier administrateur).
-   - Un rôle inconnu ou hérité (`operator`, `operateur`, `super_admin`, vide…) n'a **aucun** droit.
+   - **Périmètre réel** (corrigé le 2026-12-05, R6 : la version initiale affirmait à tort que toute action serveur consultait la table) :
+     - **Actions qui consultent la table** :
+       - `audit` : `getAuditLogs`, `getPaginatedAuditLogs` ;
+       - `client` : `createClient`, `updateClient`, `deleteClient` ;
+       - `cloud-preference` : `setCloudSyncPreference` ;
+       - `credit-note` : `getCreditNotes`, `getCreditNoteById`, `createCreditNote`, `deleteCreditNote`, `refundCreditNoteAction` ;
+       - `custom-options` : `addCustomSelectOptionAction`, `removeCustomSelectOptionAction` ;
+       - `dashboard` : `getInitialAppBootstrap`, pour les seules données d'administration ;
+       - `invoice` : `deleteInvoice` ;
+       - `ledger` : `createLedgerEntryAction`, `deleteLedgerEntryAction` ;
+       - `payment` : `createPayment`, `deletePayment` ;
+       - `quote` : `createQuote`, `updateQuoteStatus`, `convertQuoteToInvoice`, `deleteQuote` ;
+       - `service` : `createService`, `updateService`, `deleteService` ;
+       - `settings` : `getSettings`, `updateSettings`, ainsi que `clearSmtpPasswordAction` (ADR-0101) ;
+       - `share` : `testSmtpConnectionAction` ;
+       - `stock` : `recordStockMovement` ;
+       - `user` : `getUsers`, `createUser`, `updateUser`, `deleteUser` ;
+       - `ai-copilot` : `getCopilotStatusAction`, pour l'extrait masqué de la clé (R5, complément de l'ADR-0098).
+     - **Actions qui exigent une session sans consulter la table** :
+       - `invoice` : `getInvoices`, `getInvoiceById`, `createInvoice`, `updateInvoice` ;
+       - `quote` : `getQuotes`, `getQuoteById`, `updateQuote` ;
+       - les lectures de `client`, `service`, `payment`, `ledger`, `stock` et `custom-options` ;
+       - `dashboard` : `getDashboardMetrics` ;
+       - `share` : `logDocumentShareAction`, `sendDocumentEmailInAppAction`. Le droit `shareDocument` est déclaré mais n'est appelé nulle part ;
+       - `sync` : `runCloudSync` ;
+       - `ai-copilot` : les trois autres actions, qui relisent l'utilisateur et ramènent tout rôle autre que `admin` à `user`.
+     - **Actions sans session, par conception** : connexion (`auth`), installation (`setup`), annonces et options du Hub (`hub`), lecture du réglage Cloud du poste (`getCloudSyncPreference`).
+   - Des tests de rôle directs restent hors de la table :
+     - la normalisation des rôles (authentification, Copilot) ;
+     - les gardes sur le **rôle cible** dans `user.actions` (affectation, dernier administrateur) ;
+     - la règle « agir sur les siens », encore écrite `role !== ROLES.ADMIN` dans `InvoiceRepository`, `QuoteRepository`, `InvoiceService`, `QuoteService` et `MetricsRepository`. `manageOwnQuote` n'est donc appelé que par l'écran.
+   - Un rôle inconnu ou hérité (`operator`, `operateur`, `super_admin`, vide…) n'a **aucun** droit **dans la table**. En revanche :
+     - il passe les actions qui n'exigent qu'une session ;
+     - les dépôts le traitent comme un opérateur ;
+     - un rôle vide ne déclenche aucun filtre de propriété dans les dépôts (`if (role && …)`).
+
+     Ces écarts (E1, E2) sont à traiter après la vérification des rôles en base (BD-10).
    - Aucune valeur de rôle n'est convertie ni supprimée en base : ce sujet relève du lot L5 (BD-10).
 2. **Listes personnalisables (API-01, BD-01).**
    - Ajouter ou retirer une option est réservé à l'administrateur (`manageCustomOptions`). La lecture reste ouverte à l'équipe.

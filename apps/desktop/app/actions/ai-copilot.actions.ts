@@ -5,11 +5,13 @@ import db from '@/lib/db';
 import { getSession } from '@/lib/api/auth';
 import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
 import { MetricsRepository } from '@/lib/repositories/MetricsRepository';
+import { Permissions } from '@/lib/permissions';
 import { computeTotals, computeItemTotal } from '@/lib/math-logic';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import type { ActionResponse } from '@/lib/types/api';
 import { getErrorMessage } from '@/lib/utils/action-error';
 import { getServerEnv } from '@/lib/env';
+import { redactSecrets } from '@/lib/utils/redact-secrets';
 
 export type CopilotErrorCode = 'OFFLINE_REQUIRED' | 'SERVICE_UNAVAILABLE' | 'API_KEY_REQUIRED' | 'LLM_ERROR';
 
@@ -126,6 +128,20 @@ function maskKey(key: string): string {
   return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
 }
 
+/**
+ * R5 (complément de l'ADR-0098) : aucune clé d'IA, entière ou encodée, ne doit apparaître dans un message renvoyé
+ * au client. Certaines erreurs réseau recopient l'adresse appelée : on remplace toute occurrence de la clé.
+ */
+function redactAiKeys(message: string): string {
+  try {
+    const { ai } = getServerEnv();
+    return redactSecrets(message, [ai.geminiApiKey, ai.openaiApiKey]);
+  } catch {
+    // Configuration illisible : aucune clé n'a pu être lue, le message ne peut donc pas en contenir une lue ici.
+    return message;
+  }
+}
+
 const COPILOT_AUTH_ERROR = 'Session expirée ou non autorisée : reconnectez-vous pour utiliser le Copilot.';
 
 /**
@@ -189,11 +205,17 @@ export async function getCopilotStatusAction(): Promise<
   ActionResponse<{ hasApiKey: boolean; provider?: 'gemini' | 'openai'; maskedKey?: string }>
 > {
   try {
-    // F6 : le statut (et l'extrait masqué de la clé) n'est servi qu'à un utilisateur authentifié et actif.
-    if (!(await resolveCopilotContext())) return { success: false, error: COPILOT_AUTH_ERROR };
+    // F6 : le statut n'est servi qu'à un utilisateur authentifié et actif.
+    const ctx = await resolveCopilotContext();
+    if (!ctx) return { success: false, error: COPILOT_AUTH_ERROR };
     const { ai } = getServerEnv();
     if (!ai.hasApiKey || !ai.activeProvider) {
       return { success: true, data: { hasApiKey: false } };
+    }
+    // R5 (complément de l'ADR-0098) : l'extrait masqué de la clé sert seulement à l'administrateur, qui configure
+    // l'entreprise, pour reconnaître la clé en place. L'opérateur apprend seulement qu'un service est configuré.
+    if (!Permissions.manageCompanySettings(ctx.role)) {
+      return { success: true, data: { hasApiKey: true, provider: ai.activeProvider } };
     }
     const key = ai.activeProvider === 'gemini' ? ai.geminiApiKey : ai.openaiApiKey;
     return {
@@ -205,7 +227,7 @@ export async function getCopilotStatusAction(): Promise<
       },
     };
   } catch (error: unknown) {
-    return { success: false, error: getErrorMessage(error, 'Impossible de vérifier le statut Copilot IA') };
+    return { success: false, error: redactAiKeys(getErrorMessage(error, 'Impossible de vérifier le statut Copilot IA')) };
   }
 }
 
@@ -1139,8 +1161,10 @@ async function callCloudLlm(
         const model = candidateModels[i];
         const isLastModel = i === candidateModels.length - 1;
 
-        // Endpoint REST officiel conforme Google Generative Language v1beta
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`;
+        // Endpoint REST officiel conforme Google Generative Language v1beta.
+        // R5 : la clé passe UNIQUEMENT par l'en-tête `x-goog-api-key` (référence officielle de l'API Gemini, § Authentication),
+        // jamais dans l'adresse, qu'une erreur réseau pourrait recopier dans un message renvoyé au client.
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
         let res: Response;
         try {
@@ -1279,7 +1303,7 @@ async function callCloudLlm(
     }
     return {
       errorCode: 'LLM_ERROR',
-      errorMessage: getErrorMessage(err, 'Erreur lors de la communication avec le serveur IA.'),
+      errorMessage: redactAiKeys(getErrorMessage(err, 'Erreur lors de la communication avec le serveur IA.')),
     };
   }
 }
@@ -1382,7 +1406,7 @@ export async function askFacturierCopilotAction(
     }
     return {
       success: false,
-      error: getErrorMessage(error, "Impossible d'exécuter l'assistant Facturier Copilot"),
+      error: redactAiKeys(getErrorMessage(error, "Impossible d'exécuter l'assistant Facturier Copilot")),
     };
   }
 }
