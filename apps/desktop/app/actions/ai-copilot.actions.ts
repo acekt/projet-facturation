@@ -517,13 +517,13 @@ function extractRagContextAndArtifacts(
     )
     .all(...tfI.params) as Array<{ clientName: string; invoiceCount: number; totalRevenueFCFA: number }>;
 
+  // M5 : auteurs rattachés par identifiant stable seulement (`created_by = users.id`), jamais par nom ; un auteur
+  // absent de `users` reste inconnu (BD-10).
   const teamPerformance = db
     .prepare(
       `SELECT u.name, u.role, COUNT(i.id) as invoicesCount, COALESCE(ROUND(SUM(i.total), 0), 0) as totalRevenueFCFA
        FROM users u
-       LEFT JOIN invoices i ON (
-         i.created_by = u.id OR i.created_by = u.username OR i.created_by = 'usr-' || REPLACE(u.username, '.', '-') OR LOWER(i.created_by) = LOWER(u.name)
-       ) AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')
+       LEFT JOIN invoices i ON i.created_by = u.id AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')
        WHERE u.deletedAt IS NULL AND u.is_active = 1${tfU.sql}
        GROUP BY u.id, u.name, u.role
        ORDER BY totalRevenueFCFA DESC, invoicesCount DESC, u.name ASC`
@@ -535,7 +535,7 @@ function extractRagContextAndArtifacts(
     .prepare(
       `SELECT l.date, l.category, l.description, l.amount, l.counterparty, u.name as authorName
        FROM ledger_entries l
-       LEFT JOIN users u ON (l.created_by = u.id OR l.created_by = u.username OR LOWER(l.created_by) = LOWER(u.name))
+       LEFT JOIN users u ON l.created_by = u.id
        WHERE l.type = 'OUT' AND l.deletedAt IS NULL${buildTenantFilter(ctx.tenantId, 'l').sql}
        ORDER BY l.date DESC LIMIT 15`
     )

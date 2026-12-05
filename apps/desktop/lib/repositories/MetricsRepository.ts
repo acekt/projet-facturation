@@ -196,6 +196,9 @@ export const MetricsRepository = {
     customBounds?: { start: string; end: string }
   ) {
     if (ownershipScope(role, null).kind !== 'all') return []; // E2 : performance par utilisateur, administrateur seulement
+    // M5 : une facture n'est rattachée à un compte que par son identifiant stable (`created_by = users.id`). Plus aucun
+    // rattachement par nom de connexion, nom affiché ou motif `usr-<nom>` : un auteur absent de `users` reste inconnu
+    // et n'est jamais compté au profit d'un autre compte (données historiques préservées, BD-10).
     const tf = buildTenantFilter(tenantId, 'u');
     const dateJoinClause = customBounds?.start && customBounds?.end
       ? ' AND i.date >= ? AND i.date <= ?'
@@ -209,12 +212,7 @@ export const MetricsRepository = {
              COUNT(i.id) as docsCount,
              COALESCE(ROUND(COALESCE(SUM(i.total), 0), 0), 0) as totalRevenue
       FROM users u
-      LEFT JOIN invoices i ON (
-        i.created_by = u.id
-        OR i.created_by = u.username
-        OR i.created_by = 'usr-' || REPLACE(u.username, '.', '-')
-        OR LOWER(i.created_by) = LOWER(u.name)
-      ) AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE')${dateJoinClause}
+      LEFT JOIN invoices i ON i.created_by = u.id AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE')${dateJoinClause}
       WHERE u.deletedAt IS NULL AND u.role IN ('${ROLES.USER}', '${ROLES.OPERATOR}')${tf.sql}
       GROUP BY u.id, u.name
       ORDER BY totalRevenue DESC, docsCount DESC, u.name ASC
