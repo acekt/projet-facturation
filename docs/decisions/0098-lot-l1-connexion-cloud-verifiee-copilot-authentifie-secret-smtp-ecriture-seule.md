@@ -157,3 +157,30 @@ Vérification :
   - 3.3 : Superadmin refusé ;
   - 3.4 : compte désactivé refusé ;
   - 3.5 : `operateur` est enrôlé comme opérateur.
+
+## Complément du 2026-12-06 — P3 : quarantaine d'envoi sans blocage définitif (sans migration)
+
+Décision (`pushTable`, `lib/sync/CloudSyncService.ts`) :
+
+1. **Une tentative par ligne et par synchronisation.** La sélection des lignes à envoyer avance par curseur sur `rowid`. Une ligne refusée reste « à envoyer », mais n'est plus resélectionnée dans la même exécution. Un lot complet refusé ne consomme donc plus les 5 tentatives en une seule synchronisation.
+2. **Quarantaine levée par une modification.** Une ligne refusée 5 fois (`QUARANTINE_ATTEMPTS`) n'est plus envoyée tant qu'elle n'a pas changé. Si elle est modifiée après son dernier échec (`updated_at` postérieur à `last_attempt_at`), elle repart.
+3. **Quarantaine limitée dans le temps.** 24 h après le dernier échec (`QUARANTINE_RETRY_HOURS`), la ligne est retentée, éventuellement avec la session d'un autre utilisateur. Si elle est encore refusée, elle repart en quarantaine pour 24 h.
+4. Inchangés :
+   - le schéma local (`sync_failures` garde ses colonnes) ;
+   - la levée de quarantaine après un envoi réussi ;
+   - les conflits de numérotation (`sync_conflicts`) ;
+   - le Cloud, les politiques RLS.
+
+Limites restantes :
+- `sync_failures` ne note pas la session qui a échoué : le délai de 24 h remplace ce suivi.
+- Les échecs de réception (pull) partagent la même table et le même compteur.
+- Aucun écran ne montre encore la quarantaine.
+
+Vérification : `tests/unit/integrity/sync-quarantine-timeouts.test.ts` (vrai `CloudSyncService`, Cloud simulé ; `tests/helpers/fake-supabase.ts` simule un refus de type RLS qui fait échouer tout le lot).
+- 200 lignes refusées : une seule tentative chacune, les lignes saines partent, aucune ligne perdue.
+- Quarantaine récente et ligne inchangée : non envoyée (témoin).
+- Ligne modifiée après l'échec : envoyée.
+- Échec de plus de 24 h : envoyée.
+- Nouvel échec : retour en quarantaine.
+- Les 4 nouveaux cas échouent sur la version précédente de `pushTable`.
+- Le cas existant « 250 lignes en quarantaine » enregistre désormais la quarantaine après la dernière modification des lignes.

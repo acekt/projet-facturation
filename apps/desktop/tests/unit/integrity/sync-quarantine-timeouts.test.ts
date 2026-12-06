@@ -41,7 +41,8 @@ describe('Mission 06 — quarantaine et délais maximaux', () => {
 
   it('250 lignes en quarantaine placées avant 10 lignes saines : les 10 saines partent', async () => {
     const ins = D.prepare(`INSERT INTO clients (id, name, status, createdAt, created_by, tenant_id) VALUES (?, ?, 'active', '2026-11-01', ?, ?)`);
-    const fail = D.prepare(`INSERT INTO sync_failures (table_name, record_id, error, attempts, last_attempt_at) VALUES ('clients', ?, 'échec simulé', 5, '2026-11-18')`);
+    // Quarantaine récente, enregistrée après la dernière modification des lignes (P3 : sinon elles repartent).
+    const fail = D.prepare(`INSERT INTO sync_failures (table_name, record_id, error, attempts, last_attempt_at) VALUES ('clients', ?, 'échec simulé', 5, strftime('%Y-%m-%dT%H:%M:%fZ','now'))`);
     D.transaction(() => {
       for (let i = 0; i < 250; i++) {
         const id = `d0000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
@@ -57,6 +58,80 @@ describe('Mission 06 — quarantaine et délais maximaux', () => {
     expect(cloud.rows('clients').some((r) => String(r.name).startsWith('Client en quarantaine'))).toBe(false);
     const pending = D.prepare("SELECT COUNT(*) n FROM clients WHERE name LIKE 'Client sain%' AND (synced_at IS NULL OR updated_at > synced_at)").get() as { n: number };
     expect(pending.n).toBe(0);
+  });
+
+  describe('P3 — quarantaine : une tentative par synchronisation, levée après modification ou délai', () => {
+    const ins = (id: string, name: string) =>
+      D.prepare(`INSERT INTO clients (id, name, status, createdAt, created_by, tenant_id) VALUES (?, ?, 'active', '2026-11-01', ?, ?)`).run(id, name, U.id, T);
+    const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
+    const HOUR = 3_600_000;
+    const quarantine = (id: string, updatedMsAgo: number, lastAttemptMsAgo: number) => {
+      D.prepare('UPDATE clients SET updated_at = ? WHERE id = ?').run(iso(updatedMsAgo), id);
+      D.prepare(`INSERT INTO sync_failures (table_name, record_id, error, attempts, last_attempt_at) VALUES ('clients', ?, 'refus simulé', 5, ?)`).run(id, iso(lastAttemptMsAgo));
+    };
+    const sync = async () => {
+      const svc = await import('@/lib/sync/CloudSyncService');
+      svc.resetCloudSyncLockForTests();
+      return svc.syncWithCloud('jeton-test', { userId: U.id, localTenantId: T }, { force: true });
+    };
+    const inCloud = (id: string) => cloud.rows('clients').some((r) => r.id === id);
+    const attempts = (id: string) => (D.prepare("SELECT attempts FROM sync_failures WHERE table_name = 'clients' AND record_id = ?").get(id) as { attempts: number } | undefined)?.attempts;
+
+    it('lot complet de 200 lignes refusées : une seule tentative par ligne dans la synchronisation, les lignes saines partent', async () => {
+      const refused = Array.from({ length: 200 }, (_, i) => `f0000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+      D.transaction(() => {
+        refused.forEach((id, i) => ins(id, `Refusé ${i}`));
+        for (let i = 0; i < 5; i++) ins(`f1000000-0000-4000-8000-${String(i).padStart(12, '0')}`, `Sain ${i}`);
+      })();
+      cloud.rejectUpsert = (table, row) => table === 'clients' && String(row.name).startsWith('Refusé');
+      await sync();
+      const counts = D.prepare("SELECT MIN(attempts) mn, MAX(attempts) mx, COUNT(*) n FROM sync_failures WHERE table_name = 'clients'").get() as { mn: number; mx: number; n: number };
+      expect(counts).toEqual({ mn: 1, mx: 1, n: 200 });
+      expect(cloud.rows('clients').filter((r) => String(r.name).startsWith('Sain'))).toHaveLength(5);
+      // Les lignes refusées restent « à envoyer » : rien n'est perdu.
+      const pending = D.prepare("SELECT COUNT(*) n FROM clients WHERE name LIKE 'Refusé%' AND (synced_at IS NULL OR updated_at > synced_at)").get() as { n: number };
+      expect(pending.n).toBe(200);
+    });
+
+    it('quarantaine récente, ligne inchangée depuis le dernier échec : non envoyée', async () => {
+      const id = 'f2000000-0000-4000-8000-000000000001';
+      ins(id, 'En quarantaine');
+      quarantine(id, 2 * HOUR, 1 * HOUR);
+      await sync();
+      expect(inCloud(id)).toBe(false);
+      expect(attempts(id)).toBe(5);
+    });
+
+    it('ligne modifiée après son dernier échec : renvoyée, quarantaine effacée', async () => {
+      const id = 'f2000000-0000-4000-8000-000000000002';
+      ins(id, 'Corrigée après refus');
+      quarantine(id, HOUR / 2, 1 * HOUR);
+      await sync();
+      expect(inCloud(id)).toBe(true);
+      expect(attempts(id)).toBeUndefined();
+    });
+
+    it("dernier échec de plus de 24 h : nouvelle tentative (par exemple avec la session d'un autre utilisateur)", async () => {
+      const id = 'f2000000-0000-4000-8000-000000000003';
+      ins(id, 'Refusée hier');
+      quarantine(id, 26 * HOUR, 25 * HOUR);
+      await sync();
+      expect(inCloud(id)).toBe(true);
+      expect(attempts(id)).toBeUndefined();
+    });
+
+    it('nouvelle tentative encore refusée : la ligne retourne en quarantaine pour 24 h', async () => {
+      const id = 'f2000000-0000-4000-8000-000000000004';
+      ins(id, 'Toujours refusée');
+      quarantine(id, 26 * HOUR, 25 * HOUR);
+      cloud.rejectUpsert = (_t, row) => row.id === id;
+      await sync();
+      expect(attempts(id)).toBe(6);
+      const callsBefore = cloud.calls.filter((c) => c.op === 'upsert' && c.table === 'clients').length;
+      await sync();
+      expect(cloud.calls.filter((c) => c.op === 'upsert' && c.table === 'clients').length).toBe(callsBefore);
+      expect(inCloud(id)).toBe(false);
+    });
   });
 
   it('upsert figé : chaque requête est abandonnée après le délai, la synchro se termine et libère le verrou', async () => {

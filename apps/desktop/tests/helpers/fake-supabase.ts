@@ -26,6 +26,8 @@ export class FakeCloud {
   hang = new Set<string>();
   private waiters: Array<() => void> = [];
   calls: Array<{ op: string; table: string; n: number }> = [];
+  /** Refus simulé d'une ligne envoyée (comme une politique RLS) : tout le lot qui la contient échoue. */
+  rejectUpsert: ((table: string, row: Row) => boolean) | null = null;
 
   constructor(public tenantId: string, public user: { id: string; email: string }) {
     this.rows('profiles').push({ id: user.id, tenant_id: tenantId, role: 'admin' });
@@ -141,6 +143,9 @@ class FakeQuery implements PromiseLike<any> {
       return { data: null, error: null };
     }
     const key = this.onConflict;
+    if (cloud.rejectUpsert && this.payload.some((p) => cloud.rejectUpsert!(this.table, p))) {
+      return { data: null, error: { code: '42501', message: `new row violates row-level security policy for table "${this.table}"` } };
+    }
     if (NUMBERED.has(this.table)) {
       for (const p of this.payload) {
         if (p.number == null) continue;

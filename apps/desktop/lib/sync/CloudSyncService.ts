@@ -25,6 +25,13 @@ import { ensureSyncConflictsTable } from '@/lib/db/migrations/0012_sync_conflict
 
 const BATCH = 200;
 const PULL_PAGE = 1000;
+/**
+ * Quarantaine d'envoi (P3, ADR-0098) : une ligne refusée QUARANTINE_ATTEMPTS fois n'est plus envoyée, sauf si elle
+ * a été modifiée depuis son dernier échec, ou si ce dernier échec date de plus de QUARANTINE_RETRY_HOURS (le refus
+ * peut dépendre de la session qui envoie, ou d'une panne passagère). Jamais de perte : la ligne reste à envoyer.
+ */
+const QUARANTINE_ATTEMPTS = 5;
+const QUARANTINE_RETRY_HOURS = 24;
 const NUMBERED_TABLES = new Set(['quotes', 'invoices', 'credit_notes']);
 export const SYNC_COOLDOWN_MS = 60_000;
 
@@ -496,7 +503,12 @@ async function pushTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: str
     params.push(tenantId);
   }
   where.push('(synced_at IS NULL OR updated_at > synced_at)');
-  where.push(`${idExpr} NOT IN (SELECT record_id FROM sync_failures WHERE table_name = ? AND attempts >= 5)`);
+  // P3 : quarantaine levée si la ligne a été modifiée depuis son dernier échec, ou après QUARANTINE_RETRY_HOURS.
+  const ownId = cfg.singleton ? "'1'" : `CAST(${cfg.local}.id AS TEXT)`;
+  where.push(`NOT EXISTS (SELECT 1 FROM sync_failures f WHERE f.table_name = ? AND f.record_id = ${ownId}
+    AND f.attempts >= ${QUARANTINE_ATTEMPTS}
+    AND julianday(f.last_attempt_at) >= julianday(${cfg.local}.updated_at)
+    AND julianday(f.last_attempt_at) > julianday('now') - ${QUARANTINE_RETRY_HOURS} / 24.0)`);
   params.push(cfg.local);
   where.push(`${idExpr} NOT IN (SELECT record_id FROM sync_conflicts WHERE table_name = ? AND kind = 'push_number_collision' AND resolved_at IS NULL)`);
   params.push(cfg.local);
@@ -505,11 +517,17 @@ async function pushTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: str
     where.push(`(${child.fk} IS NULL OR ${child.fk} NOT IN (SELECT record_id FROM sync_conflicts WHERE table_name = ? AND kind = 'push_number_collision' AND resolved_at IS NULL))`);
     params.push(child.parent);
   }
-  const selectBatch = db.prepare(`SELECT * FROM ${cfg.local} WHERE ${where.join(' AND ')} ORDER BY rowid LIMIT ${BATCH}`);
+  // P3 : curseur sur rowid. Une ligne refusée reste « à envoyer » mais n'est pas resélectionnée dans la même
+  // synchronisation : une seule tentative par ligne et par exécution (avant, un lot complet refusé était repris
+  // jusqu'à épuiser les QUARANTINE_ATTEMPTS tentatives en une seule synchronisation).
+  where.push('rowid > ?');
+  const selectBatch = db.prepare(`SELECT rowid AS __sync_rowid, * FROM ${cfg.local} WHERE ${where.join(' AND ')} ORDER BY rowid LIMIT ${BATCH}`);
+  let afterRowid = Number.MIN_SAFE_INTEGER;
 
   for (let guard = 0; guard < 500; guard++) {
-    const rows = selectBatch.all(...params) as Array<Record<string, unknown>>;
+    const rows = selectBatch.all(...params, afterRowid) as Array<Record<string, unknown>>;
     if (rows.length === 0) break;
+    afterRowid = Number(rows[rows.length - 1].__sync_rowid);
 
     const payload = rows.map((r) => {
       const o: Record<string, unknown> = {};
