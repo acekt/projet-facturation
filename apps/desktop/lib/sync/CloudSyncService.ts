@@ -30,8 +30,19 @@ const PULL_PAGE = 1000;
  * a été modifiée depuis son dernier échec, ou si ce dernier échec date de plus de QUARANTINE_RETRY_HOURS (le refus
  * peut dépendre de la session qui envoie, ou d'une panne passagère). Jamais de perte : la ligne reste à envoyer.
  */
-const QUARANTINE_ATTEMPTS = 5;
-const QUARANTINE_RETRY_HOURS = 24;
+export const QUARANTINE_ATTEMPTS = 5;
+export const QUARANTINE_RETRY_HOURS = 24;
+
+/**
+ * Condition SQL « échec `f` encore en quarantaine » pour une ligne de la table `table` (règle unique, lue par
+ * l'envoi et par l'écran de synchronisation) : au moins QUARANTINE_ATTEMPTS échecs, ligne inchangée depuis le
+ * dernier échec, dernier échec de moins de QUARANTINE_RETRY_HOURS.
+ */
+export function quarantineActiveSql(table: string, failureAlias = 'f'): string {
+  return `${failureAlias}.attempts >= ${QUARANTINE_ATTEMPTS}
+    AND julianday(${failureAlias}.last_attempt_at) >= julianday(${table}.updated_at)
+    AND julianday(${failureAlias}.last_attempt_at) > julianday('now') - ${QUARANTINE_RETRY_HOURS} / 24.0`;
+}
 const NUMBERED_TABLES = new Set(['quotes', 'invoices', 'credit_notes']);
 export const SYNC_COOLDOWN_MS = 60_000;
 
@@ -506,9 +517,7 @@ async function pushTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: str
   // P3 : quarantaine levée si la ligne a été modifiée depuis son dernier échec, ou après QUARANTINE_RETRY_HOURS.
   const ownId = cfg.singleton ? "'1'" : `CAST(${cfg.local}.id AS TEXT)`;
   where.push(`NOT EXISTS (SELECT 1 FROM sync_failures f WHERE f.table_name = ? AND f.record_id = ${ownId}
-    AND f.attempts >= ${QUARANTINE_ATTEMPTS}
-    AND julianday(f.last_attempt_at) >= julianday(${cfg.local}.updated_at)
-    AND julianday(f.last_attempt_at) > julianday('now') - ${QUARANTINE_RETRY_HOURS} / 24.0)`);
+    AND ${quarantineActiveSql(cfg.local)})`);
   params.push(cfg.local);
   where.push(`${idExpr} NOT IN (SELECT record_id FROM sync_conflicts WHERE table_name = ? AND kind = 'push_number_collision' AND resolved_at IS NULL)`);
   params.push(cfg.local);

@@ -12,6 +12,7 @@ import { toast } from "sonner"
 import { updateSettings } from "@/app/actions/settings.actions"
 import { UpdateManager } from "@/components/features/settings/UpdateManager"
 import { CloudSyncSettingsCard } from "@/components/features/settings/CloudSyncSettingsCard"
+import { SyncIssuesCard } from "@/components/features/settings/SyncIssuesCard"
 import { CompanySettingsTab } from "@/components/features/settings/CompanySettingsTab"
 import { BillingSettingsTab } from "@/components/features/settings/BillingSettingsTab"
 import { BankSettingsTab } from "@/components/features/settings/BankSettingsTab"
@@ -239,6 +240,7 @@ export function SettingsPage() {
 
           <TabsContent value="system" className="mt-0 outline-none">
             <CloudSyncSettingsCard isAdmin={isAdmin} />
+            {Permissions.manageSyncIssues(user?.role) && <SyncIssuesCard />}
             <UpdateManager />
           </TabsContent>
         </div>

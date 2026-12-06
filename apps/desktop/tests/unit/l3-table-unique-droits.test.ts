@@ -72,6 +72,7 @@ const EXPECTED: Record<keyof typeof Permissions, 'A' | 'S' | 'O'> = {
   deleteManualLedgerEntry: 'O',
   shareDocument: 'S',
   runCloudSync: 'S',
+  manageSyncIssues: 'A',
   useCopilot: 'A',
 };
 

@@ -130,6 +130,11 @@ export const Permissions = {
    */
   runCloudSync: (role: AppRole) => isStaff(role),
   /**
+   * Consulter les problèmes de synchronisation (échecs d'envoi, conflits de numérotation) et lever la quarantaine
+   * d'une ligne : administrateur seulement (2026-12-06, complément P3 de l'ADR-0098). Aucun document n'est modifié.
+   */
+  manageSyncIssues: (role: AppRole) => isAdmin(role),
+  /**
    * Utiliser le Copilot IA : administrateur seulement, à titre provisoire jusqu'à la validation de BD-02
    * (orientation de l'utilisateur, 2026-12-05). Le Copilot transmet au fournisseur d'IA un instantané de toute
    * l'organisation (performances par collaborateur, dépenses et leurs auteurs, coordonnées des clients) : il n'est

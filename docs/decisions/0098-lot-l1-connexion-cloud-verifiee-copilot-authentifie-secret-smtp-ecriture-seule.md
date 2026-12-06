@@ -184,3 +184,30 @@ Vérification : `tests/unit/integrity/sync-quarantine-timeouts.test.ts` (vrai `C
 - Nouvel échec : retour en quarantaine.
 - Les 4 nouveaux cas échouent sur la version précédente de `pushTable`.
 - Le cas existant « 250 lignes en quarantaine » enregistre désormais la quarantaine après la dernière modification des lignes.
+
+## Complément du 2026-12-06 — écran « Problèmes de synchronisation » (administrateur, sans migration)
+
+Constat : ni les échecs d'envoi (`sync_failures`) ni les conflits de numérotation (`sync_conflicts`, ADR-0089) n'apparaissaient dans l'application. L'ADR-0089 prévoyait cet écran (« écran d'arbitrage à prévoir, décision D4 »).
+
+Décision :
+
+1. **Nouveau droit `manageSyncIssues`.** Il est réservé à l'administrateur et figure dans la table unique `lib/permissions.ts`. Il est lu par le serveur et par l'écran.
+2. **`lib/sync/syncIssues.ts` (nouveau).**
+   - **Échecs d'envoi listés :** seulement ceux des lignes de l'organisation de la session, par jointure sur la table d'origine filtrée par `tenant_id`. Une table sans `tenant_id` n'est jamais lue.
+   - **Indicateur « en quarantaine » :** il applique la même règle que l'envoi. `quarantineActiveSql` (`CloudSyncService`) est partagée entre les deux.
+   - **Conflits ouverts :** ceux de l'organisation seulement.
+3. **`app/actions/sync-issues.actions.ts` (nouveau).**
+   - `getSyncIssuesAction` est en lecture seule.
+   - `retrySyncRecordAction` efface l'échec d'envoi d'une ligne de l'organisation, pour une table synchronisée seulement. La ligne n'est pas modifiée et repart à la prochaine synchronisation. L'opération est inscrite au journal d'audit (`entityType = 'sync'`).
+4. **`SyncIssuesCard`** (onglet Système des paramètres) n'est affichée qu'à l'administrateur. Les conflits de numérotation y sont **seulement affichés**. Choisir le document qui garde le numéro, ce qui revient à renuméroter une pièce comptable, reste la décision D4, non tranchée. Aucun bouton ne modifie un document.
+
+Limite : un échec de réception (pull) qui ne correspond à aucune ligne locale n'est pas listé, car il ne peut pas être rattaché à l'organisation.
+
+Vérification :
+- `tests/unit/sync-issues.test.ts` (nouveau, vrai `getSession`, base de test) :
+  - administrateur : lecture limitée à son organisation, quarantaine signalée puis levée après modification ;
+  - opérateur, Superadmin, rôle inconnu et absence de session : refus ;
+  - « Réessayer » : échec effacé, ligne intacte, trace au journal ;
+  - refus pour une ligne d'une autre organisation, une table non synchronisée ou un nom de table forgé ;
+  - opérateur refusé, sans trace.
+- `tests/unit/l3-table-unique-droits.test.ts` : la table attendue inclut `manageSyncIssues` (A).
