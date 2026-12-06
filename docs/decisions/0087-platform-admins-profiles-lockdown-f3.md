@@ -143,3 +143,34 @@ La revue indépendante 04C de la première migration a reproduit trois contourne
 - Test: `supabase/tests/concurrency/attach_member_race.sh` (deux sessions PostgreSQL réelles) : 16 échecs sur 18 scénarios avant la migration 20261117140000 ; 58/58 sur trois exécutions après (verrou, contrôle ROW_COUNT et gestionnaire d'unicité tous sollicités). Depuis 04H, le script affirme la contention réelle (attente mesurée ; obligatoire pour les scénarios déterministes, au moins 50 % des scénarios variables), contrôle chaque fixture, refuse toute base non vide, nettoie aussi sur SIGINT/SIGTERM et couvre le retrait concurrent du dernier admin (exactement un admin actif restant).
 - Test: `apps/web-hub/tests/auth-security.test.ts` 10/10 ; `apps/web-hub/tests/middleware-auth.test.ts` 14/14 (6/14 contre le middleware de 04B) ; suite Hub complète 76/76 ; `tsc --noEmit` sans erreur.
 - Manual check: scripts de laboratoire `f3_repro.sql`, `f3_repro_extra.sql`, `review_04c.sql` et `powersync_legacy_04D.sql` rejoués après correction.
+
+## Complément du 2026-12-07 — script de déploiement M2 en une transaction
+
+`supabase/deploy_f3_transaction.sql` (nouveau, hors de `supabase/migrations`, donc jamais lu par `supabase db push`) regroupe le déploiement de F3 en une seule transaction :
+
+0. Identification de la cible : base, utilisateur, version, nombre d'organisations et de profils.
+1. **Prérequis.** En cas d'absence, la transaction échoue avant toute modification. Le script vérifie :
+   - les fonctions que F3 remplace ou dont il modifie les droits, avec leur signature exacte et leur type de retour (un `CREATE OR REPLACE` échoue si le type change) ;
+   - les tables `clients_legacy`, `invoices_legacy`, `sync_devices` et `sync_runs` ;
+   - la colonne `tenants.status` et les colonnes de `profiles` ;
+   - la contrainte `profiles_email_key` et la clé `(device_id, tenant_id)` de `sync_devices`.
+2. **Les trois migrations F3**, recopiées sans modification. Leur SHA-256 figure en en-tête.
+3. **Contrôles après application.** Toute garantie manquante annule la transaction :
+   - absence de droit de modification de `authenticated` sur les colonnes d'autorité de `profiles` ;
+   - rôle par défaut `user` ;
+   - aucune fonction `SECURITY DEFINER` exécutable par `anon` ; purge et KPI réservés à `service_role` ;
+   - `attach_member` et `provision_tenant` toujours ouverts à `authenticated` (desktop) ;
+   - schéma `private` fermé ;
+   - `is_superadmin()` ne lit plus `profiles` ; `current_tenant_id()` exige `is_active` ;
+   - politiques legacy limitées à `authenticated`.
+4. **Relecture nominative avant décision** : administrateurs plateforme amorcés, profils par rôle, organisations sans administrateur actif. Le fichier se termine sans `COMMIT`. L'opérateur décide `COMMIT` ou `ROLLBACK` dans la même session `psql`.
+
+Vérification locale, sur une base PostgreSQL 18 jetable : un socle minimal reproduit les rôles et fonctions Supabase que F3 suppose, avec des données fictives. Le test ne porte pas sur le schéma réel de l'environnement de référence.
+- Prérequis retirés (fonction `log_hub_action`, contrainte `profiles_email_key`) : refus nominatif, rien n'est appliqué.
+- Cas nominal, puis `COMMIT` :
+  - un utilisateur ne peut plus modifier son rôle ni son organisation, mais peut modifier son nom ;
+  - `anon` n'exécute plus `provision_tenant` et `authenticated` ne lance plus la purge ;
+  - le superadmin amorcé n'a ses privilèges qu'en AAL2, jamais un administrateur d'organisation ;
+  - un compte désactivé n'a plus d'organisation.
+- Seconde application : idempotente.
+- Droits rouverts avant les contrôles : la transaction échoue en nommant chaque écart.
