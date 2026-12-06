@@ -542,6 +542,53 @@ describe('B. Authentification — syncSupabaseSession', () => {
       expect(h.sb.writes.filter((w) => w.table === 'profiles'), 'Profil Cloud modifié par la connexion').toEqual([]);
     }
   );
+
+  // D-M6-4 (2026-12-06) : le rôle Cloud fait foi, sauf pour le dernier administrateur actif de l'organisation.
+  describe('B12 — rôle Cloud appliqué au compte local (D-M6-4)', () => {
+    const roleOf = (id: string) => (db.prepare('SELECT role FROM users WHERE id = ?').get(id) as { role: string }).role;
+    const lastUserLog = async () => {
+      await new Promise((r) => setTimeout(r, 5)); // la trace de connexion est écrite de façon différée
+      return db.prepare("SELECT details FROM audit_logs WHERE entityType = 'user' ORDER BY rowid DESC LIMIT 1").get() as { details: string } | undefined;
+    };
+    beforeEach(() => {
+      h.sb.tokens.set('jwt-admin-alpha', { user: { id: 'admin-alpha', email: 'admin-alpha@alpha.test' } });
+      h.sb.profiles.set('admin-alpha', { id: 'admin-alpha', tenant_id: T_ALPHA, role: 'user' });
+    });
+
+    it('administrateur local rétrogradé dans le Cloud, un autre administrateur actif existe : rétrogradé et tracé', async () => {
+      db.prepare("UPDATE users SET role = 'admin' WHERE id = 'user-alpha'").run();
+      const res = await callSync({ id: 'admin-alpha', email: 'admin-alpha@alpha.test', accessToken: 'jwt-admin-alpha' });
+      expect(res.success, String((res as { error?: string }).error)).toBe(true);
+      expect(roleOf('admin-alpha')).toBe('user');
+      expect((await currentSession())?.role).toBe('user');
+      expect((await lastUserLog())?.details).toContain('admin → user');
+    });
+
+    it("dernier administrateur actif de l'organisation : reste administrateur, refus de rétrogradation tracé", async () => {
+      // user-beta (autre organisation) promu : il ne compte pas comme administrateur de tenant-alpha.
+      db.prepare("UPDATE users SET role = 'admin' WHERE id = 'user-beta'").run();
+      const res = await callSync({ id: 'admin-alpha', email: 'admin-alpha@alpha.test', accessToken: 'jwt-admin-alpha' });
+      expect(res.success, String((res as { error?: string }).error)).toBe(true);
+      expect(roleOf('admin-alpha')).toBe('admin');
+      expect((await currentSession())?.role).toBe('admin');
+      expect((await lastUserLog())?.details).toContain('dernier administrateur actif');
+    });
+
+    it('un administrateur désactivé ne compte pas : le dernier administrateur actif reste administrateur', async () => {
+      db.prepare("UPDATE users SET role = 'admin', is_active = 0 WHERE id = 'user-alpha'").run();
+      await callSync({ id: 'admin-alpha', email: 'admin-alpha@alpha.test', accessToken: 'jwt-admin-alpha' });
+      expect(roleOf('admin-alpha')).toBe('admin');
+    });
+
+    it('[contrôle positif] opérateur local promu administrateur dans le Cloud : promu et tracé', async () => {
+      h.sb.tokens.set('jwt-user-alpha', { user: { id: 'user-alpha', email: 'user-alpha@alpha.test' } });
+      h.sb.profiles.set('user-alpha', { id: 'user-alpha', tenant_id: T_ALPHA, role: 'admin' });
+      const res = await callSync({ id: 'user-alpha', email: 'user-alpha@alpha.test', accessToken: 'jwt-user-alpha' });
+      expect(res.success, String((res as { error?: string }).error)).toBe(true);
+      expect(roleOf('user-alpha')).toBe('admin');
+      expect((await lastUserLog())?.details).toContain('user → admin');
+    });
+  });
 });
 
 // ===========================================================================

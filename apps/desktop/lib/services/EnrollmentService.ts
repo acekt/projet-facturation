@@ -6,6 +6,8 @@ import { SettingsRepository } from '@/lib/repositories/SettingsRepository';
 import { reconcileLocalTenantId } from '@/lib/api/tenant';
 import { updateCachedLicenseStatus } from '@/lib/api/license';
 import { normalizeCloudRole, isPlatformAdminRoleName, UNRECOGNIZED_CLOUD_ROLE_ERROR } from '@/lib/auth/cloudRole';
+import { resolveLocalRoleFromCloud } from '@/lib/auth/localRoleFromCloud';
+import { logAudit } from '@/lib/api/audit';
 
 export interface IEnrollmentInput {
   email: string;
@@ -131,22 +133,38 @@ export const EnrollmentService = {
     const localHashedPassword = await bcrypt.hash(password, 10);
 
     // 5. Initialisation atomique dans SQLite local
+    // D-M6-4 (2026-12-06) : rôle appliqué = rôle Cloud, sauf pour le dernier administrateur actif de l'organisation
+    // sur ce poste, jamais rétrogradé (même règle qu'à la connexion Cloud, lib/auth/localRoleFromCloud.ts).
+    let appliedRole: 'admin' | 'user' = userRole;
     const setupTx = db.transaction(() => {
       // Utilisateur local (upsert avec ID correspondant au compte Cloud)
-      const existingUser = db.prepare('SELECT id FROM users WHERE LOWER(email) = ? OR id = ?').get(cleanEmail, sbUser.id) as { id: string } | undefined;
+      const existingUser = db.prepare('SELECT id, role FROM users WHERE LOWER(email) = ? OR id = ?').get(cleanEmail, sbUser.id) as { id: string; role?: string | null } | undefined;
 
       if (existingUser) {
+        const resolved = resolveLocalRoleFromCloud(db, {
+          userId: existingUser.id,
+          tenantId: effectiveTenantId,
+          currentRole: existingUser.role,
+          cloudRole: userRole,
+        });
+        appliedRole = resolved.role;
         db.prepare(
           'UPDATE users SET id = ?, password = ?, name = ?, role = ?, is_active = 1, phone = ?, tenant_id = ? WHERE id = ?'
         ).run(
           sbUser.id,
           localHashedPassword,
           cleanName,
-          userRole,
+          appliedRole,
           profile?.phone || null,
           effectiveTenantId,
           existingUser.id
         );
+        const previousRole = (existingUser.role || '').toLowerCase().trim();
+        if (previousRole !== appliedRole) {
+          logAudit('UPDATE', 'user', sbUser.id, `Rôle mis à jour depuis le profil Cloud à l'enrôlement du poste : ${previousRole || '(vide)'} → ${appliedRole}`, sbUser.id, cleanName, effectiveTenantId);
+        } else if (resolved.keptLastAdmin) {
+          logAudit('UPDATE', 'user', sbUser.id, "Rôle Cloud « user » non appliqué à l'enrôlement : dernier administrateur actif de l'organisation sur ce poste", sbUser.id, cleanName, effectiveTenantId);
+        }
       } else {
         UserRepository.create({
           id: sbUser.id,
@@ -198,7 +216,7 @@ export const EnrollmentService = {
       tenantId: effectiveTenantId,
       cleanName,
       cleanEmail,
-      role: userRole,
+      role: appliedRole,
       phone: profile?.phone || null,
       companyName,
     };

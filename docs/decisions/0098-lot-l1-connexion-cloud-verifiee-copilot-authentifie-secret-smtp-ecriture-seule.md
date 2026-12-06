@@ -211,3 +211,29 @@ Vérification :
   - refus pour une ligne d'une autre organisation, une table non synchronisée ou un nom de table forgé ;
   - opérateur refusé, sans trace.
 - `tests/unit/l3-table-unique-droits.test.ts` : la table attendue inclut `manageSyncIssues` (A).
+
+## Complément du 2026-12-07 — D-M6-4 : le rôle Cloud fait foi, sauf pour le dernier administrateur
+
+Constat : la connexion Cloud ne rétrogradait jamais un administrateur local (règle présente depuis `acd121e`, 23/10/2026). L'enrôlement d'un poste, lui, appliquait toujours le rôle Cloud. Les deux chemins étaient incohérents, et un administrateur rétrogradé dans le Cloud restait administrateur sur les postes où il l'avait été.
+
+Décision de l'utilisateur (« le Cloud fait foi ») :
+
+1. `lib/auth/localRoleFromCloud.ts` (nouveau, `resolveLocalRoleFromCloud`) : le rôle local devient le rôle Cloud normalisé (D-M6-1). Il est appliqué à la connexion Cloud (`syncSupabaseSession`) et à l'enrôlement d'un poste existant.
+2. **Garde-fou.** Le dernier administrateur actif de l'organisation sur ce poste n'est jamais rétrogradé.
+   - Un administrateur compte s'il est rattaché à la même organisation (`tenant_id`), actif (`is_active = 1`) et non supprimé.
+   - Un administrateur d'une autre organisation ou désactivé ne compte pas.
+3. **Traçabilité.** Tout changement de rôle est tracé au journal d'audit, avec l'ancien et le nouveau rôle. Le refus de rétrograder le dernier administrateur est tracé aussi.
+4. Inchangés :
+   - aucun profil Cloud n'est modifié ;
+   - la synchronisation utilise déjà le rôle Cloud normalisé ;
+   - la gestion des utilisateurs du poste reste le moyen de changer un rôle localement. Un changement local est remplacé par le rôle Cloud à la prochaine connexion Cloud de la personne.
+
+Point relevé, non traité : l'enrôlement réactive un compte local désactivé (`is_active = 1`). Ce comportement est antérieur à cette décision.
+
+Vérification :
+- `tests/unit/security/tenant-isolation-hardening.test.ts` (B12) :
+  - rétrogradation appliquée quand un autre administrateur actif existe, et tracée ;
+  - dernier administrateur conservé, et tracé ;
+  - un administrateur désactivé ne compte pas ;
+  - promotion d'un opérateur appliquée, et tracée.
+- `tests/unit/phase2-enrollment-license-migration.test.ts` (3.6) : à l'enrôlement, un administrateur est rétrogradé si un autre administrateur actif existe, et conservé s'il est le dernier.

@@ -295,6 +295,30 @@ describe('Phase 2 : Enrollment, License Management & SQLite Migration', () => {
         expect(localUser()).toBeUndefined();
       });
 
+      describe('3.6 D-M6-4 : rôle Cloud appliqué à un compte local existant', () => {
+        const seedLocalAdmin = () => {
+          db.prepare("DELETE FROM users WHERE id IN ('cloud-enrol-1', 'autre-admin-enrol')").run();
+          db.prepare(`INSERT INTO users (id, username, email, password, name, role, is_active, tenant_id)
+            VALUES ('cloud-enrol-1', 'poste@enrol.test', 'poste@enrol.test', 'hash', 'Poste', 'admin', 1, 'tenant-enrol')`).run();
+        };
+
+        it('administrateur local, rôle Cloud « user », autre administrateur actif : rétrogradé', async () => {
+          seedLocalAdmin();
+          db.prepare(`INSERT INTO users (id, username, email, password, name, role, is_active, tenant_id)
+            VALUES ('autre-admin-enrol', 'autre@enrol.test', 'autre@enrol.test', 'hash', 'Autre', 'admin', 1, 'tenant-enrol')`).run();
+          const res = await enroll();
+          expect(res.role).toBe('user');
+          expect(localUser()?.role).toBe('user');
+        });
+
+        it("administrateur local, rôle Cloud « user », dernier administrateur actif de l'organisation : reste administrateur", async () => {
+          seedLocalAdmin();
+          const res = await enroll();
+          expect(res.role).toBe('admin');
+          expect(localUser()?.role).toBe('admin');
+        });
+      });
+
       it('3.5 [contrôle positif] ancienne orthographe « operateur » : poste enrôlé avec le rôle opérateur', async () => {
         cloud.profile = { ...cloud.profile!, role: 'operateur' };
         const res = await enroll();

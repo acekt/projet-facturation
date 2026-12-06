@@ -14,6 +14,7 @@ import { resolveActiveTenantId, reconcileLocalTenantId } from "@/lib/api/tenant"
 import { encryptSecret } from "@/lib/crypto/secretStore";
 import { verifyCloudIdentity } from "@/lib/auth/cloudIdentity";
 import { normalizeCloudRole, isPlatformAdminRoleName, UNRECOGNIZED_CLOUD_ROLE_ERROR } from "@/lib/auth/cloudRole";
+import { resolveLocalRoleFromCloud } from "@/lib/auth/localRoleFromCloud";
 import { isCloudSyncEnabled } from "@/lib/cloud/cloudSyncPreference";
 import type { ActionResponse } from '@/lib/types/api';
 import { logger } from "@/lib/logger";
@@ -540,10 +541,15 @@ export async function syncSupabaseSession(supabaseUser: {
 
     const existing = db.prepare('SELECT id, role, name, tenant_id, force_password_change, is_active, deletedAt FROM users WHERE id = ? OR LOWER(email) = ? OR LOWER(username) = ?').get(verified.userId, cleanEmail, cleanEmail) as { id: string; role: string; name: string; tenant_id?: string | null; force_password_change?: number; is_active?: number; deletedAt?: string | null } | undefined;
 
-    // Un administrateur LOCAL n'est jamais rétrogradé par une connexion Cloud (la rétrogradation se fait dans la
-    // gestion des utilisateurs du Desktop) : on évite qu'un profil Cloud créé avec le rôle par défaut prive
-    // l'entreprise de son administrateur. Cette information vient de la base locale, jamais de l'appelant.
-    const resolvedRole: 'admin' | 'user' = cloudRole === 'admin' || existing?.role === 'admin' ? 'admin' : 'user';
+    // D-M6-4 (2026-12-06) : le rôle Cloud fait foi, sauf pour le dernier administrateur actif de l'organisation
+    // sur ce poste, qui n'est jamais rétrogradé (lib/auth/localRoleFromCloud.ts). Le rôle local actuel vient de
+    // la base locale, jamais de l'appelant.
+    const { role: resolvedRole, keptLastAdmin } = resolveLocalRoleFromCloud(db, {
+      userId: existing?.id || verified.userId,
+      tenantId: effectiveTenantId,
+      currentRole: existing?.role,
+      cloudRole,
+    });
 
     if (existing && (existing.is_active === 0 || existing.deletedAt)) {
       return { success: false, error: "Compte inactif. Veuillez contacter votre administrateur." };
@@ -590,6 +596,13 @@ export async function syncSupabaseSession(supabaseUser: {
             password = COALESCE(?, password)
         WHERE id = ?
       `).run(resolvedRole, displayName, effectiveTenantId || null, passwordHash, existing.id);
+
+      const previousRole = (existing.role || '').toLowerCase().trim();
+      if (previousRole !== resolvedRole) {
+        logAuditAsync("UPDATE", "user", existing.id, `Rôle mis à jour depuis le profil Cloud : ${previousRole || '(vide)'} → ${resolvedRole}`, existing.id, displayName, effectiveTenantId);
+      } else if (keptLastAdmin) {
+        logAuditAsync("UPDATE", "user", existing.id, "Rôle Cloud « user » non appliqué : dernier administrateur actif de l'organisation sur ce poste", existing.id, displayName, effectiveTenantId);
+      }
     }
 
     const sessionData = JSON.stringify({
