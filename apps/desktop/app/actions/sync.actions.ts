@@ -1,10 +1,16 @@
 "use server";
 
+import bcrypt from 'bcryptjs';
+import db from '@/lib/db';
 import { getSession } from '@/lib/api/auth';
 import {
   getActionSyncLockState,
   getCloudSyncLockState,
+  getCloudSyncStatus,
+  provisionCloudAccount,
+  recordSyncOutcome,
   SYNC_COOLDOWN_MS,
+  type CloudSyncStatus,
   syncWithCloud,
   type SyncReport,
 } from '@/lib/sync/CloudSyncService';
@@ -91,17 +97,70 @@ export async function runCloudSync(
       const finishedAt = Date.now();
       lastSyncTimestamp = finishedAt;
       actionLock.lastSyncTimestamp = finishedAt;
+      recordSyncOutcome(null);
     }
     return { success: true, data: report };
   } catch (error: unknown) {
+    const message = getErrorMessage(error, 'Échec de la synchronisation');
     if (syncExecuted) {
       const finishedAt = Date.now();
       lastSyncTimestamp = finishedAt;
       actionLock.lastSyncTimestamp = finishedAt;
+      recordSyncOutcome(message);
     }
-    return { success: false, error: getErrorMessage(error, 'Échec de la synchronisation') };
+    return { success: false, error: message };
   } finally {
     isSyncRunning = false;
     actionLock.isSyncRunning = false;
   }
+}
+
+/** Dernière synchronisation et dernière erreur, pour la carte « Synchronisation Cloud » (audit 24/12, D13). */
+export async function getCloudSyncStatusAction(): Promise<ActionResponse<CloudSyncStatus>> {
+  const session = await getSession();
+  if (!session || !session.userId) return { success: false, error: 'Non authentifié' };
+  return { success: true, data: getCloudSyncStatus() };
+}
+
+/**
+ * Audit 24/12 (D9) : la synchronisation activée APRÈS la configuration initiale ne créait jamais le compte Cloud
+ * (seul le setup le faisait) ; la connexion Cloud échouait en silence à chaque ouverture de session.
+ * Appelée par l'écran de connexion quand la connexion Cloud est refusée pour un administrateur : crée le compte
+ * Cloud avec les identifiants locaux vérifiés, puis rattache l'organisation (premier rattachement uniquement).
+ */
+export async function ensureCloudAccountAction(password: string): Promise<ActionResponse<{ status: 'done' | 'queued' }>> {
+  if (!isCloudSyncEnabled()) return { success: false, error: 'Synchronisation Cloud désactivée sur ce poste.' };
+  const session = await getSession();
+  if (!session || !session.userId) return { success: false, error: 'Non authentifié' };
+  if (String(session.role || '').toLowerCase() !== 'admin') {
+    return { success: false, error: "Compte Cloud introuvable : demandez à un administrateur de vous inviter depuis l'écran Utilisateurs." };
+  }
+
+  const user = db.prepare('SELECT email, name, phone, password FROM users WHERE id = ? AND deletedAt IS NULL').get(session.userId) as
+    | { email?: string; name?: string; phone?: string | null; password?: string }
+    | undefined;
+  if (!user?.email || !user.password || !(await bcrypt.compare(String(password || ''), user.password))) {
+    return { success: false, error: 'Identifiants locaux invalides.' };
+  }
+
+  // Un poste déjà synchronisé appartient à une organisation Cloud existante : un nouvel administrateur doit y être
+  // invité, jamais créer une seconde organisation (les données du poste y seraient ré-étiquetées).
+  const alreadyAttached = db.prepare("SELECT 1 FROM sync_meta WHERE key = 'last_sync_at' OR key LIKE 'pull:%' LIMIT 1").get();
+  if (alreadyAttached) {
+    return { success: false, error: "Ce poste est déjà rattaché à une organisation Cloud : demandez à un administrateur d'inviter ce compte depuis l'écran Utilisateurs." };
+  }
+
+  const settings = db.prepare('SELECT companyName FROM settings WHERE id = 1').get() as { companyName?: string } | undefined;
+  const result = await provisionCloudAccount({
+    email: user.email,
+    password,
+    name: user.name || user.email.split('@')[0],
+    phone: user.phone || null,
+    companyName: settings?.companyName || 'Mon entreprise',
+    localTenantId: session.tenantId ?? null,
+  });
+  if (result.status === 'queued') {
+    recordSyncOutcome("Compte Cloud non créé (réseau indisponible ou confirmation e-mail requise) : nouvel essai à la prochaine connexion.");
+  }
+  return { success: true, data: { status: result.status } };
 }

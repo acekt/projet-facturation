@@ -27,6 +27,9 @@ export const SYNC_TABLES: SyncTableConfig[] = [
   { local: 'credit_notes', remote: 'credit_notes', remotePk: 'id' },
   { local: 'credit_note_items', remote: 'credit_note_items', remotePk: 'id' },
   { local: 'audit_logs', remote: 'audit_logs', remotePk: 'id' },
+  // Audit 24/12 (D10, migration 20261224120000) : le livre des comptes est partagé entre les postes.
+  // Les mouvements de stock restent locaux (stock propre au poste, voir ADR-0103).
+  { local: 'ledger_entries', remote: 'ledger_entries', remotePk: 'id' },
 ];
 
 const NOW_ISO = `strftime('%Y-%m-%dT%H:%M:%fZ','now')`;

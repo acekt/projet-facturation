@@ -402,6 +402,7 @@ export function LedgerEntryDialog({
                           type="button"
                           variant="outline"
                           size="icon"
+                          aria-label="Régénérer la référence"
                           title="Régénérer la référence"
                           onClick={() =>
                             field.onChange(
@@ -472,6 +473,7 @@ export function LedgerEntryDialog({
                     type="button"
                     variant="ghost"
                     size="icon"
+                    aria-label="Retirer le justificatif"
                     onClick={() => form.setValue("proofImage", null)}
                     className="h-8 w-8 text-muted-foreground hover:text-destructive shrink-0"
                   >

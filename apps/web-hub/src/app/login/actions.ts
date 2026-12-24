@@ -22,7 +22,15 @@ function translateAuthError(errorMessage?: string): string {
   return errorMessage;
 }
 
-export async function login(formData: FormData) {
+export interface LoginState {
+  message: string | null;
+}
+
+/**
+ * Audit 24/12 (H9) : l'échec renvoie le message sans recharger la page (l'adresse saisie n'est plus effacée),
+ * et le succès mène directement à l'écran MFA attendu (l'adresse restait « / » sur l'écran de vérification).
+ */
+export async function login(_prev: LoginState, formData: FormData): Promise<LoginState> {
   const supabase = await createClient();
 
   const email = (formData.get("email") as string || "").trim();
@@ -34,11 +42,14 @@ export async function login(formData: FormData) {
   });
 
   if (error) {
-    const translated = translateAuthError(error.message);
-    return redirect("/login?message=" + encodeURIComponent(translated));
+    return { message: translateAuthError(error.message) };
   }
 
+  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   revalidatePath("/", "layout");
+  if (aal?.currentLevel !== "aal2") {
+    redirect(aal?.nextLevel === "aal2" ? "/mfa/verify" : "/mfa/enroll");
+  }
   redirect("/");
 }
 

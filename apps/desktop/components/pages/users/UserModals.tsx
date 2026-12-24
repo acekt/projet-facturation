@@ -141,6 +141,7 @@ export function UserModals({
             <Button
               variant="ghost"
               size="icon"
+              aria-label="Copier"
               className="absolute right-2"
               onClick={() => {
                 navigator.clipboard.writeText(tempPassword)

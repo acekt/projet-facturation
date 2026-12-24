@@ -111,6 +111,7 @@ export function StatusBadge({
   amount,
   paidAmount,
   remainingAmount,
+  creditedAmount,
   label,
   className,
 }: StatusBadgeProps) {
@@ -126,7 +127,9 @@ export function StatusBadge({
     paidAmount !== undefined &&
     remainingAmount !== undefined
   ) {
-    text = `Partiel — Payé: ${formatCurrency(paidAmount)} | Reste: ${formatCurrency(remainingAmount)}`;
+    text = creditedAmount && creditedAmount > 0
+      ? `Partiel — Payé: ${formatCurrency(paidAmount)} · Avoir: ${formatCurrency(creditedAmount)} | Reste: ${formatCurrency(remainingAmount)}`
+      : `Partiel — Payé: ${formatCurrency(paidAmount)} | Reste: ${formatCurrency(remainingAmount)}`;
   } else if (variant === "invoice-unpaid" && remainingAmount !== undefined) {
     text = `Non payé — Reste: ${formatCurrency(remainingAmount)}`;
   }

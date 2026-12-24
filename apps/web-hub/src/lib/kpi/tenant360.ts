@@ -115,7 +115,7 @@ async function fetchTenantsListRaw(): Promise<TenantListItem[]> {
     name: t.name,
     status: (t.status || "active").toLowerCase() as any,
     planCode: t.plans?.code || "starter",
-    planName: t.plans?.name || "Plan Starter",
+    planName: t.plans?.name || "Aucun plan",
     priceXaf: Number(t.plans?.price_xaf || 0),
     country: t.country || "Cameroun",
     licenseExpiresAt: t.license_expires_at,

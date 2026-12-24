@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
 import { ShieldCheck, Loader2, Copy, Check, ArrowRight, QrCode } from "lucide-react";
@@ -31,12 +31,30 @@ export default function MfaEnrollPage() {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Audit 24/12 (H3) : l'effet s'exécutait deux fois (double montage, rechargement) et chaque passage créait un
+  // facteur ; le second échouait (500), puis chaque visite suivante renvoyait 422 « mfa_factor_name_conflict »
+  // car les facteurs non vérifiés n'étaient jamais supprimés et le nom ne changeait qu'une fois par jour.
+  const enrollStartedRef = useRef(false);
+
   useEffect(() => {
+    if (enrollStartedRef.current) return;
+    enrollStartedRef.current = true;
+
     async function startEnrollment() {
       try {
+        const { data: factors } = await supabase.auth.mfa.listFactors();
+        if ((factors?.totp ?? []).some((f) => f.status === "verified")) {
+          // Un facteur est déjà vérifié : il faut le saisir, pas en créer un autre.
+          router.replace("/mfa/verify");
+          return;
+        }
+        for (const stale of (factors?.all ?? []).filter((f) => f.factor_type === "totp" && f.status === "unverified")) {
+          await supabase.auth.mfa.unenroll({ factorId: stale.id });
+        }
+
         const { data, error: enrollError } = await supabase.auth.mfa.enroll({
           factorType: "totp",
-          friendlyName: `Superadmin-${new Date().toISOString().slice(0, 10)}`,
+          friendlyName: `Superadmin-${new Date().toISOString().replace(/[:.]/g, "-")}`,
           issuer: "Facturier Hub",
         });
 
@@ -60,7 +78,7 @@ export default function MfaEnrollPage() {
     }
 
     startEnrollment();
-  }, [supabase]);
+  }, [supabase, router]);
 
   const handleCopySecret = () => {
     if (secret) {

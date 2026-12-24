@@ -131,6 +131,25 @@ export function buildCancellationCreditNotePlan(invoice: DbInvoice, tenantId?: s
   return { items, totals };
 }
 
+/**
+ * Écart d'arrondi (audit 24/12, D6) : un HT entier ne permet pas d'atteindre tous les TTC (la CSS et la TVA sont
+ * arrondies séparément). Un avoir « solde restant » pouvait ainsi laisser 1 FCFA dû, impossible à encaisser.
+ * Si l'avoir s'arrête à 1 FCFA du reste à couvrir, ce franc est absorbé dans la taxe la plus forte (TVA, sinon TPS,
+ * sinon CSS) pour que le détail reste cohérent (total = base taxable + TVA + TPS).
+ */
+export function absorbRoundingGap(
+  computed: { taxBase: number; tvaAmount: number; tpsAmount?: number | null; cssAmount: number; total: number },
+  remainingToCover: number
+): void {
+  const gap = Math.round(remainingToCover) - Math.round(computed.total);
+  if (gap !== 1 || computed.total <= 0) return;
+  if (computed.tvaAmount > 0) computed.tvaAmount += gap;
+  else if ((computed.tpsAmount ?? 0) > 0) computed.tpsAmount = (computed.tpsAmount ?? 0) + gap;
+  else if (computed.cssAmount > 0) { computed.cssAmount += gap; computed.taxBase += gap; }
+  else return;
+  computed.total += gap;
+}
+
 export const CreditNoteService = {
   /**
    * @param options.overrideTotals usage INTERNE uniquement (annulation d'une facture) : montants imposés
@@ -214,6 +233,8 @@ export const CreditNoteService = {
       const existingCNs = db.prepare(`SELECT COALESCE(SUM(total), 0) as totalCredited FROM credit_notes WHERE invoiceId = ? AND (deletedAt IS NULL OR deletedAt = '')${tf.sql}`).get(invoice.id, ...tf.params) as { totalCredited: number } | undefined;
       const totalAlreadyCredited = Math.round(existingCNs?.totalCredited || 0);
       const invoiceTotal = Math.round(invoice.total);
+
+      if (!options?.overrideTotals) absorbRoundingGap(computed, invoiceTotal - totalAlreadyCredited);
 
       if (totalAlreadyCredited + computed.total > invoiceTotal) {
         throw new CreditNoteServiceError(

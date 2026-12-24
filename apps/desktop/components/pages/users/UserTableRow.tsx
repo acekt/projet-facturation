@@ -147,6 +147,7 @@ export function UserTableRow({
               disabled={!Permissions.manageUsers(currentUser?.role)}
               variant="ghost"
               size="icon"
+              aria-label="Actions de l'utilisateur"
               className="h-8 w-8 text-muted-foreground hover:text-foreground"
             >
               <MoreVertical className="w-4 h-4" />

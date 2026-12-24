@@ -102,7 +102,8 @@ export function KpiCard({
     >
       <CardContent className="p-5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-muted-foreground truncate">
+          {/* Titre sur deux lignes au besoin (audit 24/12 : tronqué en « T. » / « Fl… » sur les grilles à 6 colonnes). */}
+          <span className="min-w-0 text-xs font-medium text-muted-foreground leading-tight break-words line-clamp-2" title={title}>
             {title}
           </span>
           <div className="flex items-center gap-2 shrink-0">

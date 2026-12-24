@@ -217,7 +217,7 @@ export function QuoteViews({
               <DataTableHeaderCell>Date</DataTableHeaderCell>
               <DataTableHeaderCell>Statut</DataTableHeaderCell>
               <DataTableHeaderCell align="right">Total</DataTableHeaderCell>
-              <DataTableHeaderCell align="right">Actions</DataTableHeaderCell>
+              <DataTableHeaderCell align="right" stickyEnd>Actions</DataTableHeaderCell>
             </DataTableRow>
           </DataTableHead>
           <DataTableBody>

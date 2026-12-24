@@ -24,6 +24,21 @@ export interface HubOverviewData {
     syncRuns: number;
     syncErrors: number;
   };
+  /** Organisations créées depuis le 1er du mois (UTC). */
+  tenantsCreatedThisMonth: number;
+  /**
+   * Tendance réelle des 7 derniers jours (audit 24/12, H1 : les graphiques étaient calculés à partir de
+   * coefficients fixes et de valeurs par défaut inventées). Chiffre d'affaires et encaissements : kpi_tenant_daily ;
+   * synchronisations : sync_runs.
+   */
+  trend: Array<{
+    date: string;
+    revenueXaf: number;
+    paidXaf: number;
+    documents: number;
+    syncRuns: number;
+    syncErrors: number;
+  }>;
   alerts: {
     totalOpen: number;
     critical: number;
@@ -51,6 +66,12 @@ async function fetchHubOverviewRaw(): Promise<HubOverviewData> {
   const supabase = createAdminClient();
 
   const todayIso = new Date().toISOString().slice(0, 10);
+  const trendDays = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setUTCDate(d.getUTCDate() - (6 - i));
+    return d.toISOString().slice(0, 10);
+  });
+  const monthStartIso = `${todayIso.slice(0, 7)}-01`;
 
   // Exécution parallèle sans waterfall des 4 requêtes Supabase Cloud
   const [
@@ -58,10 +79,12 @@ async function fetchHubOverviewRaw(): Promise<HubOverviewData> {
     { data: devicesData },
     { data: todayKpis },
     { data: alertsData },
+    { data: weekKpis },
+    { data: weekRuns },
   ] = await Promise.all([
     supabase
       .from("tenants")
-      .select("id, status, plan_id, plans(price_xaf)"),
+      .select("id, status, plan_id, created_at, plans(price_xaf)"),
     supabase
       .from("sync_devices")
       .select("device_id, last_seen_at, last_status"),
@@ -73,6 +96,14 @@ async function fetchHubOverviewRaw(): Promise<HubOverviewData> {
       .from("alerts")
       .select("id, severity, status")
       .eq("status", "open"),
+    supabase
+      .from("kpi_tenant_daily")
+      .select("metric_date, documents_created, total_revenue_xaf, total_paid_xaf")
+      .gte("metric_date", trendDays[0]),
+    supabase
+      .from("sync_runs")
+      .select("started_at, error_count")
+      .gte("started_at", `${trendDays[0]}T00:00:00Z`),
   ]);
 
   const tenants = {
@@ -129,6 +160,32 @@ async function fetchHubOverviewRaw(): Promise<HubOverviewData> {
     todayMetrics.syncErrors += k.sync_errors_count || 0;
   });
 
+  const trend = trendDays.map((date) => ({ date, revenueXaf: 0, paidXaf: 0, documents: 0, syncRuns: 0, syncErrors: 0 }));
+  const byDate = new Map(trend.map((t) => [t.date, t]));
+  weekKpis?.forEach((k: any) => {
+    const t = byDate.get(String(k.metric_date).slice(0, 10));
+    if (!t) return;
+    t.revenueXaf += Number(k.total_revenue_xaf) || 0;
+    t.paidXaf += Number(k.total_paid_xaf) || 0;
+    t.documents += Number(k.documents_created) || 0;
+  });
+  weekRuns?.forEach((r: any) => {
+    const t = byDate.get(String(r.started_at).slice(0, 10));
+    if (!t) return;
+    t.syncRuns += 1;
+    if ((Number(r.error_count) || 0) > 0) t.syncErrors += 1;
+  });
+  // Synchronisations du jour lues en temps réel (sync_runs) : kpi_tenant_daily n'est consolidé qu'une fois par jour.
+  const todayTrend = byDate.get(todayIso);
+  if (todayTrend) {
+    todayMetrics.syncRuns = todayTrend.syncRuns;
+    todayMetrics.syncErrors = todayTrend.syncErrors;
+  }
+
+  const tenantsCreatedThisMonth = (tenantsData || []).filter(
+    (t: any) => t.created_at && String(t.created_at).slice(0, 10) >= monthStartIso
+  ).length;
+
   const alerts = {
     totalOpen: alertsData?.length || 0,
     critical: 0,
@@ -145,6 +202,8 @@ async function fetchHubOverviewRaw(): Promise<HubOverviewData> {
     mrrEstimateXaf,
     fleet,
     todayMetrics,
+    tenantsCreatedThisMonth,
+    trend,
     alerts,
   };
 }

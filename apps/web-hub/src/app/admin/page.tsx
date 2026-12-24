@@ -46,39 +46,37 @@ async function OverviewContent() {
     getFleetDevices(),
   ]);
 
-  // Données de tendance sur 7 jours (synthèse consolidée)
-  const revenueChartData = [
-    { date: "Lun", revenue: overview.todayMetrics.revenueXaf * 0.7, paid: overview.todayMetrics.revenueXaf * 0.5 },
-    { date: "Mar", revenue: overview.todayMetrics.revenueXaf * 0.85, paid: overview.todayMetrics.revenueXaf * 0.65 },
-    { date: "Mer", revenue: overview.todayMetrics.revenueXaf * 0.9, paid: overview.todayMetrics.revenueXaf * 0.8 },
-    { date: "Jeu", revenue: overview.todayMetrics.revenueXaf * 1.1, paid: overview.todayMetrics.revenueXaf * 0.95 },
-    { date: "Ven", revenue: overview.todayMetrics.revenueXaf * 1.3, paid: overview.todayMetrics.revenueXaf * 1.05 },
-    { date: "Sam", revenue: overview.todayMetrics.revenueXaf * 0.6, paid: overview.todayMetrics.revenueXaf * 0.4 },
-    { date: "Aujourd'hui", revenue: overview.todayMetrics.revenueXaf || 1250000, paid: (overview.todayMetrics.revenueXaf || 1250000) * 0.82 },
-  ];
-
-  const syncChartData = [
-    { day: "J-6", success: Math.max(overview.fleet.totalDevices * 4, 12), errors: 0 },
-    { day: "J-5", success: Math.max(overview.fleet.totalDevices * 5, 15), errors: 1 },
-    { day: "J-4", success: Math.max(overview.fleet.totalDevices * 4, 11), errors: 0 },
-    { day: "J-3", success: Math.max(overview.fleet.totalDevices * 6, 18), errors: 0 },
-    { day: "J-2", success: Math.max(overview.fleet.totalDevices * 5, 14), errors: 2 },
-    { day: "Hier", success: Math.max(overview.fleet.totalDevices * 6, 19), errors: 0 },
-    { day: "Aujourd'hui", success: overview.todayMetrics.syncRuns || 8, errors: overview.todayMetrics.syncErrors || 0 },
-  ];
+  // Audit 24/12 (H1) : tendances réelles des 7 derniers jours (kpi_tenant_daily et sync_runs), sans coefficient
+  // ni valeur par défaut. Les jours sans donnée valent 0.
+  const dayLabel = (iso: string) =>
+    iso === new Date().toISOString().slice(0, 10)
+      ? "Aujourd'hui"
+      : new Date(`${iso}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit" });
+  const revenueChartData = overview.trend.map((t) => ({ date: dayLabel(t.date), revenue: t.revenueXaf, paid: t.paidXaf }));
+  const syncChartData = overview.trend.map((t) => ({
+    day: dayLabel(t.date),
+    success: Math.max(0, t.syncRuns - t.syncErrors),
+    errors: t.syncErrors,
+  }));
+  const syncRunsToday = overview.todayMetrics.syncRuns;
+  const syncErrorsToday = overview.todayMetrics.syncErrors;
+  const syncSuccessRate = syncRunsToday > 0 ? Math.round(((syncRunsToday - syncErrorsToday) / syncRunsToday) * 100) : null;
 
   return (
     <div className="space-y-6">
       {/* Grille des 6 KPIs Clés */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4">
         <KpiCard
           title="Tenants SaaS"
           value={overview.tenants.total}
           badge={`${overview.tenants.active} actifs`}
           variant="indigo"
           icon={<Building2 className="h-4 w-4" />}
-          delta={{ value: "+2 ce mois", isPositive: true }}
-          sparklineData={[overview.tenants.total - 3, overview.tenants.total - 2, overview.tenants.total - 1, overview.tenants.total]}
+          delta={{
+            value: `+${overview.tenantsCreatedThisMonth} ce mois`,
+            isPositive: overview.tenantsCreatedThisMonth > 0,
+            isNeutral: overview.tenantsCreatedThisMonth === 0,
+          }}
         />
 
         <KpiCard
@@ -86,8 +84,7 @@ async function OverviewContent() {
           value={formatMoney(overview.mrrEstimateXaf)}
           variant="emerald"
           icon={<DollarSign className="h-4 w-4" />}
-          delta={{ value: "+8.4%", isPositive: true, label: "vs m-1" }}
-          sparklineData={[overview.mrrEstimateXaf * 0.85, overview.mrrEstimateXaf * 0.92, overview.mrrEstimateXaf]}
+          description="Somme des plans des organisations actives"
         />
 
         <KpiCard
@@ -97,11 +94,15 @@ async function OverviewContent() {
           variant="blue"
           icon={<Laptop className="h-4 w-4" />}
           delta={{
-            value: overview.fleet.stale7d > 0 ? `${overview.fleet.stale7d} inactifs >7j` : "100% à jour",
-            isPositive: overview.fleet.stale7d === 0,
-            isNeutral: overview.fleet.stale7d > 0,
+            value:
+              overview.fleet.totalDevices === 0
+                ? "Aucun poste"
+                : overview.fleet.stale7d > 0
+                  ? `${overview.fleet.stale7d} inactifs >7j`
+                  : "Tous actifs <7j",
+            isPositive: overview.fleet.totalDevices > 0 && overview.fleet.stale7d === 0,
+            isNeutral: overview.fleet.totalDevices === 0 || overview.fleet.stale7d > 0,
           }}
-          sparklineData={[overview.fleet.totalDevices - 1, overview.fleet.totalDevices, overview.fleet.totalDevices]}
         />
 
         <KpiCard
@@ -110,20 +111,26 @@ async function OverviewContent() {
           variant="default"
           icon={<FileText className="h-4 w-4" />}
           description="Factures & devis créés"
-          sparklineData={[12, 19, 15, 24, overview.todayMetrics.documentsCreated || 18]}
+          sparklineData={overview.trend.map((t) => t.documents)}
         />
 
         <KpiCard
           title="Synchro (Jour)"
-          value={overview.todayMetrics.syncRuns || "En cours"}
-          variant="emerald"
-          badge={overview.todayMetrics.syncErrors === 0 ? "100%" : `${overview.todayMetrics.syncErrors} err`}
+          value={syncRunsToday}
+          variant={syncErrorsToday > 0 ? "amber" : "emerald"}
+          badge={syncSuccessRate === null ? undefined : `${syncSuccessRate}%`}
           icon={<ShieldCheck className="h-4 w-4" />}
           delta={{
-            value: overview.todayMetrics.syncErrors === 0 ? "Zéro incident" : `${overview.todayMetrics.syncErrors} échecs`,
-            isPositive: overview.todayMetrics.syncErrors === 0,
+            value:
+              syncRunsToday === 0
+                ? "Aucune synchro aujourd'hui"
+                : syncErrorsToday === 0
+                  ? "Aucun échec"
+                  : `${syncErrorsToday} échec(s)`,
+            isPositive: syncRunsToday > 0 && syncErrorsToday === 0,
+            isNeutral: syncRunsToday === 0,
           }}
-          sparklineData={[8, 12, 15, 14, 18]}
+          sparklineData={overview.trend.map((t) => t.syncRuns)}
         />
 
         <KpiCard

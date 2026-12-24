@@ -15,8 +15,13 @@ export function LoginForm({ initialMessage }: LoginFormProps) {
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [showPassword, setShowPassword] = React.useState(false);
-  const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [state, formAction, isSubmitting] = React.useActionState(login, { message: initialMessage || null });
   const [message, setMessage] = React.useState<string | null>(initialMessage || null);
+
+  React.useEffect(() => {
+    setMessage(state.message);
+    if (state.message) setPassword("");
+  }, [state]);
 
   // Nettoyer l'URL pour ne pas laisser le paramètre ?message=... persister
   React.useEffect(() => {
@@ -28,17 +33,17 @@ export function LoginForm({ initialMessage }: LoginFormProps) {
     }
   }, [initialMessage]);
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    if (isSubmitting) {
-      e.preventDefault();
-      return;
-    }
-    setIsSubmitting(true);
+  // Soumission manuelle : l'action de formulaire native réinitialise les champs ; l'adresse doit rester saisie.
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (isSubmitting) return;
     setMessage(null);
+    const data = new FormData(e.currentTarget);
+    React.startTransition(() => formAction(data));
   };
 
   return (
-    <form action={login} onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} className="space-y-4">
       <div className="space-y-1.5">
         <Label htmlFor="email" className="text-xs font-medium text-foreground">
           Adresse Email Superadmin

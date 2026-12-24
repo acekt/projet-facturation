@@ -68,6 +68,9 @@ export function CloudSyncRunner() {
 
       if (!res.success) {
         if (!silent) toast.error(`Synchronisation : ${res.error}`);
+        // Audit 24/12 (D13, D14) : licence, annonces et état de synchronisation relus même après un échec
+        // (organisation suspendue : la synchronisation est refusée mais l'état de licence a été mis à jour).
+        window.dispatchEvent(new Event("facturier:hub-refresh"));
         return;
       }
 
@@ -75,6 +78,9 @@ export function CloudSyncRunner() {
       if (r.status === "skipped") {
         return;
       }
+      // Audit 24/12 (D14) : bandeau d'annonce, licence et état de synchronisation relus après chaque cycle,
+      // et plus seulement au prochain rechargement de la page.
+      window.dispatchEvent(new Event("facturier:hub-refresh"));
 
       // Conflits de synchronisation (ADR-0089) : toujours signalés, même en synchronisation
       // silencieuse, mais une seule fois par nombre de conflits (pas de répétition toutes les 5 min).

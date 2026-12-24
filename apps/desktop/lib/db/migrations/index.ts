@@ -16,6 +16,7 @@ import { migration0011 } from './0011_smtp_from_email';
 import { migration0012 } from './0012_sync_conflicts';
 import { migration0013 } from './0013_settings_tenant_id';
 import { migration0014 } from './0014_normalize_document_statuses';
+import { migration0015 } from './0015_ledger_entries_sync';
 
 export const ALL_MIGRATIONS: Migration[] = [
   migration0001,
@@ -32,6 +33,7 @@ export const ALL_MIGRATIONS: Migration[] = [
   migration0012,
   migration0013,
   migration0014,
+  migration0015,
 ];
 
 /**

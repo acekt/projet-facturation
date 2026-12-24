@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TenantListItem } from "@/lib/kpi/tenant360";
@@ -33,9 +33,21 @@ import {
   DialogTitle,
 } from "@workspace/ui/components/dialog";
 import { Label } from "@workspace/ui/components/label";
+import { useToast } from "@/components/admin/toast-context";
 
-export function TenantsTable({ initialTenants }: { initialTenants: TenantListItem[] }) {
+export function TenantsTable({
+  initialTenants,
+  plans = [],
+}: {
+  initialTenants: TenantListItem[];
+  plans?: Array<{ id: string; name: string }>;
+}) {
   const router = useRouter();
+  const toast = useToast();
+  // Audit 24/12 (H8) : statut mis à jour aussitôt dans la liste (le rafraîchissement serveur arrive ensuite),
+  // et confirmation affichée ; la ligne restait sur l'ancien statut, sans aucun retour.
+  const [tenantsState, setTenantsState] = useState<TenantListItem[]>(initialTenants);
+  useEffect(() => setTenantsState(initialTenants), [initialTenants]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
@@ -51,7 +63,7 @@ export function TenantsTable({ initialTenants }: { initialTenants: TenantListIte
   const [toggleError, setToggleError] = useState<string | null>(null);
 
   // Filtrage local dynamique
-  const filteredTenants = initialTenants.filter((t) => {
+  const filteredTenants = tenantsState.filter((t) => {
     const matchesSearch =
       t.name.toLowerCase().includes(search.toLowerCase()) ||
       t.country.toLowerCase().includes(search.toLowerCase());
@@ -93,6 +105,12 @@ export function TenantsTable({ initialTenants }: { initialTenants: TenantListIte
     });
 
     if (res.success) {
+      const toggledId = tenantToToggle.id;
+      setTenantsState((prev) => prev.map((t) => (t.id === toggledId ? { ...t, status: newStatus } : t)));
+      toast.success(
+        newStatus === "suspended" ? "Entreprise suspendue" : "Entreprise réactivée",
+        `${tenantToToggle.name} : la décision s'applique au prochain cycle de synchronisation du poste.`
+      );
       setTenantToToggle(null);
       setToggleReason("");
       router.refresh();
@@ -355,7 +373,7 @@ export function TenantsTable({ initialTenants }: { initialTenants: TenantListIte
                   <Input
                     id="country"
                     name="country"
-                    defaultValue="Cameroun"
+                    defaultValue="Gabon"
                     className="bg-secondary/50 border-border rounded-xl text-xs text-foreground placeholder:text-muted-foreground focus-visible:ring-primary h-10"
                   />
                 </div>
@@ -369,7 +387,12 @@ export function TenantsTable({ initialTenants }: { initialTenants: TenantListIte
                     name="planId"
                     className="w-full h-10 rounded-xl bg-secondary/50 border border-border px-3 text-xs text-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                   >
-                    <option value="">Starter (Par défaut)</option>
+                    <option value="">Aucun plan</option>
+                    {plans.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

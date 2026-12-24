@@ -7,10 +7,16 @@ import { type Quote, type Invoice, type Settings, type CreditNote } from "@/lib/
 import { formatDate } from "@/lib/utils";
 import { amountInWordsFCFA } from "@/lib/utils/amount-in-words";
 import { pdfStyles as styles } from "@/components/pdf/pdf-styles";
+import { deriveCompanyCity } from "@/lib/constants/company";
+import { DEFAULT_COMPANY_LOGO_DATA_URI } from "@/lib/constants/company-logo";
 
 type DocumentData = Quote | Invoice | CreditNote;
 
-function formatCurrencyPDF(amount: number): string {
+/**
+ * Montant FCFA pour le PDF. Intl fr-FR sépare les milliers par U+202F (espace fine insécable) :
+ * absente des polices du PDF, elle s'imprimait « / ». On la remplace, comme U+00A0, par une espace.
+ */
+export function formatCurrencyPDF(amount: number): string {
   return (
     new Intl.NumberFormat("fr-FR", {
       style: "decimal",
@@ -18,11 +24,15 @@ function formatCurrencyPDF(amount: number): string {
       maximumFractionDigits: 0,
     })
       .format(Math.round(amount))
-      .replace(/\u00a0/g, " ") + " FCFA"
+      .replace(/[\u00a0\u202f]/g, " ") + " FCFA"
   );
 }
 
-function generateHash(doc: DocumentData, type: string): string {
+/**
+ * Empreinte interne du document (contrôle de cohérence local). Ce n'est PAS un code de certification
+ * fiscale : l'ancien préfixe « DGI-VAL » laissait croire à une validation par l'administration.
+ */
+export function generateHash(doc: DocumentData, type: string): string {
   const inputStr = `${type}-${doc.number || ""}-${doc.date || ""}-${doc.total || 0}`;
   let hash = 0;
   for (let i = 0; i < inputStr.length; i++) {
@@ -30,7 +40,7 @@ function generateHash(doc: DocumentData, type: string): string {
     hash = hash & hash;
   }
   const hexHash = Math.abs(hash).toString(16).toUpperCase().padStart(8, "0");
-  return `DGI-VAL-${hexHash.substring(0, 4)}-${hexHash.substring(4, 8)}-${(
+  return `Empreinte interne (non fiscale) : ${hexHash.substring(0, 4)}-${hexHash.substring(4, 8)}-${(
     Math.round(doc.total) % 997
   )
     .toString()
@@ -53,9 +63,7 @@ export const PDFDocument = ({
   const hash = generateHash(document, type);
   const docTypeLabel =
     type === "devis" ? "DEVIS" : type === "facture" ? "FACTURE" : "NOTE D'AVOIR";
-  const companyCity = settings.address
-    ? settings.address.split(",")[0]?.trim()
-    : "Libreville";
+  const companyCity = deriveCompanyCity(settings.address);
 
   const discount = "discount" in document ? Number((document as any).discount) || 0 : 0;
   const netHT = (document.taxBase ?? document.subtotal) - (document.cssAmount ?? 0);
@@ -84,13 +92,9 @@ export const PDFDocument = ({
         {/* ── 1. EN-TÊTE ── */}
         <View style={styles.header}>
           <View style={styles.logoSection}>
-            {settings.logo ? (
-              <Image src={settings.logo} style={styles.logo} />
-            ) : (
-              <View style={styles.logoPlaceholder}>
-                <Text style={styles.logoPlaceholderText}>LOGO</Text>
-              </View>
-            )}
+            {/* Sans logo importé : logo par défaut, comme l'aperçu des Paramètres et l'impression A4
+                (buildPrintHtml), et non plus un cadre « LOGO ». */}
+            <Image src={settings.logo || DEFAULT_COMPANY_LOGO_DATA_URI} style={styles.logo} />
             <View>
               <Text style={styles.companyName}>{settings.companyName || "ENTREPRISE"}</Text>
               {settings.legalForm && (

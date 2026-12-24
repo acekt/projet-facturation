@@ -1,13 +1,16 @@
 import { Suspense } from "react";
 import { getTenantsList } from "@/lib/kpi/tenant360";
+import { getPlansAndLicences } from "@/lib/kpi/licenceActions";
 import { TenantsTable } from "@/components/admin/tenants-table";
 import { Building2 } from "lucide-react";
 
 export const instant = false;
 
 async function TenantsLoader() {
-  const tenants = await getTenantsList();
-  return <TenantsTable initialTenants={tenants} />;
+  const [tenants, catalog] = await Promise.all([getTenantsList(), getPlansAndLicences()]);
+  // Audit 24/12 (H5) : le formulaire de création ne proposait qu'un faux « Starter » ; il liste les plans actifs.
+  const plans = catalog.plans.filter((p) => p.isActive).map((p) => ({ id: p.id, name: p.name }));
+  return <TenantsTable initialTenants={tenants} plans={plans} />;
 }
 
 function TenantsSkeleton() {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Radio, User, ShieldCheck, LogOut, ChevronDown } from "lucide-react";
+import { User, ShieldCheck, LogOut, ChevronDown } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { CommandPalette, CommandPaletteTrigger } from "./command-palette";
 import { AdminBreadcrumb } from "./breadcrumb";
@@ -42,16 +42,7 @@ export function AdminHeader({ user, logoutAction }: AdminHeaderProps = {}) {
 
           <div className="w-px h-5 bg-border hidden sm:block" />
 
-          {/* Badge Live Synchronisation */}
-          <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-accent/10 border border-accent/20 text-accent">
-            <Radio className="h-3 w-3 text-accent animate-pulse" />
-            <span className="text-[11px] font-medium font-mono">
-              Hub Synchro Actif
-            </span>
-          </div>
-
-          <div className="w-px h-5 bg-border hidden lg:block" />
-
+          {/* Audit 24/12 (H1) : badge « Hub Synchro Actif » retiré, il clignotait en permanence sans refléter aucun état. */}
           {/* Indicateur Isolation Tenant */}
           <span className="text-muted-foreground text-[11px] font-mono hidden xl:inline">
             Isolation: <span className="text-foreground font-semibold">Strict</span>

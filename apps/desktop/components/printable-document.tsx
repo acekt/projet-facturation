@@ -4,18 +4,6 @@ import * as React from "react"
 import { useStore, type Quote, type Invoice } from "@/lib/store"
 import { formatCurrency } from "@/lib/utils"
 
-function generateDocumentHash(doc: Quote | Invoice, type: string) {
-  const inputStr = `${type}-${doc.number || ''}-${doc.date || ''}-${doc.total || 0}-${doc.clientId || ''}-${doc.subtotal || 0}`;
-  let hash = 0;
-  for (let i = 0; i < inputStr.length; i++) {
-    const char = inputStr.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash = hash & hash;
-  }
-  const hexHash = Math.abs(hash).toString(16).toUpperCase().padStart(8, '0');
-  return `DGI-VAL-${hexHash.substring(0, 4)}-${hexHash.substring(4, 8)}-${(Math.round(doc.total || 0) % 997).toString().padStart(3, '0')}`;
-}
-
 interface PrintableDocumentProps {
   document: Quote | Invoice
   type: 'devis' | 'facture'

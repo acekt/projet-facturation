@@ -20,6 +20,7 @@ const TABLE_LABELS: Record<string, string> = {
   credit_notes: "Avoir",
   credit_note_items: "Ligne d'avoir",
   audit_logs: "Journal",
+  ledger_entries: "Écriture du livre des comptes",
 };
 
 const CONFLICT_LABELS: Record<string, string> = {

@@ -78,6 +78,8 @@ export function DataTableRow({
 
 export interface CellProps extends React.ComponentProps<"th"> {
   align?: "left" | "center" | "right"
+  /** En-tête de la colonne d'actions figée à droite (voir ActionsCell). */
+  stickyEnd?: boolean
 }
 
 export function DataTableHeaderCell({
@@ -85,6 +87,7 @@ export function DataTableHeaderCell({
   className,
   align = "left",
   scope = "col",
+  stickyEnd = false,
   ...props
 }: CellProps) {
   return (
@@ -94,6 +97,7 @@ export function DataTableHeaderCell({
         "px-3.5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap",
         align === "right" && "text-right",
         align === "center" && "text-center",
+        stickyEnd && "sticky right-0 z-[1] bg-slate-50 dark:bg-slate-900",
         className
       )}
       {...props}
@@ -224,7 +228,9 @@ export function ActionsCell({
   return (
     <td
       className={cn(
-        "px-3.5 py-2.5 text-sm align-middle text-right whitespace-nowrap",
+        // Colonne d'actions figée à droite (audit 24/12) : sur un écran de 1280 px, elle sortait de la zone visible
+        // dès qu'un libellé long (badge « Partiel — Payé… ») élargissait le tableau.
+        "px-3.5 py-2.5 text-sm align-middle text-right whitespace-nowrap sticky right-0 z-[1] bg-card shadow-[-6px_0_6px_-6px_rgba(15,23,42,0.18)]",
         className
       )}
       {...props}

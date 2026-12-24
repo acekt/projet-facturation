@@ -190,9 +190,10 @@ export const settingsSchema = z.object({
   accountNumber: z.string({ invalid_type_error: "Format invalide" }).max(255, "Le numéro de compte ne peut pas dépasser 255 caractères").nullable().optional(),
   swiftCode: z.string({ invalid_type_error: "Format invalide" }).max(255, "Le code SWIFT ne peut pas dépasser 255 caractères").nullable().optional(),
   iban: z.string({ invalid_type_error: "Format invalide" }).max(255, "L'IBAN ne peut pas dépasser 255 caractères").nullable().optional(),
-  tvaRate: z.coerce.number({ required_error: "La TVA est requise", invalid_type_error: "La TVA est requise" }).min(0),
-  tpsRate: z.coerce.number({ invalid_type_error: "Format invalide" }).min(0).nullable().optional(),
-  cssRate: z.coerce.number({ required_error: "La CSS est requise", invalid_type_error: "La CSS est requise" }).min(0),
+  // Un taux est un pourcentage : borné à 100 % (une TVA à 250 % était acceptée et enregistrée).
+  tvaRate: z.coerce.number({ required_error: "La TVA est requise", invalid_type_error: "La TVA est requise" }).min(0).max(100, "Le taux de TVA ne peut pas dépasser 100 %"),
+  tpsRate: z.coerce.number({ invalid_type_error: "Format invalide" }).min(0).max(100, "Le taux de TPS ne peut pas dépasser 100 %").nullable().optional(),
+  cssRate: z.coerce.number({ required_error: "La CSS est requise", invalid_type_error: "La CSS est requise" }).min(0).max(100, "Le taux de CSS ne peut pas dépasser 100 %"),
   sessionTimeout: z.coerce.number({ required_error: "Ce champ est requis", invalid_type_error: "Ce champ est requis" }).min(0),
   invoicePrefix: z.string({ required_error: "Ce champ est requis", invalid_type_error: "Ce champ est requis" })
     .min(1, "Le préfixe de facture est requis")
@@ -519,9 +520,9 @@ export const companySetupSchema = z.object({
   companyCode: z.string().min(1, "Le code entreprise est requis").max(255).default("FAC"),
   invoicePrefix: z.string().min(1, "Le préfixe facture est requis").max(255).default("FAC-"),
   quotePrefix: z.string().min(1, "Le préfixe devis est requis").max(255).default("DEV-"),
-  tvaRate: z.number().min(0).default(18.0),
-  cssRate: z.number().min(0).default(1.0),
-  tpsRate: z.number().min(0).default(9.5),
+  tvaRate: z.number().min(0).max(100).default(18.0),
+  cssRate: z.number().min(0).max(100).default(1.0),
+  tpsRate: z.number().min(0).max(100).default(9.5),
   mentionsLegales: z.string().max(5000).nullable().optional(),
 
   // Coordonnées bancaires

@@ -21,7 +21,7 @@ export function UpdateManager() {
   const [userDataPath, setUserDataPath] = React.useState<string>("");
   const [isElectron, setIsElectron] = React.useState<boolean>(false);
   const [status, setStatus] = React.useState<
-    'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error'
+    'idle' | 'checking' | 'available' | 'not-available' | 'unsupported' | 'downloading' | 'downloaded' | 'error'
   >('idle');
   const [updateInfo, setUpdateInfo] = React.useState<{ version?: string; releaseNotes?: string | null } | null>(null);
   const [progress, setProgress] = React.useState<number>(0);
@@ -66,8 +66,10 @@ export function UpdateManager() {
   }, []);
 
   const handleCheckForUpdates = async () => {
+    // Audit 24/12 (D11) : hors de l'application installée (navigateur, mode développement), aucune vérification
+    // n'a lieu ; l'écran affichait pourtant « version la plus récente ».
     if (!window.electron?.updater) {
-      setStatus('not-available');
+      setStatus('unsupported');
       return;
     }
 
@@ -79,7 +81,7 @@ export function UpdateManager() {
         setStatus('error');
         setErrorMessage(res.error);
       } else if (res.isDev) {
-        setStatus('not-available');
+        setStatus('unsupported');
       }
     } catch (e: unknown) {
       setStatus('error');
@@ -182,6 +184,13 @@ export function UpdateManager() {
             <div className="flex items-center gap-2 text-xs font-medium text-foreground bg-secondary/80 p-3 rounded-lg border border-border">
               <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
               <span>Vous disposez de la version la plus récente de Facturier (v{appVersion}).</span>
+            </div>
+          )}
+
+          {status === 'unsupported' && (
+            <div role="status" className="flex items-center gap-2 text-xs font-medium text-foreground bg-secondary/80 p-3 rounded-lg border border-border">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>Vérification impossible ici : les mises à jour ne sont vérifiées que dans l&apos;application Facturier installée.</span>
             </div>
           )}
 

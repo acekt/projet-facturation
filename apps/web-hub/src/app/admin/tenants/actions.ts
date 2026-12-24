@@ -19,7 +19,8 @@ export async function createTenantAction(formData: FormData): Promise<ActionResu
   const supabase = await createClient();
 
   const name = (formData.get("name") as string)?.trim();
-  const country = (formData.get("country") as string)?.trim() || "Cameroun";
+  // Audit 24/12 (H6) : pays par défaut Gabon (marché du produit), comme la base (migration 20261224120000).
+  const country = (formData.get("country") as string)?.trim() || "Gabon";
   const planId = (formData.get("planId") as string)?.trim() || null;
   const notes = (formData.get("notes") as string)?.trim() || null;
 

@@ -135,6 +135,11 @@ linux:
       arch:
         - x64
 
-# ── Publication désactivée (app offline, pas de mise à jour automatique) ──────
-# Pour activer les mises à jour auto, configurer electron-updater ici.
-# publish: null
+# ── Publication : GitHub Releases (mises à jour automatiques electron-updater) ──
+# Audit 24/12 (D11) : ce fichier prime sur la section « build » de package.json. La publication y était
+# commentée alors que package.json déclare GitHub : l'installateur était construit sans app-update.yml et
+# l'application installée ne pouvait vérifier aucune mise à jour. Même cible que package.json.
+publish:
+  - provider: github
+    owner: acekt
+    repo: projet-facturation

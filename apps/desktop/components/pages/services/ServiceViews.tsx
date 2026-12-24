@@ -62,7 +62,7 @@ export function ServiceViews({
               <DataTableHeaderCell>Catégorie</DataTableHeaderCell>
               <DataTableHeaderCell>Description</DataTableHeaderCell>
               <DataTableHeaderCell align="right">Prix unitaire</DataTableHeaderCell>
-              <DataTableHeaderCell align="right">Actions</DataTableHeaderCell>
+              <DataTableHeaderCell align="right" stickyEnd>Actions</DataTableHeaderCell>
             </DataTableRow>
           </DataTableHead>
           <DataTableBody>
@@ -98,7 +98,7 @@ export function ServiceViews({
                 <ActionsCell>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
+                      <Button variant="ghost" size="icon" aria-label="Actions du service" className="text-muted-foreground hover:text-foreground">
                         <MoreVertical className="w-4 h-4" />
                       </Button>
                     </DropdownMenuTrigger>
@@ -175,7 +175,7 @@ export function ServiceViews({
                   <div className="flex items-center gap-3 shrink-0">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
+                        <Button variant="ghost" size="icon" aria-label="Actions du service" className="text-muted-foreground hover:text-foreground">
                           <MoreVertical className="w-4 h-4" />
                         </Button>
                       </DropdownMenuTrigger>
@@ -246,7 +246,7 @@ export function ServiceViews({
                     </div>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
+                        <Button variant="ghost" size="icon" aria-label="Actions du service" className="text-muted-foreground hover:text-foreground">
                           <MoreVertical className="w-5 h-5" />
                         </Button>
                       </DropdownMenuTrigger>

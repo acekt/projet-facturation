@@ -180,7 +180,8 @@ export async function deleteClient(id: string): Promise<ActionResponse<boolean>>
       };
     }
 
-    db.prepare("UPDATE clients SET deletedAt = datetime('now'), status = 'inactive' WHERE id = ?").run(id);
+    // Filtre d'organisation ajouté à la mise à jour (audit 24/12) : la sélection était filtrée, pas l'écriture.
+    db.prepare(`UPDATE clients SET deletedAt = datetime('now'), status = 'inactive' WHERE id = ?${tf.sql}`).run(id, ...tf.params);
     logAudit('DELETE', 'client', id, `Client supprimé: ${client.name}`, session.userId, session.name || session.username || null, activeTenantId);
     
     return { success: true, data: true };

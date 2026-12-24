@@ -61,7 +61,11 @@ export function AnnouncementBanner() {
     refreshAnnouncements();
     const onRefresh = () => refreshAnnouncements(true);
     window.addEventListener("facturier:data-refresh", onRefresh);
-    return () => window.removeEventListener("facturier:data-refresh", onRefresh);
+    window.addEventListener("facturier:hub-refresh", onRefresh);
+    return () => {
+      window.removeEventListener("facturier:data-refresh", onRefresh);
+      window.removeEventListener("facturier:hub-refresh", onRefresh);
+    };
   }, [refreshAnnouncements]);
 
   const activeAnnouncement = announcements.find((a) => !dismissedIds.has(a.id));

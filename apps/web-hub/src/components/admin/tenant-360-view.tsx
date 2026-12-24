@@ -154,7 +154,7 @@ export function Tenant360View({ data }: { data: Tenant360Data }) {
             )}
 
             <Badge variant="outline" className="border-primary/20 text-primary bg-primary/5 font-mono text-xs">
-              Plan : {plan?.name || "Starter"}
+              Plan : {plan?.name || "Aucun plan"}
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground font-mono">
@@ -281,13 +281,18 @@ export function Tenant360View({ data }: { data: Tenant360Data }) {
                   <div className="space-y-1">
                     <span className="text-muted-foreground">Formule souscrite :</span>
                     <div className="font-medium text-primary font-mono">
-                      {plan?.name} ({plan?.priceXaf.toLocaleString("fr-FR")} XAF/{plan?.billingPeriod === "monthly" ? "mois" : "an"})
+                      {/* Audit 24/12 (H5) : sans plan, la vue affichait « ( XAF/an) » et « utilisateurs max • postes max ». */}
+                      {plan
+                        ? `${plan.name} (${plan.priceXaf.toLocaleString("fr-FR")} XAF/${plan.billingPeriod === "monthly" ? "mois" : "an"})`
+                        : "Aucun plan attribué"}
                     </div>
                   </div>
                   <div className="space-y-1">
                     <span className="text-muted-foreground">Quotas autorisés :</span>
                     <div className="font-medium text-foreground">
-                      {plan?.maxUsers} utilisateurs max • {plan?.maxDevices} postes max
+                      {plan
+                        ? `${plan.maxUsers ?? "∞"} utilisateurs max • ${plan.maxDevices ?? "∞"} postes max`
+                        : "Non définis (aucun plan)"}
                     </div>
                   </div>
                   <div className="space-y-1">

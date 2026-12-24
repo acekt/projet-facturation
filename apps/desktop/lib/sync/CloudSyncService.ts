@@ -114,6 +114,42 @@ function setMeta(key: string, value: string) {
   db.prepare('INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
 }
 
+/**
+ * Audit 24/12 (D9, D13) : les synchronisations automatiques sont silencieuses ; une erreur (session Cloud absente,
+ * organisation suspendue, licence expirée…) n'était visible nulle part et Paramètres > Système affichait
+ * « Aucun problème ». La dernière issue est conservée ici et affichée dans la carte « Synchronisation Cloud ».
+ */
+export function recordSyncOutcome(error: string | null): void {
+  try {
+    if (error) {
+      setMeta('last_sync_error', error.slice(0, 500));
+      setMeta('last_sync_error_at', new Date().toISOString());
+    } else {
+      db.prepare("DELETE FROM sync_meta WHERE key IN ('last_sync_error', 'last_sync_error_at')").run();
+    }
+  } catch {
+    // sync_meta absente (base non migrée) : rien à enregistrer
+  }
+}
+
+export interface CloudSyncStatus {
+  lastSyncAt: string | null;
+  lastError: string | null;
+  lastErrorAt: string | null;
+}
+
+export function getCloudSyncStatus(): CloudSyncStatus {
+  try {
+    return {
+      lastSyncAt: getMeta('last_sync_at'),
+      lastError: getMeta('last_sync_error'),
+      lastErrorAt: getMeta('last_sync_error_at'),
+    };
+  } catch {
+    return { lastSyncAt: null, lastError: null, lastErrorAt: null };
+  }
+}
+
 export interface CompositeCursor {
   ts: string;
   id: string;
@@ -391,6 +427,13 @@ async function resolveContext(sb: SupabaseClient, accessToken: string, local: Lo
     }
   }
 
+  // Audit 24/12 (D14) : le canal Hub (annonces) est lu AVANT de refuser la synchronisation, sinon une entreprise
+  // suspendue ou expirée ne recevait plus aucune annonce, justement quand le Hub doit la prévenir.
+  if (tenantData?.status === 'suspended' || tenantData?.status === 'expired') {
+    const hubReport: SyncReport = { status: 'completed', tenantId: cloudTenantId, pushed: 0, pulled: 0, deleted: 0, skipped: 0, errors: [] };
+    await withTimeout(pullHubChannel(sb, cloudTenantId, hubReport), timeouts.requestMs, 'canal Hub').catch(() => {});
+  }
+
   if (tenantData?.status === 'suspended') {
     throw new Error(
       "Synchronisation suspendue : l'accès cloud de votre entreprise a été suspendu par l'administrateur du Hub."
@@ -483,15 +526,23 @@ async function pushTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: str
 
   // Colonnes SQLite locales absentes du schéma Supabase distant déployé
   const LOCAL_ONLY_COLUMNS: Record<string, Set<string>> = {
-    settings: new Set(['logo_path', 'logo_sha256', 'logoPath', 'logoSha256']),
+    // Audit 24/12 (D7) : la configuration SMTP est propre au poste et n'existe pas dans tenant_settings (Cloud).
+    // L'envoyer faisait refuser TOUTE la ligne (« Could not find the 'smtp_host' column ») à chaque cycle.
+    settings: new Set([
+      'logo_path', 'logo_sha256', 'logoPath', 'logoSha256',
+      'smtpHost', 'smtpPort', 'smtpUser', 'smtpSecure', 'smtpFromEmail',
+      'smtp_host', 'smtp_port', 'smtp_user', 'smtp_secure', 'smtp_from_email',
+    ]),
     clients: new Set(['nif', 'rccm']),
+    // updatedAt (local) deviendrait « updated_at » et entrerait en collision avec la colonne de synchronisation ;
+    // le justificatif (image base64) reste sur le poste.
+    ledger_entries: new Set(['updatedAt', 'proofImage', 'proof_image', 'hasProofImage', 'has_proof_image']),
     quotes: new Set(['dueDate', 'due_date']),
     invoices: new Set(['validUntil', 'valid_until']),
     credit_note_items: new Set(['deletedAt', 'deleted_at', 'serviceId', 'service_id']),
     invoice_items: new Set(['deletedAt', 'deleted_at', 'serviceId', 'service_id']),
     quote_items: new Set(['deletedAt', 'deleted_at', 'serviceId', 'service_id']),
     services: new Set(['trackStock', 'stockQuantity', 'minStockAlert', 'stockItemName', 'unit', 'applyCss', 'applyTps', 'applyTva', 'proofImage', 'track_stock', 'stock_quantity', 'min_stock_alert', 'stock_item_name', 'apply_css', 'apply_tps', 'apply_tva', 'proof_image']),
-    ledger_entries: new Set(['proofImage', 'proof_image', 'hasProofImage', 'has_proof_image']),
   };
 
   const dataCols = cols.filter((c) => {

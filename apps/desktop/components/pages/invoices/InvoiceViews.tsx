@@ -113,7 +113,7 @@ export function getPaymentBadge(invoice: Invoice, creditNotes?: CreditNote[]) {
     return <StatusBadge variant="invoice-paid" amount={ps.paid + ps.credited} />;
   }
   if (ps.status === "partial") {
-    return <StatusBadge variant="invoice-partial" paidAmount={ps.paid + ps.credited} remainingAmount={ps.remaining} />;
+    return <StatusBadge variant="invoice-partial" paidAmount={ps.paid} creditedAmount={ps.credited} remainingAmount={ps.remaining} />;
   }
   return <StatusBadge variant="invoice-unpaid" remainingAmount={ps.remaining} />;
 }
@@ -269,7 +269,7 @@ export function InvoiceViews({
             <DataTableHeaderCell>Date</DataTableHeaderCell>
             <DataTableHeaderCell>Statut</DataTableHeaderCell>
             <DataTableHeaderCell align="right">Total</DataTableHeaderCell>
-            <DataTableHeaderCell align="right">Actions</DataTableHeaderCell>
+            <DataTableHeaderCell align="right" stickyEnd>Actions</DataTableHeaderCell>
           </DataTableRow>
         </DataTableHead>
         <DataTableBody>

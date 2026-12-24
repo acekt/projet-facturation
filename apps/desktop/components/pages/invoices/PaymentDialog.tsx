@@ -201,6 +201,7 @@ export function PaymentDialog({
                 type="button"
                 variant="outline"
                 size="icon"
+                aria-label="Générer une nouvelle référence automatique"
                 title="Générer une nouvelle référence automatique"
                 disabled={isSubmitting}
                 onClick={() =>

@@ -315,7 +315,7 @@ export function StockPage() {
               <DataTableHeaderCell className="py-2">Unité</DataTableHeaderCell>
               <DataTableHeaderCell align="right" className="py-2">Prix unitaire</DataTableHeaderCell>
               <DataTableHeaderCell align="right" className="py-2">Valorisation</DataTableHeaderCell>
-              <DataTableHeaderCell align="right" className="py-2">Actions</DataTableHeaderCell>
+              <DataTableHeaderCell align="right" stickyEnd className="py-2">Actions</DataTableHeaderCell>
             </DataTableRow>
           </DataTableHead>
           <DataTableBody>

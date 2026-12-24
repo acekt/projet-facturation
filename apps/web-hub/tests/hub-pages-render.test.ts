@@ -182,6 +182,7 @@ const mockSupabaseQueryChain = () => ({
       limit: vi.fn(() => chain),
       is: vi.fn(() => chain),
       eq: vi.fn(() => chain),
+      gte: vi.fn(() => chain),
       or: vi.fn(() => chain),
       ilike: vi.fn(() => chain),
       single: vi.fn(() => chain),
@@ -226,6 +227,9 @@ describe("Test d'Intégration Global de Tous les Modules du Hub Super Admin", ()
     expect(overview.mrrEstimateXaf).toBe(35000);
     expect(overview.fleet.totalDevices).toBe(1);
     expect(overview.fleet.activeLast24h).toBe(1);
+    // Audit 24/12 (H1) : tendance réelle sur 7 jours, jours sans donnée à 0 (plus de coefficient ni de valeur inventée).
+    expect(overview.trend).toHaveLength(7);
+    expect(overview.trend.every((t) => t.revenueXaf >= 0 && t.syncRuns >= 0)).toBe(true);
   });
 
   it("2. [H3] Module Tenants (/admin/tenants) : getTenantsList structure les fiches clients", async () => {

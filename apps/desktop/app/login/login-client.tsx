@@ -1,6 +1,7 @@
 "use client";
 
 import { loginUser, syncSupabaseSession } from "@/app/actions/auth.actions";
+import { ensureCloudAccountAction } from "@/app/actions/sync.actions";
 import { supabaseSession } from "@/lib/auth/supabaseSession";
 import { getErrorMessage } from "@/lib/utils/action-error";
 import * as React from "react";
@@ -136,11 +137,37 @@ export default function LoginClient() {
 
         // Connexion Supabase asynchrone non-bloquante pour la synchronisation Cloud,
         // uniquement si la synchronisation Cloud est activée sur ce poste (réglage du 2026-11-23).
-        void supabaseSession.ensureEnabled().then((cloudEnabled) => {
+        // Audit 24/12 (D9) : un refus n'est plus seulement journalisé. Pour un administrateur sans compte Cloud
+        // (synchronisation activée après le setup), le compte est créé puis la connexion Cloud est retentée ;
+        // sinon l'utilisateur est prévenu que la synchronisation ne tournera pas.
+        void supabaseSession.ensureEnabled().then(async (cloudEnabled) => {
           if (!cloudEnabled) return;
-          supabaseSession.login(cleanEmail, password).catch((cloudErr) => {
-            console.log("[Auth Desktop] Compte local pur ou synchronisation Cloud différée:", cloudErr?.message);
-          });
+          try {
+            await supabaseSession.login(cleanEmail, password);
+          } catch (cloudErr: any) {
+            const msg = String(cloudErr?.message || "");
+            const invalidCredentials = /invalid login credentials|invalid_credentials/i.test(msg) || cloudErr?.status === 400;
+            if (invalidCredentials) {
+              const created = await ensureCloudAccountAction(password).catch(() => null);
+              if (created?.success && created.data.status === "done") {
+                try {
+                  await supabaseSession.login(cleanEmail, password);
+                  toast.success("Compte Cloud créé : la synchronisation de ce poste est active.");
+                  return;
+                } catch {
+                  // Repli sur l'avertissement ci-dessous
+                }
+              }
+              toast.warning(
+                created && !created.success && created.error
+                  ? `Synchronisation Cloud inactive : ${created.error}`
+                  : "Synchronisation Cloud inactive : le compte Cloud n'a pas pu être ouvert. Nouvel essai à la prochaine connexion.",
+                { duration: 10000 }
+              );
+              return;
+            }
+            console.log("[Auth Desktop] Synchronisation Cloud différée (réseau) :", msg);
+          }
         });
       } else {
         // Si le compte est verrouillé par le rate limiter (attaque brute-force), bloquer immédiatement sans repli Cloud

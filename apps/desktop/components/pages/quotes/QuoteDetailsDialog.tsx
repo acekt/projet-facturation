@@ -36,6 +36,7 @@ import {
   getQuoteStatusVariant,
 } from "@workspace/ui/components/status-badge";
 import type { Quote } from "@/lib/store";
+import { isQuoteValidityExpired } from "@/lib/utils/quote-validity";
 
 interface QuoteDetailsDialogProps {
   isOpen: boolean;
@@ -56,8 +57,13 @@ export function QuoteDetailsDialog({
 }: QuoteDetailsDialogProps) {
   if (!quote) return null;
 
-  const isConverted = quote.status === "CONVERTI";
-  const isExpired = quote.status === "EXPIRED" || quote.status === "EXPIRE";
+  // Audit 24/12 (D12) : mêmes règles que le menu de la liste (QuoteViews) ; le bouton restait actif sur un
+  // brouillon ou un devis refusé / échu, et le serveur refusait ensuite la conversion.
+  const stUpper = String(quote.status || "").toUpperCase();
+  const isConverted = stUpper === "CONVERTI";
+  const isExpired = stUpper === "EXPIRED" || stUpper === "EXPIRE" || isQuoteValidityExpired(quote.validUntil);
+  const isDraft = stUpper === "DRAFT" || stUpper === "BROUILLON";
+  const canConvert = !isConverted && !isExpired && !isDraft && stUpper !== "REFUSE";
   const items = quote.items || [];
 
   return (
@@ -277,7 +283,7 @@ export function QuoteDetailsDialog({
               </Button>
             )}
 
-            {!isConverted && !isExpired && onConvertToInvoice && (
+            {canConvert && onConvertToInvoice && (
               <Button
                 variant="outline"
                 size="sm"

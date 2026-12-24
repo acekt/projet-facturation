@@ -72,7 +72,7 @@ export function ClientViews({
             <DataTableHeaderCell>Email</DataTableHeaderCell>
             <DataTableHeaderCell>Téléphone</DataTableHeaderCell>
             <DataTableHeaderCell>Statut</DataTableHeaderCell>
-            <DataTableHeaderCell align="right">Actions</DataTableHeaderCell>
+            <DataTableHeaderCell align="right" stickyEnd>Actions</DataTableHeaderCell>
           </DataTableRow>
         </DataTableHead>
         <DataTableBody>
@@ -108,7 +108,7 @@ export function ClientViews({
               <ActionsCell>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
+                    <Button variant="ghost" size="icon" aria-label="Actions du client" className="text-muted-foreground hover:text-foreground">
                       <MoreVertical className="w-4 h-4" />
                     </Button>
                   </DropdownMenuTrigger>
@@ -210,7 +210,7 @@ export function ClientViews({
                     />
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
+                        <Button variant="ghost" size="icon" aria-label="Actions du client" className="text-muted-foreground hover:text-foreground">
                           <MoreVertical className="w-4 h-4" />
                         </Button>
                       </DropdownMenuTrigger>
@@ -309,7 +309,7 @@ export function ClientViews({
                     </div>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
+                        <Button variant="ghost" size="icon" aria-label="Actions du client" className="text-muted-foreground hover:text-foreground">
                           <MoreVertical className="w-5 h-5" />
                         </Button>
                       </DropdownMenuTrigger>

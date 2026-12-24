@@ -12,7 +12,19 @@ const TENANT_TABLES = [
   'credit_notes',
   'credit_note_items',
   'audit_logs',
+  // Audit 24/12 (D8) : oubliées jusqu'ici. Au premier rattachement Cloud, les paramètres, le livre des comptes et les
+  // mouvements de stock gardaient l'ancienne organisation locale : paramètres jamais synchronisés, écritures et
+  // mouvements invisibles (l'application filtre sur l'organisation Cloud).
+  'settings',
+  'ledger_entries',
+  'stock_movements',
 ] as const;
+
+/**
+ * Tables dont des lignes ont pu rester sur l'organisation locale d'avant le rattachement Cloud (versions antérieures
+ * à la correction D8). Une organisation « orpheline » est un tenant_id qu'aucun utilisateur du poste ne porte.
+ */
+const ORPHAN_REPAIR_TABLES = ['settings', 'ledger_entries', 'stock_movements'] as const;
 
 /** Erreur levée lorsqu'aucune organisation fiable ne peut être déterminée (F4, F5 — lot L2, ADR-0099). */
 export class TenantResolutionError extends Error {
@@ -103,6 +115,20 @@ export function reconcileLocalTenantId(
         }
       } catch {
         // Ignore if table not yet initialized
+      }
+    }
+
+    // Réparation des postes déjà rattachés avant la correction D8 : les lignes de ces tables portant une organisation
+    // qu'aucun utilisateur du poste ne porte (l'ancienne organisation locale) rejoignent l'organisation Cloud.
+    for (const table of ORPHAN_REPAIR_TABLES) {
+      try {
+        db.prepare(
+          `UPDATE ${table} SET tenant_id = ?
+            WHERE tenant_id IS NOT NULL AND tenant_id <> '' AND tenant_id <> ?
+              AND tenant_id NOT IN (SELECT DISTINCT tenant_id FROM users WHERE tenant_id IS NOT NULL AND tenant_id <> '')`
+        ).run(cloudTenantId, cloudTenantId);
+      } catch {
+        // Table absente sur une base ancienne : rien à réparer
       }
     }
   });

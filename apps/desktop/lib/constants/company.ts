@@ -25,6 +25,20 @@ export const GABON_CITIES = [
   'Akanda',
 ] as const;
 
+/**
+ * Ville de l'entreprise pour la ligne « <Ville>, le <date> » des documents.
+ * L'adresse saisie commence par la rue (« Boulevard Triomphal, Libreville ») : on cherche d'abord une ville
+ * connue, puis on prend le DERNIER segment de l'adresse, enfin Libreville par défaut.
+ */
+export function deriveCompanyCity(address?: string | null): string {
+  const value = (address || '').trim();
+  if (!value) return 'Libreville';
+  const known = GABON_CITIES.find((c) => value.toLowerCase().includes(c.toLowerCase()));
+  if (known) return known;
+  const parts = value.split(',').map((p) => p.trim()).filter(Boolean);
+  return parts.length > 1 ? parts[parts.length - 1] : 'Libreville';
+}
+
 export interface GaboneseBank {
   name: string;
   swift: string;

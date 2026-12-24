@@ -278,7 +278,7 @@ export function CreditNoteViews({
                 <DataTableHeaderCell>Nouveau solde facture</DataTableHeaderCell>
                 <DataTableHeaderCell align="right">Montant Avoir</DataTableHeaderCell>
                 <DataTableHeaderCell>Date</DataTableHeaderCell>
-                <DataTableHeaderCell align="right">Actions</DataTableHeaderCell>
+                <DataTableHeaderCell align="right" stickyEnd>Actions</DataTableHeaderCell>
               </DataTableRow>
             </DataTableHead>
             <DataTableBody>

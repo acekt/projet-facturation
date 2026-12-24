@@ -4,7 +4,7 @@ import * as React from "react"
 import dynamic from "next/dynamic"
 import { motion } from "framer-motion"
 import { Loader2 } from "lucide-react"
-import { Sidebar, TopBar } from "@/components/layout/navigation"
+import { Sidebar, TopBar, navItems } from "@/components/layout/navigation"
 import { CommandMenu } from "@/components/layout/command-menu"
 import { FacturierCopilotDrawer } from "@/components/ai/FacturierCopilotDrawer"
 import { ForcePasswordChangeDialog } from "@/components/auth/force-password-change-dialog"
@@ -13,6 +13,7 @@ import { useStore } from "@/lib/store"
 import { DataSync } from "@/components/data-sync"
 import { SessionIdleGuard } from "@/components/auth/session-idle-guard"
 import { AnnouncementBanner } from "@/components/layout/announcement-banner"
+import { LicenseBanner } from "@/components/layout/license-banner"
 import type { UserResponse } from "@/lib/types/api"
 import { Permissions } from "@/lib/permissions"
 
@@ -297,6 +298,13 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
     }
   }, [currentPage, handlePageChange, navigateTo, editingId, effectiveUser])
 
+  // Audit 24/12 : titre de fenêtre par section. Sans lui, l'annonceur de navigation des lecteurs d'écran
+  // répétait « Bienvenue » (titre de l'écran de connexion) sur toutes les pages de l'application.
+  React.useEffect(() => {
+    const label = navItems.find((item) => item.id === currentPage)?.label
+    document.title = label ? `${label} — Facturier` : "Facturier — Gestion & Facturation"
+  }, [currentPage])
+
   return (
     <div className="h-screen bg-background overflow-hidden flex flex-col">
       <DataSync />
@@ -347,6 +355,7 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
         transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
         className="h-screen pt-16 flex flex-col overflow-hidden relative"
       >
+        <LicenseBanner />
         <AnnouncementBanner />
         {/* Pas d'animation de sortie : la page suivante est montée immédiatement
             (l'ancien AnimatePresence mode="wait" ajoutait ~200 ms à chaque navigation). */}
