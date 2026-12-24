@@ -2,6 +2,24 @@
  * Utilitaire centralisé de gestion et formatage des erreurs d'actions serveur et services.
  * Éradique l'usage de `catch (err: any)` au profit d'un typage sûr `catch (err: unknown)`.
  */
+/**
+ * Erreurs SQLite qui ne doivent pas atteindre l'écran telles quelles (ADR-0102). Seul le doublon de numéro de
+ * document est traduit : c'est le seul que l'utilisateur peut rencontrer en émettant un document.
+ */
+const SQLITE_MESSAGES: ReadonlyArray<readonly [RegExp, string]> = [
+  [
+    /UNIQUE constraint failed: (invoices|quotes|credit_notes)\.number/i,
+    "Ce numéro de document vient d'être attribué ailleurs : réessayez, la numérotation se recale automatiquement.",
+  ],
+];
+
+function translateSqliteMessage(message: string): string {
+  for (const [pattern, translated] of SQLITE_MESSAGES) {
+    if (pattern.test(message)) return translated;
+  }
+  return message;
+}
+
 export function getErrorMessage(err: unknown, fallback: string = 'Une erreur inattendue est survenue'): string {
   if (!err) {
     return fallback;
@@ -12,7 +30,7 @@ export function getErrorMessage(err: unknown, fallback: string = 'Une erreur ina
   }
 
   if (err instanceof Error) {
-    return err.message || fallback;
+    return err.message ? translateSqliteMessage(err.message) : fallback;
   }
 
   if (typeof err === 'object' && err !== null) {

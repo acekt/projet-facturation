@@ -9,7 +9,7 @@ import db from '@/lib/db';
 import { InvoiceRepository } from '@/lib/repositories/InvoiceRepository';
 import { invoiceSchema, invoiceUpdateDraftSchema } from '@/lib/validations';
 import crypto from 'crypto';
-import { getNextNumber } from '@/lib/api/numbering';
+import { peekNextNumber } from '@/lib/api/numbering';
 import { assertLicenseAllowsCreation, LicenseRestrictedError } from '@/lib/api/license';
 import { getErrorMessage } from '@/lib/utils/action-error';
 import { Permissions, isDocumentOwner, isRecognizedRole } from '@/lib/permissions';
@@ -98,6 +98,23 @@ export async function getInvoiceById(id: string): Promise<ActionResponse<Invoice
   } catch (error) {
     console.error('[Action getInvoiceById] Error:', error);
     return { success: false, error: 'Failed to fetch invoice' };
+  }
+}
+
+/**
+ * Numéro que recevra la prochaine facture émise à cette date, sans le réserver (ADR-0102).
+ * L'éditeur l'affiche comme « N° prévisionnel » : il tient compte des numéros déjà pris, y compris sur des
+ * factures supprimées, que la liste du poste ne contient pas.
+ */
+export async function getProvisionalInvoiceNumber(date?: string | null): Promise<ActionResponse<string>> {
+  try {
+    const session = await getSession();
+    if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
+    if (!Permissions.createInvoice(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
+    const safeDate = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
+    return { success: true, data: peekNextNumber('invoice', safeDate) };
+  } catch (error) {
+    return { success: false, error: getErrorMessage(error, 'Numéro prévisionnel indisponible') };
   }
 }
 

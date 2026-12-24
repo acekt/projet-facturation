@@ -67,8 +67,10 @@
   --card-foreground: #fafafa;
   --popover: #0a0a0a;
   --popover-foreground: #fafafa;
-  --primary: #003399;
-  --primary-hover: #002277;
+  /* ADR-0102 : #003399 n'offrait que 1,8:1 sur le fond sombre (texte, montants, page active illisibles).
+     #3b6ef0 tient ~4,5:1 à la fois sur #0a0a0a et sous un texte blanc. */
+  --primary: #3b6ef0;
+  --primary-hover: #2f5fd8;
   --primary-light: #E6F0FF;
   --primary-foreground: #ffffff;
   --secondary: #18181b;
@@ -83,7 +85,7 @@
   --destructive-foreground: #ffffff;
   --border: rgba(255, 255, 255, 0.08);
   --input: rgba(255, 255, 255, 0.08);
-  --ring: #003399;
+  --ring: #3b6ef0;
   --chart-1: #3b82f6;
   --chart-2: #10b981;
   --chart-3: #f59e0b;
@@ -91,7 +93,7 @@
   --chart-5: #ec4899;
   --sidebar: #0a0a0a;
   --sidebar-foreground: #fafafa;
-  --sidebar-primary: #003399;
+  --sidebar-primary: #3b6ef0;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #18181b;
   --sidebar-accent-foreground: #fafafa;

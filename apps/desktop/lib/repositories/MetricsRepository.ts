@@ -13,6 +13,18 @@ import type {
 type DbTotal = { total: number | null };
 type DbCount = { count: number };
 
+/**
+ * Nombre de mois calendaires couverts entre deux dates AAAA-MM-JJ, bornes comprises (au moins 1).
+ * Exporté pour les tests (ADR-0102).
+ */
+export function monthsSpanned(firstDate: string | null | undefined, lastDate: string | null | undefined): number {
+  const parse = (d: string | null | undefined) => (d && /^\d{4}-\d{2}/.test(d) ? [Number(d.slice(0, 4)), Number(d.slice(5, 7))] : null);
+  const a = parse(firstDate);
+  const b = parse(lastDate);
+  if (!a || !b) return 1;
+  return Math.max(1, (b[0] - a[0]) * 12 + (b[1] - a[1]) + 1);
+}
+
 export const MetricsRepository = {
   getTotalRevenue(userId: string, role: string, dateFilter: string, tenantId?: string | null): number {
     const activeTenantId = resolveActiveTenantId(userId, tenantId);
@@ -609,12 +621,17 @@ export const MetricsRepository = {
 
     let averageMonthlyExpenses = Math.round((avgExpenseRow?.totalExpenses ?? 0) / 3);
     if (averageMonthlyExpenses === 0) {
+      // ADR-0102 : moyenne MENSUELLE sur toute l'historique (total ÷ nombre de mois couverts), et non le total
+      // de toutes les dépenses compté comme une seule mensualité.
       const allExpenseRow = db.prepare(`
-        SELECT COALESCE(SUM(amount), 0) as totalExpenses
+        SELECT COALESCE(SUM(amount), 0) as totalExpenses,
+               MIN(date) as firstDate,
+               MAX(date) as lastDate
         FROM ledger_entries
         WHERE type = 'OUT' AND deletedAt IS NULL${tf.sql}
-      `).get(...tf.params) as { totalExpenses: number } | undefined;
-      averageMonthlyExpenses = Math.round(allExpenseRow?.totalExpenses ?? 0);
+      `).get(...tf.params) as { totalExpenses: number; firstDate: string | null; lastDate: string | null } | undefined;
+      const total = allExpenseRow?.totalExpenses ?? 0;
+      averageMonthlyExpenses = Math.round(total / monthsSpanned(allExpenseRow?.firstDate, allExpenseRow?.lastDate));
     }
 
     return {
@@ -745,7 +762,7 @@ export const MetricsRepository = {
       WHERE i.deletedAt IS NULL
         AND UPPER(i.status) IN ('UNPAID', 'PARTIALLY_PAID', 'PARTIAL', 'OVERDUE', 'PENDING', 'SENT', 'OPEN')
         AND date(i.dueDate) >= date('now', 'localtime')
-        AND date(i.dueDate) <= date('now', '+30 days')
+        AND date(i.dueDate) <= date('now', 'localtime', '+30 days')
         ${tf.sql}
     `;
     const inflowsParams: unknown[] = [...tf.params];

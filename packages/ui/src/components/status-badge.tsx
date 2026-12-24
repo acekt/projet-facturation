@@ -33,16 +33,21 @@ const VARIANT_MAP = {
     label: "Brouillon",
   },
   "invoice-paid": {
-    base: "bg-emerald-100 text-emerald-700 border-emerald-200",
+    base: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30",
     label: "Soldé",
   },
   "invoice-partial": {
-    base: "bg-orange-100 text-orange-700 border-orange-200",
+    base: "bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/30",
     label: "Partiel",
   },
   "invoice-unpaid": {
-    base: "bg-red-50 text-red-700 border-red-200",
+    base: "bg-red-50 text-red-700 border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30",
     label: "Non payé",
+  },
+  // Facture annulée par un avoir (ADR-0102) : même libellé que la liste des factures.
+  "invoice-cancelled": {
+    base: "bg-rose-500/10 text-rose-700 border-rose-500/20 dark:text-rose-300 dark:border-rose-500/30",
+    label: "Annulée (Avoir)",
   },
   // Devis — statuts de cycle de vie
   "quote-draft": {
@@ -50,23 +55,23 @@ const VARIANT_MAP = {
     label: "Brouillon",
   },
   "quote-pending": {
-    base: "bg-primary-light text-primary border-primary/20",
+    base: "bg-primary-light text-primary border-primary/20 dark:bg-primary/15 dark:border-primary/30",
     label: "En Attente",
   },
   "quote-converted": {
-    base: "bg-accent-light text-accent border-accent/20",
+    base: "bg-accent-light text-accent border-accent/20 dark:bg-accent/15 dark:border-accent/30",
     label: "Converti",
   },
   "quote-sent": {
-    base: "bg-blue-50 text-blue-700 border-blue-200",
+    base: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30",
     label: "Envoyé",
   },
   "quote-refused": {
-    base: "bg-red-50 text-red-700 border-red-200",
+    base: "bg-red-50 text-red-700 border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30",
     label: "Refusé",
   },
   "quote-expired": {
-    base: "bg-zinc-100 text-zinc-600 border-zinc-200",
+    base: "bg-zinc-100 text-zinc-600 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700",
     label: "Expiré",
   },
   // Génériques
@@ -75,11 +80,11 @@ const VARIANT_MAP = {
     label: "Actif",
   },
   inactive: {
-    base: "bg-zinc-100 text-zinc-600 border-zinc-200",
+    base: "bg-zinc-100 text-zinc-600 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700",
     label: "Inactif",
   },
   neutral: {
-    base: "bg-zinc-100 text-zinc-600 border-zinc-200",
+    base: "bg-zinc-100 text-zinc-600 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700",
     label: "",
   },
 } as const;
@@ -94,6 +99,8 @@ interface StatusBadgeProps {
   paidAmount?: number;
   /** Montant restant pour invoice-partial ou invoice-unpaid */
   remainingAmount?: number;
+  /** Montant couvert par des avoirs (invoice-partial) : affiché à part, ce n'est pas un encaissement. */
+  creditedAmount?: number;
   /** Étiquette personnalisée (ex : catégorie de service) */
   label?: string;
   className?: string;
@@ -145,15 +152,26 @@ interface InvoicePaymentInfo {
   paidAmount: number;
   remainingAmount: number;
   total: number;
+  /** Montant déjà couvert par des avoirs actifs. */
+  creditedAmount?: number;
 }
 
+/**
+ * Variante du badge de paiement d'une facture. Mêmes règles que `getPaymentBadge` de la liste des factures
+ * (ADR-0102) : une facture annulée, ou soldée uniquement par avoir, est « Annulée (Avoir) » ; les avoirs
+ * comptent dans le montant couvert, sinon une facture à « Reste : 0 » s'affichait « Non payé ».
+ */
 export function getInvoiceStatusVariant(
   info: InvoicePaymentInfo,
 ): StatusBadgeVariant {
   const { paidAmount, total } = info;
-  if ((info.status as string) === "draft" || (info.status as string) === "BROUILLON") return "invoice-draft";
-  if (paidAmount >= total && total > 0) return "invoice-paid";
-  if (paidAmount > 0) return "invoice-partial";
+  const credited = info.creditedAmount ?? 0;
+  const status = String(info.status ?? "").toLowerCase();
+  if (status === "draft" || status === "brouillon") return "invoice-draft";
+  if (status === "cancelled" || status === "annulee" || status === "annulée") return "invoice-cancelled";
+  const covered = paidAmount + credited;
+  if (total > 0 && covered >= total) return paidAmount === 0 && credited > 0 ? "invoice-cancelled" : "invoice-paid";
+  if (covered > 0) return "invoice-partial";
   return "invoice-unpaid";
 }
 

@@ -477,6 +477,11 @@ export function FacturierCopilotDrawer({
                     <span className="truncate text-amber-600 dark:text-amber-400">
                       🟠 Connecté • Service IA momentanément indisponible
                     </span>
+                  ) : hasApiKey === false ? (
+                    // ADR-0102 : sans clé IA côté serveur, ne pas annoncer un assistant « connecté ».
+                    <span className="truncate text-amber-600 dark:text-amber-400" title="Clé API absente du serveur">
+                      🟠 Service IA non configuré
+                    </span>
                   ) : (
                     <>
                       <span className="relative flex h-2 w-2 shrink-0">

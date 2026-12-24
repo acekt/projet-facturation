@@ -15,7 +15,7 @@ import { FullScreenDocumentViewer } from "@/components/fullscreen-document-viewe
 import { CreationSuccessModal } from "@/components/features/common/CreationSuccessModal";
 import { computeTotals, computeItemTotal } from "@/lib/math-logic";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import { getInvoiceById, createInvoice, updateInvoice, getInvoices } from "@/app/actions/invoice.actions";
+import { getInvoiceById, createInvoice, updateInvoice, getInvoices, getProvisionalInvoiceNumber } from "@/app/actions/invoice.actions";
 import { DocumentCommercialHeader } from "@/components/editor/DocumentCommercialHeader";
 import { EditorItemsTable } from "@/components/editor/EditorItemsTable";
 import { FiscalSummaryCard } from "@/components/editor/FiscalSummaryCard";
@@ -167,11 +167,24 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
   // aucun numéro définitif consommé). Il n'est plus seulement gardé dans le stockage du poste, où il était perdu
   // à la réouverture de l'éditeur.
 
+  // ADR-0102 : le « N° prévisionnel » vient du serveur, qui applique le même calcul que l'émission (numéros
+  // déjà pris sautés, factures supprimées comprises). Le calcul local ci-dessous ne sert qu'en attendant la réponse.
+  const [serverNextNumber, setServerNextNumber] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (editingId) return;
+    let cancelled = false;
+    getProvisionalInvoiceNumber(invoiceDate || null)
+      .then((res) => { if (!cancelled) setServerNextNumber(res?.success && res.data ? res.data : null); })
+      .catch(() => { if (!cancelled) setServerNextNumber(null); });
+    return () => { cancelled = true; };
+  }, [editingId, invoiceDate, invoices.length]);
+
   const nextInvoiceNumber = React.useMemo(() => {
     if (editingId) {
       const existing = invoices.find((inv) => inv.id === editingId);
       if (existing?.number) return existing.number;
     }
+    if (!editingId && serverNextNumber) return serverNextNumber;
     const year = (invoiceDate && /^\d{4}/.test(invoiceDate))
       ? invoiceDate.slice(0, 4)
       : String(new Date().getFullYear());
@@ -189,7 +202,7 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
       }
     }
     return `${prefix}-${String(maxSeq + 1).padStart(3, "0")}/${code}/${year}`;
-  }, [editingId, invoices, invoiceDate, settings.invoicePrefix, settings.companyCode]);
+  }, [editingId, serverNextNumber, invoices, invoiceDate, settings.invoicePrefix, settings.companyCode]);
 
   const [previewOpen, setPreviewOpen] = React.useState(false);
   const [successModalData, setSuccessModalData] = React.useState<any>(null);

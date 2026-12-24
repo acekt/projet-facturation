@@ -454,7 +454,7 @@ export function UserEditor({ onBack, editingId }: UserEditorProps) {
         details={[
           { label: "Nom complet", value: successModalData?.name || formData.name },
           { label: "Identifiant / Email", value: successModalData?.email || formData.email },
-          { label: "Rôle attribué", value: (successModalData?.role || formData.role) === "admin" ? "Administrateur" : "Utilisateur Standard" },
+          { label: "Rôle attribué", value: (successModalData?.role || formData.role) === "admin" ? "Administrateur" : "Opérateur" },
           { label: "Téléphone", value: successModalData?.phone || formData.phone || "—" },
           {
             label: "Premier accès",

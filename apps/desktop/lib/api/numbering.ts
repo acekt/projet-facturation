@@ -32,7 +32,25 @@ export function formatDocNumber(
 
 const getSettingsStmt = db.prepare('SELECT companyCode, invoicePrefix, quotePrefix FROM settings WHERE id = 1');
 const getSequenceStmt = db.prepare('SELECT current_value, last_year FROM sequences WHERE name = ?');
-const insertSequenceStmt = db.prepare('INSERT INTO sequences (name, current_value, last_year) VALUES (?, 1, ?)');
+const insertSequenceStmt = db.prepare('INSERT INTO sequences (name, current_value, last_year) VALUES (?, ?, ?)');
+
+type DocumentType = 'quote' | 'invoice' | 'credit_note';
+
+/** Table qui porte les numéros de chaque type (colonne `number` UNIQUE, lignes supprimées comprises). */
+const NUMBER_TABLE: Record<DocumentType, string> = { quote: 'quotes', invoice: 'invoices', credit_note: 'credit_notes' };
+const numberExistsStmts = new Map<DocumentType, ReturnType<typeof db.prepare>>();
+function numberExists(type: DocumentType, number: string): boolean {
+  let stmt = numberExistsStmts.get(type);
+  if (!stmt) {
+    // Préparée à la première utilisation : la table des avoirs peut ne pas exister au chargement du module.
+    stmt = db.prepare(`SELECT 1 FROM ${NUMBER_TABLE[type]} WHERE number = ? LIMIT 1`);
+    numberExistsStmts.set(type, stmt);
+  }
+  return stmt.get(number) !== undefined;
+}
+
+/** Garde-fou contre une boucle sans fin si la table était saturée de numéros consécutifs. */
+const MAX_SKIPPED_NUMBERS = 10_000;
 const updateSequenceNewYearStmt = db.prepare('UPDATE sequences SET current_value = ?, last_year = ? WHERE name = ?');
 const updateSequenceStmt = db.prepare('UPDATE sequences SET current_value = ? WHERE name = ?');
 
@@ -52,11 +70,27 @@ export function isProvisionalInvoiceNumber(number: string | null | undefined): b
 }
 
 /**
- * Prochain numéro définitif.
+ * Prochain numéro définitif, attribué et enregistré dans le compteur.
  * @param documentDate date du document (AAAA-MM-JJ). Pour les factures (mission 09, lot 3, décision du
  *   2026-11-24), l'année du numéro est celle de la date de la facture. À défaut : l'année en cours.
+ *
+ * Un numéro déjà présent dans la table (y compris sur une ligne supprimée) est sauté et le compteur se recale
+ * dessus (ADR-0102) : un compteur en retard ne bloque plus l'émission par « UNIQUE constraint failed ».
  */
-export function getNextNumber(type: 'quote' | 'invoice' | 'credit_note', documentDate?: string | null) {
+export function getNextNumber(type: DocumentType, documentDate?: string | null) {
+  return computeNextNumber(type, documentDate, true);
+}
+
+/**
+ * Numéro que recevrait le prochain document, SANS le réserver (aperçu « N° prévisionnel » de l'éditeur).
+ * Même calcul que `getNextNumber`, donc mêmes numéros sautés : l'aperçu annonce le numéro réellement attribué
+ * tant qu'aucun autre document n'est émis entre-temps.
+ */
+export function peekNextNumber(type: DocumentType, documentDate?: string | null) {
+  return computeNextNumber(type, documentDate, false);
+}
+
+function computeNextNumber(type: DocumentType, documentDate: string | null | undefined, commit: boolean) {
   const settings = getSettingsStmt.get() as DbSettings | undefined;
   if (!settings) {
     throw new Error('Company settings not found');
@@ -87,23 +121,27 @@ export function getNextNumber(type: 'quote' | 'invoice' | 'credit_note', documen
 
   const prefix = sanitizedPrefix || (type === 'quote' ? 'DEV' : (type === 'invoice' ? 'FAC' : 'AV'));
 
-  if (!sequence) {
-    insertSequenceStmt.run(type, year);
-    return formatDocNumber(prefix, companyCode, year, 1);
-  }
-
   // Une série d'une année déjà close ne se rouvre pas : elle a été remise à zéro au passage de l'année.
-  if (year < sequence.last_year) {
+  if (sequence && year < sequence.last_year) {
     throw new Error(`La numérotation de ${sequence.last_year} a déjà commencé : impossible d'émettre un document daté de ${year}.`);
   }
 
-  let nextValue = sequence.current_value + 1;
+  const newYear = !sequence || sequence.last_year !== year;
+  let nextValue = newYear ? 1 : sequence.current_value + 1;
 
-  if (sequence.last_year !== year) {
-    nextValue = 1;
-    updateSequenceNewYearStmt.run(nextValue, year, type);
-  } else {
-    updateSequenceStmt.run(nextValue, type);
+  // Recalage : sauter les numéros déjà pris (compteur remis en arrière par une restauration ou un script).
+  let skipped = 0;
+  while (numberExists(type, formatDocNumber(prefix, companyCode, year, nextValue))) {
+    if (++skipped > MAX_SKIPPED_NUMBERS) {
+      throw new Error(`Numérotation ${prefix} ${year} : impossible de trouver un numéro libre.`);
+    }
+    nextValue += 1;
+  }
+
+  if (commit) {
+    if (!sequence) insertSequenceStmt.run(type, nextValue, year);
+    else if (newYear) updateSequenceNewYearStmt.run(nextValue, year, type);
+    else updateSequenceStmt.run(nextValue, type);
   }
 
   return formatDocNumber(prefix, companyCode, year, nextValue);

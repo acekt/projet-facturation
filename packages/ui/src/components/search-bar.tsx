@@ -26,8 +26,10 @@ export function SearchBar({
   const setViewFormat = useStore((state) => state.setViewFormat)
 
   return (
-    <div className={cn("flex items-center gap-3 w-full", className)}>
-      <div className="relative flex-1 min-w-[240px]">
+    // ADR-0102 : le champ peut rétrécir (min-w réduit) et le sélecteur d'affichage ne rétrécit pas. Avant, le champ
+    // gardait 240 px minimum et le sélecteur débordait sur le filtre voisin quand la barre d'outils était étroite.
+    <div className={cn("flex items-center gap-2 w-full min-w-0", className)}>
+      <div className="relative flex-1 min-w-[120px]">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <Input
           placeholder={placeholder}
@@ -37,10 +39,12 @@ export function SearchBar({
         />
       </div>
       {viewFormatKey && viewFormat && setViewFormat && (
-        <ViewFormatSelector
-          currentFormat={viewFormat[viewFormatKey] || 'table'}
-          onFormatChange={(format) => setViewFormat(viewFormatKey, format)}
-        />
+        <div className="shrink-0">
+          <ViewFormatSelector
+            currentFormat={viewFormat[viewFormatKey] || 'table'}
+            onFormatChange={(format) => setViewFormat(viewFormatKey, format)}
+          />
+        </div>
       )}
     </div>
   )

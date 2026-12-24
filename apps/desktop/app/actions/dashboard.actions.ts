@@ -112,10 +112,13 @@ export async function getDashboardMetrics(
     const ledgerSummary = MetricsRepository.getLedgerSummary(effectiveUserId, session.role, pDateFilter, activeTenantId);
 
     // 2. Prévisions Financières & Ratios (forecastMetrics)
+    // ADR-0102 : la projection à +30 jours part de la trésorerie ACTUELLE (toutes écritures), pas du solde de la
+    // période affichée — sinon la même prévision variait selon le filtre (30 jours, année, 2023–2026).
+    const cashPosition = MetricsRepository.getLedgerSummary(effectiveUserId, session.role, '1=1', activeTenantId);
     const forecastMetrics = MetricsRepository.getForecastMetrics(
       effectiveUserId,
       session.role,
-      ledgerSummary.netTreasury,
+      cashPosition.netTreasury,
       ledgerSummary.averageMonthlyExpenses,
       totalRevenue,
       periodPendingRevenue,

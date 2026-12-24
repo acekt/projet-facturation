@@ -52,6 +52,11 @@ const nextConfig = {
   compress: false,           // Electron gère la compression nativement
   productionBrowserSourceMaps: false,
   devIndicators: false,
+  // ADR-0102 : `next dev` journalise par défaut les arguments des Server Functions, dont les mots de passe en
+  // clair (connexion, installation, création d'utilisateur). Désactivé ; sans effet sur les builds de production.
+  logging: {
+    serverFunctions: false,
+  },
   experimental: {
     optimizeCss: false,
     agentUpgrade: 'security',
