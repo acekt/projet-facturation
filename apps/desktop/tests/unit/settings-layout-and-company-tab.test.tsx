@@ -89,7 +89,7 @@ describe('LOT 3 : Settings Layout & CompanySettingsTab Design System (DevSecOps 
 
     // Les champs de saisie SMTP sensibles ne doivent plus exister dans le DOM
     expect(screen.queryByPlaceholderText("Entrez l'hôte du serveur SMTP")).toBeNull();
-    expect(screen.queryByPlaceholderText("Entrez l'adresse email d'expédition")).toBeNull();
+    expect(screen.queryByPlaceholderText("Entrez l'adresse e-mail d'expédition")).toBeNull();
     expect(screen.queryByPlaceholderText("Entrez le port SMTP")).toBeNull();
     expect(screen.queryByRole('button', { name: /Tester la connexion/i })).toBeNull();
   });
@@ -107,8 +107,7 @@ describe('LOT 3 : Settings Layout & CompanySettingsTab Design System (DevSecOps 
 
     const badge = screen.getByTestId('smtp-env-status-badge');
     expect(badge).toBeDefined();
-    expect(badge.textContent).toContain("Service d'envoi de courriels transactionnels");
-    expect(badge.textContent).toContain("actif");
+    expect(badge.textContent).toContain("Envoi d'e-mails actif");
   });
 
   it('5. La grille CompanySettingsTab utilise une disposition pleine largeur xl:grid-cols-12 / col-span-12', () => {

@@ -6,6 +6,7 @@ import { resolveActiveTenantId } from '@/lib/api/tenant';
 import db from '@/lib/db';
 import { SettingsRepository } from '@/lib/repositories/SettingsRepository';
 import { settingsSchema } from '@/lib/validations';
+import { companyIdentifierErrors, completeAccountNumber } from '@/lib/utils/company-identifiers';
 import type { SettingsUpdateRequest, DbSettings } from '@/lib/types/api';
 import type { ActionResponse } from '@/lib/types/api';
 import { getErrorMessage } from '@/lib/utils/action-error';
@@ -89,6 +90,18 @@ export async function updateSettings(data: SettingsUpdateRequest): Promise<Actio
       delete validData.smtpPass;
     }
     delete validData.smtpPassConfigured;
+    if (typeof validData.accountNumber === 'string') validData.accountNumber = completeAccountNumber(validData.accountNumber);
+
+    // Mêmes règles qu'à l'installation (ADR-0106), seulement pour ce qui change : un ancien identifiant atypique
+    // ne doit pas empêcher d'enregistrer autre chose.
+    const stored = db.prepare('SELECT nif, rccm, iban FROM settings WHERE id = 1').get() as
+      | { nif?: string | null; rccm?: string | null; iban?: string | null }
+      | undefined;
+    const identifierErrors = companyIdentifierErrors(validation.data, stored);
+    if (Object.keys(identifierErrors).length > 0) {
+      const details = Object.fromEntries(Object.entries(identifierErrors).map(([field, message]) => [field, [message]]));
+      return { success: false, error: 'Données invalides', details };
+    }
     const fields = Object.keys(validData);
 
     try {

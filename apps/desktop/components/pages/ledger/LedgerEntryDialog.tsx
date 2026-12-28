@@ -1,506 +1,391 @@
 "use client"
 
 import * as React from "react"
-import { useForm } from "react-hook-form"
-import { zodResolver } from "@hookform/resolvers/zod"
-import { Loader2, ImagePlus, Trash2, RefreshCw } from "lucide-react"
+import { ImagePlus, Loader2, RefreshCw, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@workspace/ui/components/button"
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog"
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@workspace/ui/components/form"
 import { Input } from "@workspace/ui/components/input"
 import { DatePicker } from "@workspace/ui/components/date-picker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@workspace/ui/components/select"
 import { Textarea } from "@workspace/ui/components/textarea"
 import { EditableSelect } from "@/components/features/common/EditableSelect"
+import { FieldRow, focusFirstInvalid } from "@/components/features/common/FieldRow"
+import { NumberField } from "@/components/features/common/NumberField"
 import { ledgerEntryCreateSchema, type LedgerEntryCreateRequest } from "@/lib/validations"
 import { createLedgerEntryAction } from "@/app/actions/ledger.actions"
-import { getLocalTodayIso, parseDateInputToIso } from "@/lib/utils"
+import { DEFAULT_PAYMENT_METHODS } from "@/lib/constants/payment-methods"
+import { getLocalTodayIso } from "@/lib/utils"
+import { describeActionError } from "@/lib/utils/action-error"
+import {
+  defaultLedgerCategory,
+  EXPENSE_CATEGORIES,
+  generateLedgerReference,
+  INCOME_CATEGORIES,
+  type LedgerType,
+} from "@/lib/utils/ledger"
+import { PROOF_ACCEPT, PROOF_HINT, readProofImage } from "@/lib/utils/proof-image"
 import type { LedgerEntry } from "@/lib/repositories/LedgerRepository"
 
 interface LedgerEntryDialogProps {
   isOpen: boolean
   onOpenChange: (open: boolean) => void
-  defaultType?: "IN" | "OUT"
+  defaultType?: LedgerType
   onSuccess: (entry: LedgerEntry) => void
 }
 
-const INCOME_CATEGORIES = [
-  "Ventes & Facturation",
-  "Prestation de services",
-  "Apport en compte courant",
-  "Subvention / Aide",
-  "Autre recette",
-]
-
-const EXPENSE_CATEGORIES = [
-  "Loyer & Charges",
-  "Électricité & Eau",
-  "Internet & Télécom",
-  "Transport & Carburant",
-  "Fournitures & Matériel",
-  "Salaires & Rémunérations",
-  "Impôts & Taxes",
-  "Approvisionnement Stock",
-  "Maintenance & Réparations",
-  "Autre dépense",
-]
-
-const PAYMENT_METHODS = [
-  "Espèces",
-  "Airtel Money",
-  "Moov Money",
-  "Virement Bancaire",
-  "Chèque",
-  "Carte Bancaire",
-]
-
-function generateLedgerReference(type: "IN" | "OUT", dateStr?: string): string {
-  const prefix = type === "IN" ? "REC" : "DEP"
-  const isoDate = parseDateInputToIso(dateStr) || getLocalTodayIso()
-  const [year, month, day] = isoDate.split("-")
-  const cleanDate =
-    year && month && day ? `${day}${month}${year}` : getLocalTodayIso().split("-").reverse().join("")
-  const rand = String(Math.floor(1000 + Math.random() * 9000))
-  return `${prefix}-${cleanDate}-${rand}`
+interface LedgerForm {
+  type: LedgerType
+  date: string
+  amount: number
+  category: string
+  paymentMethod: string
+  description: string
+  counterparty: string
+  reference: string
+  proofImage: string | null
 }
 
-export function LedgerEntryDialog({
-  isOpen,
-  onOpenChange,
-  defaultType = "IN",
-  onSuccess,
-}: LedgerEntryDialogProps) {
+type FieldErrors = Partial<Record<keyof LedgerEntryCreateRequest, string>>
+
+const emptyForm = (type: LedgerType): LedgerForm => {
+  const today = getLocalTodayIso()
+  return {
+    type,
+    date: today,
+    amount: 0,
+    category: defaultLedgerCategory(type),
+    paymentMethod: "Espèces",
+    description: "",
+    counterparty: "",
+    reference: generateLedgerReference(type, today),
+    proofImage: null,
+  }
+}
+
+function validate(form: LedgerForm): FieldErrors {
+  const parsed = ledgerEntryCreateSchema.safeParse(form)
+  if (parsed.success) return {}
+  const errors: FieldErrors = {}
+  for (const issue of parsed.error.issues) {
+    const field = issue.path[0] as keyof LedgerEntryCreateRequest
+    if (!errors[field]) errors[field] = issue.message
+  }
+  return errors
+}
+
+export function LedgerEntryDialog({ isOpen, onOpenChange, defaultType = "IN", onSuccess }: LedgerEntryDialogProps) {
+  const [form, setForm] = React.useState<LedgerForm>(() => emptyForm(defaultType))
+  const [referenceIsAuto, setReferenceIsAuto] = React.useState(true)
+  const [attempted, setAttempted] = React.useState(false)
+  const [proofError, setProofError] = React.useState<string | null>(null)
+  const [isReadingProof, setIsReadingProof] = React.useState(false)
+  const [isSubmitting, setIsSubmitting] = React.useState(false)
+  const lockRef = React.useRef(false)
+  const formRef = React.useRef<HTMLFormElement>(null)
   const fileInputRef = React.useRef<HTMLInputElement>(null)
-  const form = useForm<LedgerEntryCreateRequest>({
-    resolver: zodResolver(ledgerEntryCreateSchema),
-    defaultValues: {
-      type: defaultType,
-      date: getLocalTodayIso(),
-      category: defaultType === "IN" ? "Ventes & Facturation" : "Fournitures & Matériel",
-      description: "",
-      amount: 0,
-      paymentMethod: "Espèces",
-      reference: generateLedgerReference(defaultType),
-      counterparty: "",
-      proofImage: null,
-    },
-  })
+  /** Une image encore en lecture quand la fenêtre se ferme ne doit pas arriver dans l'écriture suivante. */
+  const openIdRef = React.useRef(0)
 
   React.useEffect(() => {
-    if (isOpen) {
-      const today = getLocalTodayIso()
-      form.reset({
-        type: defaultType,
-        date: today,
-        category: defaultType === "IN" ? "Ventes & Facturation" : "Fournitures & Matériel",
-        description: "",
-        amount: 0,
-        paymentMethod: "Espèces",
-        reference: generateLedgerReference(defaultType, today),
-        counterparty: "",
-        proofImage: null,
-      })
-    }
-  }, [isOpen, defaultType, form])
+    openIdRef.current += 1
+    if (!isOpen) return
+    setForm(emptyForm(defaultType))
+    setReferenceIsAuto(true)
+    setAttempted(false)
+    setProofError(null)
+    setIsReadingProof(false)
+  }, [isOpen, defaultType])
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
+  const update = (patch: Partial<LedgerForm>) => setForm((prev) => ({ ...prev, ...patch }))
+  const isIncome = form.type === "IN"
+  const errors = attempted ? validate(form) : {}
+
+  const changeType = (type: LedgerType) => {
+    if (type === form.type) return
+    const known = type === "IN" ? EXPENSE_CATEGORIES : INCOME_CATEGORIES
+    update({
+      type,
+      // Les catégories d'une recette n'ont pas de sens pour une dépense ; une catégorie personnelle est gardée.
+      category: !form.category || known.includes(form.category) ? defaultLedgerCategory(type) : form.category,
+      ...(referenceIsAuto ? { reference: generateLedgerReference(type, form.date) } : {}),
+    })
+  }
+
+  const changeDate = (date: string) =>
+    update({ date, ...(referenceIsAuto && date ? { reference: generateLedgerReference(form.type, date) } : {}) })
+
+  const handleProofChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    // Vidé tout de suite : sans cela, choisir de nouveau le même fichier après l'avoir retiré ne faisait rien.
+    event.target.value = ""
     if (!file) return
-
-    if (!file.type.startsWith("image/")) {
-      toast.error("Veuillez sélectionner une image valide (.png, .jpg, .jpeg, .webp)")
-      return
-    }
-
-    if (file.size > 3.5 * 1024 * 1024) {
-      toast.error("L'image justificative ne doit pas dépasser 3,5 Mo")
-      return
-    }
-
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result !== "string") return
-      const dataUrl = reader.result
-
-      const img = new window.Image()
-      img.onload = () => {
-        try {
-          const MAX_WIDTH = 1200
-          const MAX_HEIGHT = 1200
-          let width = img.width
-          let height = img.height
-
-          if (width > MAX_WIDTH || height > MAX_HEIGHT) {
-            if (width >= height) {
-              height = Math.round((height * MAX_WIDTH) / width)
-              width = MAX_WIDTH
-            } else {
-              width = Math.round((width * MAX_HEIGHT) / height)
-              height = MAX_HEIGHT
-            }
-          }
-
-          const canvas = document.createElement("canvas")
-          canvas.width = width
-          canvas.height = height
-          const ctx = canvas.getContext("2d")
-          if (!ctx) {
-            form.setValue("proofImage", dataUrl, { shouldDirty: true })
-            return
-          }
-          ctx.drawImage(img, 0, 0, width, height)
-
-          let compressed = canvas.toDataURL("image/webp", 0.75)
-          if (!compressed.startsWith("data:image/webp")) {
-            compressed = canvas.toDataURL("image/jpeg", 0.75)
-          }
-          form.setValue("proofImage", compressed, { shouldDirty: true })
-        } catch {
-          form.setValue("proofImage", dataUrl, { shouldDirty: true })
-        }
-      }
-      img.onerror = () => {
-        form.setValue("proofImage", dataUrl, { shouldDirty: true })
-      }
-      img.src = dataUrl
-    }
-    reader.readAsDataURL(file)
+    const openId = openIdRef.current
+    setIsReadingProof(true)
+    setProofError(null)
+    const result = await readProofImage(file)
+    if (openId !== openIdRef.current) return
+    setIsReadingProof(false)
+    if (result.ok) update({ proofImage: result.dataUrl })
+    else setProofError(result.error)
   }
 
-  const onSubmit = async (data: LedgerEntryCreateRequest) => {
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (lockRef.current || isReadingProof) return
+    if (Object.keys(validate(form)).length > 0) {
+      setAttempted(true)
+      focusFirstInvalid(formRef.current)
+      return
+    }
+    const failure = "L'écriture n'a pas pu être enregistrée."
+    lockRef.current = true
+    setIsSubmitting(true)
     try {
-      const res = await createLedgerEntryAction(data)
-      if (res.success && res.data) {
-        onSuccess(res.data)
-        onOpenChange(false)
-      } else {
-        toast.error(res.error || "Impossible d'enregistrer l'écriture.")
+      const res = await createLedgerEntryAction({
+        ...form,
+        category: form.category.trim(),
+        description: form.description.trim(),
+        counterparty: form.counterparty.trim(),
+        reference: form.reference.trim(),
+      })
+      if (!res.success || !res.data) {
+        toast.error(describeActionError(res, failure))
+        return
       }
+      onSuccess(res.data)
+      onOpenChange(false)
     } catch {
-      toast.error("Une erreur inattendue est survenue.")
+      toast.error(failure)
+    } finally {
+      lockRef.current = false
+      setIsSubmitting(false)
     }
   }
-
-  const isIncome = form.watch("type") === "IN"
-  const proofImage = form.watch("proofImage")
 
   return (
-    <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
+    <Dialog open={isOpen} onOpenChange={(open) => { if (open || !lockRef.current) onOpenChange(open) }}>
+      <DialogContent className="bg-card border-border sm:max-w-xl max-h-[92vh] flex flex-col overflow-hidden">
         <DialogHeader>
-          <DialogTitle>
-            {isIncome ? "Nouvelle Recette (Entrée)" : "Nouvelle Dépense (Sortie)"}
-          </DialogTitle>
-          <DialogDescription className="sr-only">
+          <DialogTitle className="text-foreground">{isIncome ? "Nouvelle recette" : "Nouvelle dépense"}</DialogTitle>
+          <DialogDescription>
             {isIncome
-              ? "Formulaire d'enregistrement d'une recette de trésorerie"
-              : "Formulaire d'enregistrement d'une dépense de trésorerie"}
+              ? "Argent reçu en dehors d'une facture. Les règlements de factures s'inscrivent tout seuls."
+              : "Argent sorti de la caisse ou de la banque."}
           </DialogDescription>
         </DialogHeader>
 
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <FormField
-                control={form.control}
-                name="type"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Nature</FormLabel>
-                    <Select
-                      onValueChange={(val: "IN" | "OUT") => {
-                        field.onChange(val)
-                        form.setValue(
-                          "category",
-                          val === "IN" ? "Ventes & Facturation" : "Fournitures & Matériel"
-                        )
-                        form.setValue(
-                          "reference",
-                          generateLedgerReference(val, form.getValues("date"))
-                        )
-                      }}
-                      value={field.value}
-                    >
-                      <FormControl>
-                        <SelectTrigger className="border-input bg-background">
-                          <SelectValue placeholder="Nature" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value="IN">Entrée / Recette</SelectItem>
-                        <SelectItem value="OUT">Sortie / Dépense</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="date"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Date</FormLabel>
-                    <FormControl>
-                      <DatePicker
-                        value={field.value}
-                        onChange={(iso) => field.onChange(iso)}
-                        placeholder="JJ/MM/AAAA"
-                        className="bg-background border-input"
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <FormField
-                control={form.control}
-                name="amount"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Montant (FCFA)</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        min={0}
-                        step={1}
-                        placeholder="Saisir le montant..."
-                        {...field}
-                        onChange={(e) => field.onChange(parseInt(e.target.value, 10) || 0)}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="category"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Catégorie</FormLabel>
-                    <FormControl>
-                      <EditableSelect
-                        groupKey={isIncome ? "ledger_income_category" : "ledger_expense_category"}
-                        value={field.value}
-                        onChange={field.onChange}
-                        defaultOptions={isIncome ? INCOME_CATEGORIES : EXPENSE_CATEGORIES}
-                        placeholder="Sélectionner une catégorie..."
-                        addPlaceholder="Nouvelle catégorie..."
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-
-            <FormField
-              control={form.control}
-              name="paymentMethod"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Mode de paiement</FormLabel>
-                  <FormControl>
-                    <EditableSelect
-                      groupKey="payment_method"
-                      value={field.value}
-                      onChange={field.onChange}
-                      defaultOptions={PAYMENT_METHODS}
-                      placeholder="Sélectionner un mode de paiement..."
-                      addPlaceholder="Nouveau mode de paiement..."
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
+        <form ref={formRef} onSubmit={handleSubmit} noValidate className="flex flex-col flex-1 min-h-0">
+          <div className="-mx-6 px-6 pb-4 flex-1 min-h-0 overflow-y-auto space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FieldRow id="ledger-type" label="Nature">
+              {(aria) => (
+                <Select value={form.type} onValueChange={(value) => changeType(value as LedgerType)} disabled={isSubmitting}>
+                  <SelectTrigger {...aria} className="w-full h-10">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="bg-card border-border">
+                    <SelectItem value="IN">Recette (entrée d&apos;argent)</SelectItem>
+                    <SelectItem value="OUT">Dépense (sortie d&apos;argent)</SelectItem>
+                  </SelectContent>
+                </Select>
               )}
-            />
-
-            <FormField
-              control={form.control}
-              name="description"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Libellé / Motif</FormLabel>
-                  <FormControl>
-                    <Textarea
-                      placeholder="Décrire l'opération..."
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
+            </FieldRow>
+            <FieldRow
+              id="ledger-date"
+              label="Date"
+              required
+              error={errors.date}
+            >
+              {(aria) => (
+                <DatePicker
+                  {...aria}
+                  label="Date de l'écriture"
+                  value={form.date}
+                  onChange={changeDate}
+                  max={getLocalTodayIso()}
+                  placeholder="JJ/MM/AAAA"
+                  disabled={isSubmitting}
+                  className="h-10 bg-background"
+                />
               )}
-            />
+            </FieldRow>
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-              <FormField
-                control={form.control}
-                name="counterparty"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>
-                      {isIncome
-                        ? "Client / Personne ayant réglé la prestation"
-                        : "Effectué par (Personne ayant fait la dépense)"}
-                    </FormLabel>
-                    <FormControl>
-                      <Input
-                        placeholder={
-                          isIncome
-                            ? "Saisir le nom du client ou du payeur..."
-                            : "Saisir le nom de la personne concernée..."
-                        }
-                        {...field}
-                        value={field.value || ""}
-                      />
-                    </FormControl>
-                    <p className="text-[11px] text-muted-foreground leading-snug">
-                      {isIncome
-                        ? "Nom du client ou de la personne venue payer le service"
-                        : "Nom de la personne physique (interne ou externe) qui a effectué la dépense pour l'entreprise"}
-                    </p>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FieldRow id="ledger-amount" label="Montant (FCFA)" required error={errors.amount}>
+              {(aria) => (
+                <NumberField
+                  {...aria}
+                  value={form.amount}
+                  onValueChange={(amount) => update({ amount })}
+                  emptyWhenZero
+                  placeholder="Montant de l'opération"
+                  disabled={isSubmitting}
+                  className="h-10 font-semibold tabular-nums"
+                />
+              )}
+            </FieldRow>
+            <FieldRow id="ledger-method" label="Mode de règlement" required error={errors.paymentMethod}>
+              {(aria) => (
+                <EditableSelect
+                  {...aria}
+                  groupKey="payment_method"
+                  value={form.paymentMethod}
+                  onChange={(paymentMethod) => update({ paymentMethod })}
+                  defaultOptions={[...DEFAULT_PAYMENT_METHODS]}
+                  placeholder="Sélectionner un mode de règlement"
+                  addPlaceholder="Nouveau mode de règlement..."
+                  disabled={isSubmitting}
+                />
+              )}
+            </FieldRow>
+          </div>
 
-              <FormField
-                control={form.control}
-                name="reference"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Référence</FormLabel>
-                    <FormControl>
-                      <div className="flex items-center gap-1.5">
-                        <Input
-                          placeholder="Référence auto ou N° pièce"
-                          {...field}
-                          value={field.value || ""}
-                          className="font-mono text-xs"
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          aria-label="Régénérer la référence"
-                          title="Régénérer la référence"
-                          onClick={() =>
-                            field.onChange(
-                              generateLedgerReference(
-                                form.getValues("type"),
-                                form.getValues("date")
-                              )
-                            )
-                          }
-                          className="shrink-0"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5 text-muted-foreground" />
-                        </Button>
-                      </div>
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
+          <FieldRow id="ledger-category" label="Catégorie" required error={errors.category}>
+            {(aria) => (
+              <EditableSelect
+                {...aria}
+                groupKey={isIncome ? "ledger_income_category" : "ledger_expense_category"}
+                value={form.category}
+                onChange={(category) => update({ category })}
+                defaultOptions={isIncome ? INCOME_CATEGORIES : EXPENSE_CATEGORIES}
+                placeholder="Sélectionner une catégorie"
+                addPlaceholder="Nouvelle catégorie..."
+                disabled={isSubmitting}
               />
-            </div>
+            )}
+          </FieldRow>
 
-            {/* Champ Pièce justificative / Reçu (Image optionnelle) */}
-            <div className="space-y-2 pt-1">
-              <FormLabel className="flex items-center justify-between">
-                <span>Pièce justificative / Reçu (Image optionnelle)</span>
-                <span className="text-[11px] font-normal text-muted-foreground">
-                  PNG, JPG, WEBP (max 3,5 Mo)
-                </span>
-              </FormLabel>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/jpg,image/webp"
-                className="hidden"
-                onChange={handleImageUpload}
+          <FieldRow id="ledger-description" label="Libellé" required error={errors.description}>
+            {(aria) => (
+              <Textarea
+                {...aria}
+                value={form.description}
+                onChange={(e) => update({ description: e.target.value })}
+                maxLength={1000}
+                placeholder={isIncome ? "Ex. : vente au comptoir de deux extincteurs" : "Ex. : carburant pour l'intervention à Owendo"}
+                disabled={isSubmitting}
               />
-              {!proofImage ? (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg border border-dashed border-border bg-secondary/30 hover:bg-secondary/60 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                >
-                  <ImagePlus className="w-4 h-4 text-primary" />
-                  <span>Joindre la photo d&apos;un reçu, ticket ou facture fournisseur...</span>
-                </button>
-              ) : (
-                <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg border border-border bg-secondary/30">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src={proofImage}
-                      alt="Aperçu du reçu"
-                      className="h-12 w-12 rounded object-cover border border-border shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-foreground truncate">
-                        Justificatif image joint
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="text-[11px] text-primary hover:underline"
-                      >
-                        Remplacer l&apos;image
-                      </button>
-                    </div>
-                  </div>
+            )}
+          </FieldRow>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+            <FieldRow id="ledger-counterparty" label={isIncome ? "Payé par" : "Dépense faite par"} optional>
+              {(aria) => (
+                <Input
+                  {...aria}
+                  value={form.counterparty}
+                  onChange={(e) => update({ counterparty: e.target.value })}
+                  maxLength={255}
+                  placeholder={isIncome ? "Client ou payeur" : "Personne ou fournisseur"}
+                  disabled={isSubmitting}
+                  className="h-10"
+                />
+              )}
+            </FieldRow>
+            <FieldRow id="ledger-reference" label="Référence" optional error={errors.reference} hint="Générée automatiquement ; remplacez-la par le numéro de la pièce si vous l'avez.">
+              {(aria) => (
+                <div className="flex items-center gap-2">
+                  <Input
+                    {...aria}
+                    value={form.reference}
+                    onChange={(e) => {
+                      update({ reference: e.target.value })
+                      setReferenceIsAuto(false)
+                    }}
+                    maxLength={100}
+                    placeholder="N° de reçu ou de facture"
+                    disabled={isSubmitting}
+                    className="h-10 font-mono text-sm"
+                  />
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="icon"
-                    aria-label="Retirer le justificatif"
-                    onClick={() => form.setValue("proofImage", null)}
-                    className="h-8 w-8 text-muted-foreground hover:text-destructive shrink-0"
+                    aria-label="Générer une nouvelle référence"
+                    title="Générer une nouvelle référence"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      update({ reference: generateLedgerReference(form.type, form.date) })
+                      setReferenceIsAuto(true)
+                    }}
+                    className="h-10 w-10 shrink-0"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <RefreshCw className="w-4 h-4 text-muted-foreground" />
                   </Button>
                 </div>
               )}
-            </div>
+            </FieldRow>
+          </div>
 
-            <div className="flex justify-end gap-2 pt-4">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onOpenChange(false)}
-                disabled={form.formState.isSubmitting}
-              >
-                Annuler
-              </Button>
-              <Button type="submit" disabled={form.formState.isSubmitting}>
-                {form.formState.isSubmitting && (
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+          <FieldRow id="ledger-proof" label="Justificatif" optional error={proofError} hint={PROOF_HINT}>
+            {(aria) => (
+              <>
+                <input ref={fileInputRef} type="file" accept={PROOF_ACCEPT} className="hidden" tabIndex={-1} onChange={handleProofChange} />
+                {form.proofImage ? (
+                  <div className="flex items-center gap-3 p-2.5 rounded-lg border border-border bg-secondary/30">
+                    <img src={form.proofImage} alt="Aperçu du justificatif" className="h-12 w-12 rounded object-cover border border-border shrink-0" />
+                    <Button
+                      {...aria}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isSubmitting || isReadingProof}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="cursor-pointer"
+                    >
+                      Remplacer l&apos;image
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Retirer le justificatif"
+                      title="Retirer le justificatif"
+                      disabled={isSubmitting}
+                      onClick={() => update({ proofImage: null })}
+                      className="ml-auto text-muted-foreground hover:text-destructive cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    {...aria}
+                    type="button"
+                    variant="outline"
+                    disabled={isSubmitting || isReadingProof}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full h-11 border-dashed gap-2 font-normal text-muted-foreground cursor-pointer"
+                  >
+                    {isReadingProof ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImagePlus className="w-4 h-4 text-primary" />}
+                    {isReadingProof ? "Préparation de l'image…" : "Joindre la photo d'un reçu ou d'une facture"}
+                  </Button>
                 )}
-                Enregistrer
-              </Button>
-            </div>
-          </form>
-        </Form>
+              </>
+            )}
+          </FieldRow>
+
+          </div>
+
+          <DialogFooter className="pt-4 border-t border-border">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting} className="cursor-pointer">
+              Annuler
+            </Button>
+            <Button type="submit" disabled={isSubmitting || isReadingProof} className="cursor-pointer">
+              {isSubmitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+              {isSubmitting ? "Enregistrement…" : isIncome ? "Enregistrer la recette" : "Enregistrer la dépense"}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )

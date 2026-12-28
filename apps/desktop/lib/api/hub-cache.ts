@@ -40,6 +40,22 @@ export function saveHubCache(kind: string, key: string, payload: unknown): void 
 }
 
 /**
+ * Ne garde que les entrées `keys` d'un type donné : celles que le Hub ne renvoie plus sont retirées du poste.
+ */
+export function retainHubCache(kind: string, keys: string[]): void {
+  try {
+    const keep = new Set(keys);
+    const rows = db.prepare('SELECT key FROM hub_cache WHERE kind = ?').all(kind) as Array<{ key: string }>;
+    const remove = db.prepare('DELETE FROM hub_cache WHERE kind = ? AND key = ?');
+    for (const row of rows) {
+      if (!keep.has(row.key)) remove.run(kind, row.key);
+    }
+  } catch (err) {
+    console.warn(`[hub-cache] Échec du nettoyage du cache (${kind}):`, err);
+  }
+}
+
+/**
  * Récupère une entrée du cache local Hub
  */
 export function getHubCache<T>(kind: string, key: string): T | null {
@@ -90,14 +106,15 @@ export function isFlagEnabled(flagKey: string, defaultVal: boolean = false): boo
  */
 export function getActiveAnnouncements(): HubAnnouncement[] {
   try {
-    const nowIso = new Date().toISOString();
+    const now = Date.now();
     const cached = getAllHubCache<HubAnnouncement>('announcement');
     return cached
       .map((c) => c.payload)
       .filter((a) => {
         if (!a || !a.is_active) return false;
-        if (a.starts_at && a.starts_at > nowIso) return false;
-        if (a.ends_at && a.ends_at < nowIso) return false;
+        // Le Cloud écrit « +00:00 », le poste « Z » : les dates sont comparées comme des instants, pas comme du texte.
+        if (a.starts_at && new Date(a.starts_at).getTime() > now) return false;
+        if (a.ends_at && new Date(a.ends_at).getTime() < now) return false;
         return true;
       });
   } catch {

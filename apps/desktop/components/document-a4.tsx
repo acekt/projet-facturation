@@ -10,6 +10,7 @@ import type {
 import { A4Header, type DocumentType } from "@/components/features/document-a4/A4Header";
 import { A4FiscalSummary } from "@/components/features/document-a4/A4FiscalSummary";
 import { A4Footer } from "@/components/features/document-a4/A4Footer";
+import { buildPrintableView, type PrintableDocument } from "@/lib/utils/printable-document";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -39,76 +40,12 @@ export function DocumentA4({ data, type }: DocumentA4Props) {
   const clients = useStore((x) => x.clients);
   const creditNotes = useStore((x) => x.creditNotes);
 
-  const relatedInvoiceNumber = React.useMemo(() => {
-    if (type !== "avoir" || !("invoiceId" in data)) return undefined;
-    const inv = invoices.find((i) => i.id === (data as CreditNoteResponse).invoiceId);
-    return inv?.number || (data as CreditNoteResponse).invoiceId;
-  }, [type, data, invoices]);
-
-  const matchedClient = React.useMemo(() => {
-    if (!clients || clients.length === 0) return null;
-    const docClientId = data.clientId;
-    const docClientName = (data.clientName || "").trim().toLowerCase();
-    return (
-      clients.find(
-        (c) =>
-          (docClientId && c.id === docClientId) ||
-          (docClientName && (c.name || "").trim().toLowerCase() === docClientName)
-      ) || null
-    );
-  }, [clients, data.clientId, data.clientName]);
-
+  const view = React.useMemo(
+    () => buildPrintableView(data as PrintableDocument, type, { settings: s, clients, invoices, creditNotes }),
+    [data, type, s, clients, invoices, creditNotes]
+  );
+  const { client } = view;
   const safeItems = Array.isArray(data?.items) ? data.items : [];
-  const safePayments = Array.isArray((data as InvoiceResponse)?.payments)
-    ? (data as InvoiceResponse).payments
-    : [];
-  const totalPaid = safePayments.reduce((a, p) => a + (Number(p?.amount) || 0), 0);
-  const totalCredited =
-    type === "facture" && data?.id
-      ? (creditNotes || [])
-          .filter(
-            (cn) =>
-              cn.invoiceId === data.id &&
-              !cn.deletedAt &&
-              (cn.status || "").toLowerCase() !== "cancelled"
-          )
-          .reduce((sum, cn) => sum + (Number(cn.total) || 0), 0)
-      : 0;
-  const remaining = Math.max(0, (Number(data?.total) || 0) - totalPaid - totalCredited);
-  const dueDate =
-    "dueDate" in data ? (data as InvoiceResponse).dueDate : undefined;
-  const discount =
-    "discount" in data ? (Number((data as InvoiceResponse | QuoteResponse).discount) || 0) : 0;
-  const notes =
-    "notes" in data
-      ? (data as InvoiceResponse | QuoteResponse).notes
-      : undefined;
-  const subject =
-    "subject" in data
-      ? (data as InvoiceResponse | QuoteResponse).subject
-      : undefined;
-  const validUntil =
-    "validUntil" in data ? (data as QuoteResponse).validUntil : undefined;
-  const reason =
-    "reason" in data ? (data as CreditNoteResponse).reason : undefined;
-  const rawClient = (data as any)?.client;
-  const rawClientEmail =
-    "clientEmail" in data
-      ? (data as InvoiceResponse | QuoteResponse).clientEmail
-      : undefined;
-  const clientEmail = rawClientEmail || rawClient?.email || matchedClient?.email || undefined;
-  const clientPhone = rawClient?.phone || matchedClient?.phone || undefined;
-  const clientAddress = rawClient?.address || matchedClient?.address || undefined;
-  const clientNif = rawClient?.nif || matchedClient?.nif || undefined;
-  const clientRccm = rawClient?.rccm || matchedClient?.rccm || undefined;
-  const clientName = data.clientName || rawClient?.name || matchedClient?.name || "Client";
-
-  const tpsAmt = Number.isFinite(Number(data.tpsAmount)) ? Number(data.tpsAmount) : 0;
-  const subtotalAmt = Number.isFinite(Number(data?.subtotal)) ? Number(data.subtotal) : 0;
-  const netHT = Math.max(0, subtotalAmt - discount);
-
-  // Aucune ligne blanche artificielle quand il y a déjà des articles (Correction 4.3)
-  const padRows = safeItems.length > 0 ? 0 : 0;
 
   return (
     <>
@@ -156,12 +93,14 @@ export function DocumentA4({ data, type }: DocumentA4Props) {
             top: 0 !important;
             width: 210mm !important;
             min-height: 296mm !important;
-            max-height: 296.5mm !important;
-            height: 296.5mm !important;
+            max-height: none !important;
+            height: auto !important;
             padding: 12mm 14mm !important;
+            -webkit-box-decoration-break: clone;
+            box-decoration-break: clone;
             margin: 0 auto !important;
             box-shadow: none !important;
-            overflow: hidden !important;
+            overflow: visible !important;
           }
           .doc-a4 thead {
             display: table-header-group !important;
@@ -175,7 +114,7 @@ export function DocumentA4({ data, type }: DocumentA4Props) {
         }
       `}</style>
 
-      {/* ── A4 SHEET (SINGLE PAGE MASTERED 210mm × 297mm) ─────────────────────── */}
+      {/* ── Feuille A4 : une page, ou plusieurs si les lignes ne tiennent pas ── */}
       <div
         id="printable-a4-document"
         className={[
@@ -191,7 +130,6 @@ export function DocumentA4({ data, type }: DocumentA4Props) {
           width: "210mm",
           minWidth: "210mm",
           minHeight: "296mm",
-          maxHeight: "296.5mm",
           color: "var(--color-brand-secondary)",
           background: "#ffffff",
         }}
@@ -201,11 +139,12 @@ export function DocumentA4({ data, type }: DocumentA4Props) {
           <A4Header
             settings={s}
             type={type}
-            docNumber={data.number}
+            docNumber={view.number}
             docDate={data.date}
-            validUntil={validUntil}
-            dueDate={dueDate}
-            relatedInvoiceNumber={relatedInvoiceNumber}
+            validUntil={view.validUntil}
+            dueDate={view.dueDate}
+            relatedInvoiceNumber={view.relatedInvoiceNumber}
+            mark={view.mark}
           />
 
           {/* 2 · DESTINATAIRE COMPLET & OBJET */}
@@ -215,25 +154,25 @@ export function DocumentA4({ data, type }: DocumentA4Props) {
                 Destinataire
               </p>
               <p className="text-sm font-bold text-brand-primary leading-tight">
-                {clientName}
+                {client.name}
               </p>
-              {clientAddress && (
+              {client.address && (
                 <p className="text-[10px] text-slate-600 mt-1 leading-snug">
-                  {clientAddress}
+                  {client.address}
                 </p>
               )}
-              {(clientPhone || clientEmail) && (
+              {(client.phone || client.email) && (
                 <p className="text-[10px] text-slate-600 mt-0.5 leading-snug">
-                  {[clientPhone ? `Tél : ${clientPhone}` : null, clientEmail]
+                  {[client.phone ? `Tél : ${client.phone}` : null, client.email]
                     .filter(Boolean)
                     .join(" • ")}
                 </p>
               )}
-              {(clientNif || clientRccm) && (
+              {(client.nif || client.rccm) && (
                 <p className="text-[10px] font-semibold text-slate-700 mt-1.5 pt-1.5 border-t border-slate-200 leading-snug">
                   {[
-                    clientNif ? `NIF : ${clientNif}` : null,
-                    clientRccm ? `RCCM : ${clientRccm}` : null,
+                    client.nif ? `NIF : ${client.nif}` : null,
+                    client.rccm ? `RCCM : ${client.rccm}` : null,
                   ]
                     .filter(Boolean)
                     .join(" • ")}
@@ -242,16 +181,11 @@ export function DocumentA4({ data, type }: DocumentA4Props) {
             </div>
           </div>
 
-          {((type === "avoir" && (reason || subject)) ||
-            (type !== "avoir" && Boolean(subject && subject.trim() !== ""))) && (
+          {view.subject && (
             <div className="mb-4 px-3 py-2 rounded-r bg-slate-50/90 border-l-3 border-brand-primary">
               <p className="text-[11px] text-slate-800">
-                <span className="font-bold">
-                  {type === "avoir" ? "Motif de l'avoir :" : "Objet :"}
-                </span>{" "}
-                <span className="font-semibold">
-                  {type === "avoir" ? reason || subject : subject}
-                </span>
+                <span className="font-bold">{type === "avoir" ? "Motif de l'avoir :" : "Objet :"}</span>{" "}
+                <span className="font-semibold">{view.subject}</span>
               </p>
             </div>
           )}
@@ -315,44 +249,12 @@ export function DocumentA4({ data, type }: DocumentA4Props) {
                     </tr>
                   );
                 })}
-                {Array.from({ length: padRows }).map((_, i) => (
-                  <tr
-                    key={`pad-${i}`}
-                    className="border-b border-slate-100 print:break-inside-avoid"
-                    style={{ backgroundColor: "#fff" }}
-                  >
-                    <td
-                      className="py-2 px-3.5 text-transparent select-none break-words text-[11px]"
-                      aria-hidden="true"
-                    >
-                      .
-                    </td>
-                    <td className="py-2 px-3" />
-                    <td className="py-2 px-3.5" />
-                    <td className="py-2 px-3.5" />
-                  </tr>
-                ))}
               </tbody>
             </table>
           </div>
 
           {/* 4 · TOTAUX & FISCALITÉ */}
-          <A4FiscalSummary
-            settings={s}
-            type={type}
-            subtotal={data.subtotal}
-            discount={discount}
-            netHT={netHT}
-            cssAmount={data.cssAmount}
-            tpsAmount={tpsAmt}
-            tvaAmount={data.tvaAmount}
-            total={data.total}
-            totalPaid={totalPaid}
-            remaining={remaining}
-            payments={safePayments}
-            formatCurrency={fmt}
-            notes={notes || s.mentionsLegales}
-          />
+          <A4FiscalSummary settings={s} type={type} view={view} formatCurrency={fmt} />
         </div>
 
         {/* 5 · FOOTER LÉGAL */}

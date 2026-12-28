@@ -36,7 +36,7 @@ describe('🚨 PHASE 3/10 : AUDIT TDD — MODULE GESTION DES CLIENTS 🚨', () =
   // SCÉNARIO 1 : INTÉGRITÉ API & FORMATAGE (VALIDATION ZOD SERVEUR)
   // ==========================================================================
   describe('1. Intégrité API & Formatage (Zod clientSchema)', () => {
-    it('devrait rejeter la création d\'un client si l\'adresse email est invalide', async () => {
+    it('devrait rejeter la création d\'un client si l\'adresse e-mail est invalide', async () => {
       const session = createAuthenticatedSession('admin');
       vi.mocked(getSession).mockResolvedValue(session);
 

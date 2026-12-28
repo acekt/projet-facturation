@@ -50,6 +50,7 @@ vi.mock('@workspace/ui/components/data-table', () => ({
   DataTableRow: ({ children }: any) => <tr>{children}</tr>,
   DataTableHeaderCell: ({ children }: any) => <th>{children}</th>,
   DataTableCell: ({ children }: any) => <td>{children}</td>,
+  DateCell: ({ children }: any) => <td>{children}</td>,
   AmountCell: ({ amount }: any) => <td data-testid="amount-cell">{amount}</td>,
   ActionsCell: ({ children }: any) => <td data-testid="actions-cell">{children}</td>,
 }))
@@ -66,7 +67,9 @@ vi.mock('sonner', () => ({
 }))
 
 vi.mock('@workspace/ui/components/pagination-custom', () => ({
-  Pagination: () => <div data-testid="pagination" />,
+  Pagination: ({ totalItems, itemLabel }: any) => (
+    <div data-testid="pagination">{`${totalItems} ${itemLabel[totalItems > 1 ? 1 : 0]}`}</div>
+  ),
 }))
 
 vi.mock('@workspace/ui/components/empty-state', () => ({
@@ -125,6 +128,7 @@ describe('InvoicesPage Component', () => {
       subtotal: 1000000,
       total: 1287750,
       items: [{ id: 'item-2', description: 'Consulting', quantity: 2, unitPrice: 500000, total: 1000000 }],
+      payments: [{ id: 'pay-2', invoiceId: 'inv-2', amount: 1287750, date: '2026-10-26', method: 'Virement Bancaire' }],
     },
   ];
 
@@ -169,7 +173,7 @@ describe('InvoicesPage Component', () => {
       expect(screen.getByText('Toutes (2)')).toBeInTheDocument();
       expect(screen.getByText('Brouillons (0)')).toBeInTheDocument();
       expect(screen.getByText('À encaisser (1)')).toBeInTheDocument();
-      expect(screen.getByText('Payées (1)')).toBeInTheDocument();
+      expect(screen.getByText('Soldées (1)')).toBeInTheDocument();
       expect(screen.getByText('En retard (0)')).toBeInTheDocument();
       expect(screen.getByText('Annulées (0)')).toBeInTheDocument();
     } finally {
@@ -177,16 +181,21 @@ describe('InvoicesPage Component', () => {
     }
   });
 
-  it('affiche les filtres Année (2023-2026), le tri et le compteur de factures sans mention Exercice', () => {
-    render(<InvoicesPage onCreateInvoice={vi.fn()} onEditInvoice={vi.fn()} />);
+  it('propose les années des documents, le tri et le compteur, sans année écrite en dur ni mention Exercice', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-05T12:00:00'));
+    try {
+      render(<InvoicesPage onCreateInvoice={vi.fn()} onEditInvoice={vi.fn()} />);
 
-    expect(screen.getByText('Toutes les années (2023–2026)')).toBeInTheDocument();
-    expect(screen.getByText('Année 2026')).toBeInTheDocument();
-    expect(screen.getByText('Année 2025')).toBeInTheDocument();
-    expect(screen.getByText('Année 2024')).toBeInTheDocument();
-    expect(screen.getByText('Année 2023')).toBeInTheDocument();
-    expect(screen.queryByText(/Exercice 202/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/Plus récents d'abord/i)).toBeInTheDocument();
-    expect(screen.getByText('2 facture(s)')).toBeInTheDocument();
+      expect(screen.getByText('Toutes les années')).toBeInTheDocument();
+      expect(screen.getByText('Année 2027')).toBeInTheDocument();
+      expect(screen.getByText('Année 2026')).toBeInTheDocument();
+      expect(screen.queryByText('Année 2025')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Exercice 202/i)).not.toBeInTheDocument();
+      expect(screen.getByText(/Plus récents d'abord/i)).toBeInTheDocument();
+      expect(screen.getByText('2 factures')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

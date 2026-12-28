@@ -59,8 +59,11 @@ describe('PARITÉ STRUCTURELLE & FONCTIONNELLE ONBOARDING <-> PARAMÈTRES', () =
     companyTab: 'identity' as const,
     setCompanyTab: vi.fn(),
     loading: false,
-    showPassword: false,
-    setShowPassword: vi.fn(),
+    errors: {} as Record<string, string>,
+    submitError: null,
+    errorCount: 0,
+    clearError: vi.fn(),
+    goToAdmin: vi.fn(),
     companyName: 'Global Maintenance',
     setCompanyName: vi.fn(),
     legalForm: 'SARL',
@@ -70,7 +73,6 @@ describe('PARITÉ STRUCTURELLE & FONCTIONNELLE ONBOARDING <-> PARAMÈTRES', () =
     customLegalFormValue: '',
     setCustomLegalFormValue: vi.fn(),
     city: 'Libreville',
-    setCity: vi.fn(),
     handleSelectCity: vi.fn(),
     nif: '123456NIF',
     setNif: vi.fn(),
@@ -89,7 +91,6 @@ describe('PARITÉ STRUCTURELLE & FONCTIONNELLE ONBOARDING <-> PARAMÈTRES', () =
     isCodeCustom: false,
     setIsCodeCustom: vi.fn(),
     taxRegime: 'standard',
-    setTaxRegime: vi.fn(),
     handleSelectTaxRegime: vi.fn(),
     tvaRate: 18.0,
     setTvaRate: vi.fn(),
@@ -138,19 +139,9 @@ describe('PARITÉ STRUCTURELLE & FONCTIONNELLE ONBOARDING <-> PARAMÈTRES', () =
     handleLogoUpload: vi.fn(),
     handleNextStep: vi.fn(),
     handleSubmit: vi.fn(),
-    identityProgress: 90,
-    billingProgress: 100,
-    bankProgress: 100,
-    securityProgress: 100,
-    companyOverallProgress: 95,
-    globalProgress: 50,
-    passwordStrength: { score: 4, label: 'Excellent', color: 'bg-emerald-500' },
     cleanCompanyCode: 'GM',
     computedInvoicePrefix: 'FAC',
     computedQuotePrefix: 'DEV',
-    previewInvoiceNumber: 'FAC-001/GM/2026',
-    previewQuoteNumber: 'DEV-001/GM/2026',
-    previewCreditNoteNumber: 'AVR-001/GM/2026',
   };
 
   it('1. Forme Juridique OHADA : Les options sont strictement identiques entre Onboarding et Paramètres', () => {
@@ -187,7 +178,7 @@ describe('PARITÉ STRUCTURELLE & FONCTIONNELLE ONBOARDING <-> PARAMÈTRES', () =
     expect(tps?.tps).toBe(9.5);
   });
 
-  it('4. SetupLeftPanel : Affiche le logo officiel /logo.png, le format FAC-001/GM/2026 et 595 000 FCFA', () => {
+  it('4. SetupLeftPanel : Affiche le logo officiel /logo.png, le numéro et le même total qu\'une vraie facture', () => {
     render(<SetupLeftPanel wizard={mockWizard as any} />);
 
     // Logo par défaut présent dans l'aperçu facture
@@ -198,20 +189,21 @@ describe('PARITÉ STRUCTURELLE & FONCTIONNELLE ONBOARDING <-> PARAMÈTRES', () =
     // Vrai format de numérotation légale
     expect(screen.getByText('FAC-001/GM/2026')).toBeDefined();
 
-    // Calcul 500 000 + 90 000 + 5 000 = 595 000 FCFA
-    expect(screen.getByText(/^595\s000\sFCFA$/i)).toBeDefined();
-    expect(screen.getByText(/^90\s000\sFCFA$/i)).toBeDefined();
+    // CSS 1 % de 500 000 = 5 000 ; TVA 18 % de 505 000 = 90 900 ; total 595 900 (ADR-0106). L'aperçu calculait la
+    // TVA sans la CSS et annonçait 595 000, un montant qu'aucune facture émise ne donnait.
+    expect(screen.getByText(/^595\s900\sFCFA$/i)).toBeDefined();
+    expect(screen.getByText(/^90\s900\sFCFA$/i)).toBeDefined();
     expect(screen.getByText(/^5\s000\sFCFA$/i)).toBeDefined();
     // Pas de TPS dans le régime standard
-    expect(screen.queryByText(/TPS Prestations/i)).toBeNull();
+    expect(screen.queryByText(/TPS/i)).toBeNull();
   });
 
   it('5. StepAdmin : Contient le champ identifiant username et les boutons de navigation', () => {
     render(<StepAdmin wizard={mockWizard as any} />);
 
     expect(screen.getByLabelText(/Identifiant de connexion/i)).toBeDefined();
-    expect(screen.getByLabelText(/Nom et prénom complet/i)).toBeDefined();
-    expect(screen.getByLabelText(/Adresse email de connexion/i)).toBeDefined();
+    expect(screen.getByLabelText(/Nom et prénom/i)).toBeDefined();
+    expect(screen.getByLabelText(/E-mail de connexion/i)).toBeDefined();
     expect(screen.getByRole('button', { name: /Lancer Facturier/i })).toBeDefined();
     expect(screen.getByRole('button', { name: /Retour/i })).toBeDefined();
   });

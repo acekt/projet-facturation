@@ -2,131 +2,75 @@
 
 import * as React from "react"
 import { TrendingUp, TrendingDown, Wallet, CreditCard } from "lucide-react"
-import { Card } from "@workspace/ui/components/card"
-import { Badge } from "@workspace/ui/components/badge"
+import { StatTile } from "@/components/features/common/StatTile"
+import { DEFAULT_PAYMENT_METHODS } from "@/lib/constants/payment-methods"
+import { cn, formatCurrency } from "@/lib/utils"
+import { compareText } from "@/lib/utils/text"
 import type { LedgerSummary } from "@/lib/repositories/LedgerRepository"
 
 interface LedgerKPIsProps {
   summary: LedgerSummary | null
-  formatAmount: (val: number) => string
+  /** Période affichée, en toutes lettres (« décembre 2026 »). */
+  periodLabel: string
 }
 
-const CANONICAL_METHODS_ORDER = [
-  "Virement Bancaire",
-  "Airtel Money",
-  "Moov Money",
-  "Chèque",
-  "Espèces",
-]
+const METHOD_ORDER: readonly string[] = DEFAULT_PAYMENT_METHODS
+const rank = (method: string) => {
+  const index = METHOD_ORDER.indexOf(method)
+  return index === -1 ? METHOD_ORDER.length : index
+}
 
-export function LedgerKPIs({ summary, formatAmount }: LedgerKPIsProps) {
-  const sortedPaymentMethods = React.useMemo(() => {
-    if (!summary?.byPaymentMethod) return []
-    const entries = Object.entries(summary.byPaymentMethod)
-    return entries.sort(([a], [b]) => {
-      const idxA = CANONICAL_METHODS_ORDER.indexOf(a)
-      const idxB = CANONICAL_METHODS_ORDER.indexOf(b)
-      if (idxA !== -1 && idxB !== -1) return idxA - idxB
-      if (idxA !== -1) return -1
-      if (idxB !== -1) return 1
-      return a.localeCompare(b, "fr")
-    })
-  }, [summary])
+const count = (value: number, singular: string, plural: string) => `${value.toLocaleString("fr-FR")} ${value > 1 ? plural : singular}`
+
+export function LedgerKPIs({ summary, periodLabel }: LedgerKPIsProps) {
+  const methods = React.useMemo(
+    () => Object.entries(summary?.byPaymentMethod ?? {}).sort(([a], [b]) => rank(a) - rank(b) || compareText(a, b)),
+    [summary]
+  )
+  const balance = summary?.netBalance ?? 0
+  const amount = (value: number | undefined) => (summary ? formatCurrency(value ?? 0) : "—")
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2.5 shrink-0">
-      <Card className="bg-card border border-border rounded-xl shadow-sm p-3.5 py-2.5 shrink-0 flex flex-col justify-between">
-        <div className="flex flex-row items-center justify-between pb-1">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-            Total Recettes (Entrées)
-          </span>
-          <TrendingUp className="w-4 h-4 text-emerald-600 shrink-0" />
-        </div>
-        <div>
-          <div className="text-2xl font-bold text-emerald-600 font-sans tabular-nums whitespace-nowrap tracking-normal">
-            {formatAmount(summary?.totalIn || 0)}
-          </div>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            {summary?.countIn || 0} entrée{(summary?.countIn || 0) > 1 ? "s" : ""} sur la période
-          </p>
-        </div>
-      </Card>
-
-      <Card className="bg-card border border-border rounded-xl shadow-sm p-3.5 py-2.5 shrink-0 flex flex-col justify-between">
-        <div className="flex flex-row items-center justify-between pb-1">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-            Total Dépenses (Sorties)
-          </span>
-          <TrendingDown className="w-4 h-4 text-rose-600 shrink-0" />
-        </div>
-        <div>
-          <div className="text-2xl font-bold text-rose-600 font-sans tabular-nums whitespace-nowrap tracking-normal">
-            {formatAmount(summary?.totalOut || 0)}
-          </div>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            {summary?.countOut || 0} sortie{(summary?.countOut || 0) > 1 ? "s" : ""} sur la période
-          </p>
-        </div>
-      </Card>
-
-      <Card className="bg-card border border-border rounded-xl shadow-sm p-3.5 py-2.5 shrink-0 flex flex-col justify-between">
-        <div className="flex flex-row items-center justify-between pb-1">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-            Solde Net de Trésorerie
-          </span>
-          <Wallet className="w-4 h-4 text-primary shrink-0" />
-        </div>
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              className={`text-2xl font-bold font-sans tabular-nums whitespace-nowrap tracking-normal ${
-                (summary?.netBalance ?? 0) >= 0 ? "text-emerald-600" : "text-rose-600"
-              }`}
-            >
-              {formatAmount(summary?.netBalance || 0)}
-            </div>
-            {(summary?.netBalance ?? 0) >= 0 ? (
-              <Badge variant="outline" className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px]">
-                Excédent
-              </Badge>
-            ) : (
-              <Badge variant="outline" className="bg-rose-100 text-rose-800 border-rose-200 text-[10px]">
-                Déficit
-              </Badge>
-            )}
-          </div>
-          <p className="text-xs text-muted-foreground mt-0.5">Entrées − Sorties</p>
-        </div>
-      </Card>
-
-      <Card className="bg-card border border-border rounded-xl shadow-sm p-3.5 py-2.5 shrink-0 flex flex-col justify-between">
-        <div className="flex flex-row items-center justify-between pb-1">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-            Modes de Paiement (Net)
-          </span>
-          <CreditCard className="w-4 h-4 text-muted-foreground shrink-0" />
-        </div>
-        <div className="max-h-[90px] overflow-y-auto overscroll-contain pr-1 space-y-1">
-          {sortedPaymentMethods.length > 0 ? (
-            sortedPaymentMethods.map(([method, amount]) => (
-              <div key={method} className="flex justify-between items-center gap-2 text-[11px] leading-snug">
-                <span className="text-muted-foreground font-medium truncate" title={method}>
-                  {method === "Virement Bancaire" ? "Virement" : method}
+    <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 shrink-0">
+      <StatTile
+        label="Recettes"
+        icon={TrendingUp}
+        tone="success"
+        value={amount(summary?.totalIn)}
+        hint={`${count(summary?.countIn ?? 0, "entrée", "entrées")}, ${periodLabel}`}
+      />
+      <StatTile
+        label="Dépenses"
+        icon={TrendingDown}
+        tone="danger"
+        value={amount(summary?.totalOut)}
+        hint={`${count(summary?.countOut ?? 0, "sortie", "sorties")}, ${periodLabel}`}
+      />
+      <StatTile
+        label="Solde de la période"
+        icon={Wallet}
+        tone={balance > 0 ? "success" : balance < 0 ? "danger" : "default"}
+        value={amount(balance)}
+        hint={balance === 0 ? "Recettes moins dépenses" : `${balance > 0 ? "Excédent" : "Déficit"} : recettes moins dépenses`}
+      />
+      <StatTile label="Solde par mode de règlement" icon={CreditCard}>
+        {methods.length > 0 ? (
+          <ul className="max-h-[92px] overflow-y-auto overscroll-contain pr-1 space-y-0.5" tabIndex={0} aria-label="Solde par mode de règlement">
+            {methods.map(([method, value]) => (
+              <li key={method} className="flex justify-between items-center gap-2 text-xs">
+                <span className="text-muted-foreground truncate" title={method}>
+                  {method}
                 </span>
-                <span
-                  className={`font-bold font-mono tabular-nums whitespace-nowrap shrink-0 ${
-                    amount >= 0 ? "text-foreground" : "text-rose-600 dark:text-rose-400"
-                  }`}
-                >
-                  {amount > 0 ? `+${formatAmount(amount)}` : formatAmount(amount)}
+                <span className={cn("font-semibold tabular-nums whitespace-nowrap", value < 0 ? "text-red-600 dark:text-red-400" : "text-foreground")}>
+                  {formatCurrency(value)}
                 </span>
-              </div>
-            ))
-          ) : (
-            <span className="text-xs text-muted-foreground italic">Aucune donnée sur la période</span>
-          )}
-        </div>
-      </Card>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-muted-foreground">Aucune écriture sur cette période</p>
+        )}
+      </StatTile>
     </div>
   )
 }

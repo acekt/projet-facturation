@@ -36,7 +36,7 @@ describe('Module 2 Correctif — Gestion des Devis (Quotes)', () => {
   // 1. TOLÉRANCE AUX CLIENTS SANS ADRESSE EMAIL (Walk-In / Comptoir)
   // ==========================================================================
   describe('1. Clients sans Email & Devis Opérationnels', () => {
-    it('permet de créer un devis pour un client sans adresse email (email: null ou "")', async () => {
+    it('permet de créer un devis pour un client sans adresse e-mail (email: null ou "")', async () => {
       vi.mocked(authApi.getSession).mockResolvedValue({
         userId: 'user-op-1',
         name: 'Opérateur Devis',

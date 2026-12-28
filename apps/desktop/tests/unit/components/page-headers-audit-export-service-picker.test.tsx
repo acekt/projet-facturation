@@ -117,7 +117,7 @@ describe('Page Headers Architecture, SortSelect & Service Picker UX', () => {
         />
       );
 
-      expect(screen.getByText('Prestations & Produits')).toBeDefined();
+      expect(screen.getByText('Lignes du document')).toBeDefined();
       expect(screen.getByText('Sélectionner une prestation...')).toBeDefined();
       expect(screen.queryByPlaceholderText('Sélectionner ou saisir une prestation...')).toBeNull();
     });

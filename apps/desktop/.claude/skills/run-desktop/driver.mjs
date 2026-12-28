@@ -64,9 +64,9 @@ try {
     await shot('setup-step1');
     await page.getByRole('textbox', { name: /Nom commercial/ }).fill('Entreprise Démo Run');
     await page.getByRole('button', { name: /Continuer vers l'accès/ }).click();
-    await page.getByRole('textbox', { name: 'Nom et prénom complet *' }).fill('Admin Démo');
-    await page.getByRole('textbox', { name: 'Adresse email de connexion *' }).fill(email);
-    await page.getByRole('textbox', { name: 'Mot de passe maître *' }).fill(password);
+    await page.getByRole('textbox', { name: 'Nom et prénom *' }).fill('Admin Démo');
+    await page.getByRole('textbox', { name: 'E-mail de connexion *' }).fill(email);
+    await page.getByRole('textbox', { name: 'Mot de passe *' }).fill(password);
     await shot('setup-step2');
     await page.getByRole('button', { name: 'Lancer Facturier' }).click();
   } else if (where === '/login') {

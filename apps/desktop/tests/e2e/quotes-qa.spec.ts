@@ -57,12 +57,12 @@ test.describe('Quotes QA (Conversion et UI)', () => {
     await expect(clientDialog).toBeVisible();
     await clientDialog.getByText('QA Client Quote').click();
 
-    await page.getByText('Sélectionner un service...').first().click();
+    await page.getByRole('combobox', { name: 'Sélectionner une prestation' }).first().click();
     await page.getByRole('option', { name: 'Mission QA' }).click();
-    await page.locator('input[type="number"]').nth(0).fill('1');
+    await page.getByLabel('Quantité, ligne 1').fill('1');
 
-    await page.getByRole('button', { name: 'Enregistrer le Devis', exact: true }).click();
-    await expect(page.locator('text=Devis enregistré avec succès')).toBeVisible({ timeout: 10000 });
+    await page.getByRole('button', { name: /Enregistrer le devis/i }).click();
+    await expect(page.getByText('Devis enregistré', { exact: true })).toBeVisible({ timeout: 10000 });
 
     await page.screenshot({ path: 'tests/artifacts/screenshots/quote-created.png', fullPage: true });
 
@@ -70,8 +70,9 @@ test.describe('Quotes QA (Conversion et UI)', () => {
     await expect(page.locator('text=QA Client Quote')).toBeVisible();
     await page.locator('table').locator('tr').filter({ hasText: 'QA Client Quote' }).getByRole('button').click();
     await page.getByRole('menuitem', { name: 'Convertir en facture' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Émettre la facture' }).click();
 
-    await expect(page.locator('text=Devis converti en facture avec succès')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Facture émise' })).toBeVisible();
 
     // Vérification du badge converti
     await expect(page.getByText('Converti', { exact: true }).first()).toBeVisible();

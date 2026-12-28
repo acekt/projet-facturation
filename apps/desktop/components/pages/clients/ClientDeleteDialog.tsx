@@ -1,50 +1,25 @@
 "use client";
 
 import * as React from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@workspace/ui/components/alert-dialog";
+import { ConfirmDialog } from "@/components/features/common/ConfirmDialog";
 
 interface ClientDeleteDialogProps {
-  clientId: string | null;
+  client: { id: string; name: string } | null;
   onOpenChange: (open: boolean) => void;
-  onConfirm: (id: string) => Promise<void>;
-  isSubmitting: boolean;
+  /** Retourne `false` si la suppression a échoué : la fenêtre reste ouverte. */
+  onConfirm: (id: string) => Promise<boolean>;
 }
 
-export function ClientDeleteDialog({
-  clientId,
-  onOpenChange,
-  onConfirm,
-  isSubmitting,
-}: ClientDeleteDialogProps) {
+export function ClientDeleteDialog({ client, onOpenChange, onConfirm }: ClientDeleteDialogProps) {
   return (
-    <AlertDialog open={clientId !== null} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="bg-card border-border">
-        <AlertDialogHeader>
-          <AlertDialogTitle className="text-foreground">Confirmer la suppression</AlertDialogTitle>
-          <AlertDialogDescription>
-            Êtes-vous sûr de vouloir supprimer ce client ? Cette action appliquera un Soft Delete pour conserver l'historique de facturation.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={isSubmitting}>Annuler</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={() => clientId && onConfirm(clientId)}
-            className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? "En cours..." : "Supprimer"}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={client !== null}
+      onOpenChange={onOpenChange}
+      title={`Supprimer le client ${client ? `« ${client.name} »` : ""} ?`}
+      description="Ses factures, devis et avoirs sont conservés. Il ne pourra plus être choisi dans un nouveau document."
+      confirmLabel="Supprimer"
+      pendingLabel="Suppression…"
+      onConfirm={() => (client ? onConfirm(client.id) : true)}
+    />
   );
 }

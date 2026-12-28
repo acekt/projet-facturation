@@ -33,7 +33,7 @@ export function DocumentSuccessModal({
   details,
   onClose,
   onPreview,
-  previewLabel = "Aperçu Document",
+  previewLabel = "Aperçu du document",
   closeLabel = "Fermer",
   autoCloseDurationMs = 5000,
 }: DocumentSuccessModalProps) {
@@ -41,6 +41,13 @@ export function DocumentSuccessModal({
   const timerRef = React.useRef<NodeJS.Timeout | null>(null);
   const intervalRef = React.useRef<NodeJS.Timeout | null>(null);
   const isCanceledRef = React.useRef(false);
+  // La page parente recrée `onClose` à chaque rendu : dépendre d'elle relançait le compte à rebours à zéro.
+  const onCloseRef = React.useRef(onClose);
+  React.useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+  /** Vrai dès que la personne interagit avec la fenêtre : elle ne se ferme plus toute seule. */
+  const [isHeld, setIsHeld] = React.useState(false);
 
   const clearTimers = React.useCallback(() => {
     isCanceledRef.current = true;
@@ -58,6 +65,7 @@ export function DocumentSuccessModal({
     if (!isOpen) {
       clearTimers();
       setMsRemaining(autoCloseDurationMs);
+      setIsHeld(false);
       return;
     }
 
@@ -74,14 +82,20 @@ export function DocumentSuccessModal({
     timerRef.current = setTimeout(() => {
       if (!isCanceledRef.current) {
         clearTimers();
-        onClose();
+        onCloseRef.current();
       }
     }, autoCloseDurationMs);
 
     return () => {
       clearTimers();
     };
-  }, [isOpen, autoCloseDurationMs, onClose, clearTimers]);
+  }, [isOpen, autoCloseDurationMs, clearTimers]);
+
+  const holdOpen = () => {
+    if (isHeld) return;
+    clearTimers();
+    setIsHeld(true);
+  };
 
   const handlePreview = () => {
     clearTimers();
@@ -118,6 +132,8 @@ export function DocumentSuccessModal({
     >
       <DialogContent
         showCloseButton={false}
+        onPointerMove={holdOpen}
+        onKeyDown={holdOpen}
         className="fixed left-[50%] top-[50%] z-50 -translate-x-1/2 -translate-y-1/2 sm:max-w-[440px] p-0 overflow-hidden bg-white dark:bg-card rounded-2xl shadow-2xl border border-slate-200 dark:border-border"
       >
         <DialogHeader>
@@ -132,7 +148,7 @@ export function DocumentSuccessModal({
           <div className="absolute top-0 left-0 right-0 h-1.5 bg-slate-100 dark:bg-slate-800">
             <div
               className="h-full bg-emerald-500 transition-all ease-linear"
-              style={{ width: `${progressPercent}%` }}
+              style={{ width: isHeld ? "100%" : `${progressPercent}%` }}
             />
           </div>
 
@@ -190,8 +206,8 @@ export function DocumentSuccessModal({
             </div>
 
             <div className="flex items-center justify-between pt-1 w-full">
-              <span className="text-[11px] text-muted-foreground italic">
-                Fermeture automatique dans {secondsLeft}s
+              <span className="text-[11px] text-muted-foreground tabular-nums">
+                {isHeld ? "" : `Fermeture dans ${secondsLeft} s`}
               </span>
               <div className="flex items-center gap-2">
                 <Button variant="outline" size="sm" onClick={handleClose} className="cursor-pointer">

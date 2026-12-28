@@ -8,15 +8,8 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@workspace/ui/components/dialog";
-import { Input } from "@workspace/ui/components/input";
-import { Button } from "@workspace/ui/components/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select";
+import { FilterSelect, ListToolbar } from "@/components/features/common/ListPanel";
+import { SortSelect, type UniversalSortOption } from "@/components/features/common/SortSelect";
 import { getStockMovements } from "@/app/actions/stock.actions";
 import { Pagination } from "@workspace/ui/components/pagination-custom";
 import {
@@ -28,9 +21,11 @@ import {
   TableRow,
 } from "@workspace/ui/components/table";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
-import { format } from "date-fns";
-import { fr } from "date-fns/locale";
-import { Loader2, Search, ArrowUpDown, FileText, Package } from "lucide-react";
+import { formatTimestamp, parseTimestamp } from "@/lib/utils/date-time";
+import { StatusBadge } from "@workspace/ui/components/status-badge";
+import { displayDocumentNumber } from "@/lib/utils/document-number";
+import { matchesSearch } from "@/lib/utils/text";
+import { Loader2, FileText, Package } from "lucide-react";
 
 interface StockHistoryDialogProps {
   isOpen: boolean;
@@ -38,6 +33,14 @@ interface StockHistoryDialogProps {
   serviceId: string | null;
   serviceName: string;
   stockItemName?: string | null;
+}
+
+/** Sens réel du mouvement : un ajustement peut augmenter ou réduire le stock. */
+function isStockIncrease(mov: { previousStock?: number | null; newStock?: number | null }, fallback: boolean): boolean {
+  const before = Number(mov.previousStock);
+  const after = Number(mov.newStock);
+  if (mov.previousStock == null || mov.newStock == null || Number.isNaN(before) || Number.isNaN(after) || before === after) return fallback;
+  return after > before;
 }
 
 function getMovementBadge(type: string) {
@@ -51,15 +54,23 @@ function getMovementBadge(type: string) {
     case "INVENTORY_OUT":
       return { key: "MANUAL_OUT", label: "Sortie manuelle", isEntry: false };
     case "INVOICE_DEDUCTION":
-      return { key: "INVOICE", label: "Vente (Facture)", isEntry: false };
+      return { key: "INVOICE", label: "Vente (facture)", isEntry: false };
     case "CREDIT_NOTE_RESTOCK":
-      return { key: "CREDIT_NOTE", label: "Retour (Avoir)", isEntry: true };
+      return { key: "CREDIT_NOTE", label: "Retour (avoir)", isEntry: true };
     case "ADJUSTMENT":
       return { key: "ADJUSTMENT", label: "Ajustement", isEntry: true };
     default:
       return { key: "OTHER", label: type ? type.replace(/_/g, " ") : "-", isEntry: false };
   }
 }
+
+const MOVEMENT_FILTERS: ReadonlyArray<readonly [string, string]> = [
+  ["ENTRY", "Entrée en stock"],
+  ["MANUAL_OUT", "Sortie manuelle"],
+  ["INVOICE", "Vente (facture)"],
+  ["CREDIT_NOTE", "Retour (avoir)"],
+  ["ADJUSTMENT", "Ajustement"],
+];
 
 export function StockHistoryDialog({
   isOpen,
@@ -74,7 +85,7 @@ export function StockHistoryDialog({
   const [searchQuery, setSearchQuery] = React.useState("");
   const debouncedSearch = useDebouncedValue(searchQuery, 200);
   const [typeFilter, setTypeFilter] = React.useState<string>("ALL");
-  const [sortOrder, setSortOrder] = React.useState<"desc" | "asc">("desc");
+  const [sortOrder, setSortOrder] = React.useState<UniversalSortOption>("recent");
   const [currentPage, setCurrentPage] = React.useState(1);
   const itemsPerPage = 6;
 
@@ -91,7 +102,7 @@ export function StockHistoryDialog({
     setLoading(true);
     setSearchQuery("");
     setTypeFilter("ALL");
-    setSortOrder("desc");
+    setSortOrder("recent");
     setCurrentPage(1);
     getStockMovements(serviceId)
       .then((res) => {
@@ -119,24 +130,30 @@ export function StockHistoryDialog({
   }, [isOpen, serviceId]);
 
   const filteredAndSortedMovements = React.useMemo(() => {
-    const q = debouncedSearch.trim().toLowerCase();
     return movements
       .filter((mov) => {
         const badge = getMovementBadge(mov.type);
         if (typeFilter !== "ALL" && badge.key !== typeFilter) return false;
-        if (!q) return true;
-        const notesMatch = (mov.notes || "").toLowerCase().includes(q);
-        const refMatch = (mov.referenceDoc || "").toLowerCase().includes(q);
-        const typeMatch = badge.label.toLowerCase().includes(q);
-        const authorMatch = (mov.createdByName || "").toLowerCase().includes(q);
-        return notesMatch || refMatch || typeMatch || authorMatch;
+        return matchesSearch(debouncedSearch, mov.notes, mov.referenceDoc, badge.label, mov.createdByName);
       })
       .sort((a, b) => {
-        const tA = new Date(a.createdAt || 0).getTime();
-        const tB = new Date(b.createdAt || 0).getTime();
-        return sortOrder === "desc" ? tB - tA : tA - tB;
+        const tA = parseTimestamp(a.createdAt)?.getTime() ?? 0;
+        const tB = parseTimestamp(b.createdAt)?.getTime() ?? 0;
+        return sortOrder === "oldest" ? tA - tB : tB - tA;
       });
   }, [movements, debouncedSearch, typeFilter, sortOrder]);
+
+  const typeOptions = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const mov of movements) {
+      const { key } = getMovementBadge(mov.type);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [
+      { value: "ALL", label: "Tous les mouvements", count: movements.length },
+      ...MOVEMENT_FILTERS.map(([value, label]) => ({ value, label, count: counts.get(value) ?? 0 })),
+    ];
+  }, [movements]);
 
   React.useEffect(() => {
     setCurrentPage(1);
@@ -154,7 +171,7 @@ export function StockHistoryDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-card border-border sm:max-w-[940px] w-[95vw] max-h-[85vh] flex flex-col overflow-hidden [&>button]:focus:ring-0 [&>button]:focus-visible:ring-1 [&>button]:focus:outline-none">
+      <DialogContent className="bg-card border-border sm:max-w-[940px] w-[95vw] max-h-[88vh] flex flex-col overflow-hidden">
         <DialogHeader className="pb-2 border-b border-border/60">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center text-primary shrink-0">
@@ -171,52 +188,31 @@ export function StockHistoryDialog({
           </div>
         </DialogHeader>
 
-        {/* Barre d'outils de fouille : Recherche + Filtre par type + Tri chronologique */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-3 pb-2">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Rechercher dans les notes, références ou auteurs..."
-              className="pl-9 h-9 text-xs bg-secondary/50 border-border"
-            />
-          </div>
-          <Select value={typeFilter} onValueChange={setTypeFilter}>
-            <SelectTrigger className="w-full sm:w-[190px] h-9 text-xs bg-secondary/50 border-border">
-              <SelectValue placeholder="Tous les mouvements" />
-            </SelectTrigger>
-            <SelectContent className="bg-card border-border">
-              <SelectItem value="ALL">Tous les mouvements</SelectItem>
-              <SelectItem value="ENTRY">Entrée en stock</SelectItem>
-              <SelectItem value="MANUAL_OUT">Sortie manuelle</SelectItem>
-              <SelectItem value="INVOICE">Vente (Facture)</SelectItem>
-              <SelectItem value="CREDIT_NOTE">Retour (Avoir)</SelectItem>
-              <SelectItem value="ADJUSTMENT">Ajustement</SelectItem>
-            </SelectContent>
-          </Select>
-          <Select value={sortOrder} onValueChange={(v) => setSortOrder(v as "desc" | "asc")}>
-            <SelectTrigger
-              aria-label="Trier les mouvements"
-              className="w-full sm:w-[195px] h-9 text-xs bg-secondary/50 border-border"
-            >
-              <div className="flex items-center gap-1.5 truncate">
-                <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                <SelectValue placeholder="Trier par..." />
-              </div>
-            </SelectTrigger>
-            <SelectContent className="bg-card border-border">
-              <SelectItem value="desc" className="text-xs font-medium">
-                Plus récents d&apos;abord
-              </SelectItem>
-              <SelectItem value="asc" className="text-xs">
-                Plus anciens d&apos;abord
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+        <ListToolbar
+          searchPlaceholder="Rechercher (motif, document, auteur)..."
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          isFiltered={searchQuery !== "" || typeFilter !== "ALL"}
+          onReset={() => {
+            setSearchQuery("");
+            setTypeFilter("ALL");
+          }}
+        >
+          <FilterSelect
+            label="Filtrer par type de mouvement"
+            value={typeFilter}
+            onValueChange={setTypeFilter}
+            options={typeOptions}
+            className="w-[215px]"
+          />
+          <SortSelect
+            value={sortOrder}
+            onValueChange={setSortOrder}
+            options={["recent", "oldest"]}
+          />
+        </ListToolbar>
 
-        <div className="flex-1 min-h-0 flex flex-col mt-1 rounded-lg border border-border overflow-hidden">
+        <div className="flex-1 min-h-0 flex flex-col rounded-lg border border-border overflow-hidden">
           {loading ? (
             <div className="flex items-center justify-center p-10">
               <Loader2 className="w-6 h-6 animate-spin text-primary" />
@@ -229,85 +225,79 @@ export function StockHistoryDialog({
             <div className="text-center p-10 text-muted-foreground text-sm">
               {movements.length === 0
                 ? "Aucun mouvement enregistré pour cet article."
-                : "Aucun mouvement ne correspond à vos critères de recherche."}
+                : "Aucun mouvement ne correspond à la recherche ou aux filtres."}
             </div>
           ) : (
             <Table className="text-xs">
-              <TableHeader className="bg-slate-50 dark:bg-slate-900 sticky top-0 z-10">
+              <TableHeader className="bg-muted sticky top-0 z-10">
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="w-[135px] whitespace-nowrap p-2.5 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    DATE &amp; HEURE
+                  <TableHead className="px-2.5 w-[125px]">
+                    Date et heure
                   </TableHead>
-                  <TableHead className="w-[120px] whitespace-nowrap p-2.5 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    TYPE
+                  <TableHead className="px-2.5 w-[115px]">
+                    Type
                   </TableHead>
-                  <TableHead className="w-[70px] text-right whitespace-nowrap p-2.5 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    QTÉ
+                  <TableHead className="px-2.5 w-[70px] text-right">
+                    Quantité
                   </TableHead>
-                  <TableHead className="w-[75px] text-right whitespace-nowrap p-2.5 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    AVANT
+                  <TableHead className="px-2.5 w-[60px] text-right">
+                    Avant
                   </TableHead>
-                  <TableHead className="w-[75px] text-right whitespace-nowrap p-2.5 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    APRÈS
+                  <TableHead className="px-2.5 w-[60px] text-right">
+                    Après
                   </TableHead>
-                  <TableHead className="w-[155px] whitespace-nowrap p-2.5 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    RÉF. DOCUMENT
+                  <TableHead className="px-2.5 w-[145px]">
+                    Document
                   </TableHead>
-                  <TableHead className="w-[120px] whitespace-nowrap p-2.5 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    PAR
+                  <TableHead className="px-2.5 w-[110px]">
+                    Auteur
                   </TableHead>
-                  <TableHead className="min-w-[200px] flex-1 p-2.5 pr-4 h-9 text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                    NOTES / MOTIF
+                  <TableHead className="px-2.5 min-w-[200px] flex-1">
+                    Motif
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {paginatedMovements.map((mov) => {
-                  const { label: typeLabel, isEntry } = getMovementBadge(mov.type);
+                  const badge = getMovementBadge(mov.type);
+                  const typeLabel = badge.label;
+                  const isEntry = isStockIncrease(mov, badge.isEntry);
                   return (
                     <TableRow key={mov.id}>
-                      <TableCell className="w-[135px] whitespace-nowrap p-2.5 font-mono text-xs text-muted-foreground tabular-nums">
-                        {format(new Date(mov.createdAt), "dd/MM/yyyy à HH:mm", { locale: fr })}
+                      <TableCell className="w-[125px] whitespace-nowrap px-2.5 py-2.5 text-xs text-muted-foreground tabular-nums">
+                        {formatTimestamp(mov.createdAt)}
                       </TableCell>
-                      <TableCell className="w-[120px] whitespace-nowrap p-2.5">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap ${
-                            isEntry
-                              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                              : "bg-destructive/10 text-destructive"
-                          }`}
-                        >
-                          {typeLabel}
-                        </span>
+                      <TableCell className="w-[115px] whitespace-nowrap px-2.5 py-2.5">
+                        <StatusBadge variant={isEntry ? "success" : "danger"} label={typeLabel} />
                       </TableCell>
                       <TableCell
-                        className={`w-[70px] p-2.5 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
+                        className={`w-[70px] px-2.5 py-2.5 text-right font-bold tabular-nums whitespace-nowrap ${
                           isEntry ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"
                         }`}
                       >
-                        {isEntry ? "+" : "-"}
-                        {mov.quantity}
+                        {isEntry ? "+" : "−"}
+                        {Math.abs(Number(mov.quantity) || 0).toLocaleString("fr-FR")}
                       </TableCell>
-                      <TableCell className="w-[75px] p-2.5 text-right font-mono text-muted-foreground tabular-nums whitespace-nowrap">
-                        {mov.previousStock}
+                      <TableCell className="w-[60px] px-2.5 py-2.5 text-right text-muted-foreground tabular-nums whitespace-nowrap">
+                        {Number(mov.previousStock).toLocaleString("fr-FR")}
                       </TableCell>
-                      <TableCell className="w-[75px] p-2.5 text-right font-mono font-bold text-foreground tabular-nums whitespace-nowrap">
-                        {mov.newStock}
+                      <TableCell className="w-[60px] px-2.5 py-2.5 text-right font-bold text-foreground tabular-nums whitespace-nowrap">
+                        {Number(mov.newStock).toLocaleString("fr-FR")}
                       </TableCell>
-                      <TableCell className="w-[155px] p-2.5 whitespace-nowrap">
+                      <TableCell className="w-[145px] px-2.5 py-2.5 whitespace-nowrap">
                         {mov.referenceDoc ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-secondary text-foreground font-mono text-[11px]">
                             <FileText className="w-3 h-3 text-primary shrink-0" />
-                            {mov.referenceDoc}
+                            {displayDocumentNumber(mov.referenceDoc)}
                           </span>
                         ) : (
                           <span className="text-muted-foreground/50">—</span>
                         )}
                       </TableCell>
-                      <TableCell className="w-[120px] p-2.5 text-xs text-foreground/80 truncate max-w-[120px]" title={mov.createdByName || ""}>
+                      <TableCell className="w-[110px] px-2.5 py-2.5 text-xs text-foreground/80 truncate max-w-[110px]" title={mov.createdByName || ""}>
                         {mov.createdByName || <span className="text-muted-foreground/50">—</span>}
                       </TableCell>
-                      <TableCell className="min-w-[200px] flex-1 p-2.5 pr-4 text-xs text-slate-600 dark:text-slate-300 leading-snug break-words">
+                      <TableCell className="min-w-[200px] flex-1 px-2.5 py-2.5 text-xs text-slate-600 dark:text-slate-300 leading-snug break-words">
                         {mov.notes || <span className="text-muted-foreground/50">—</span>}
                       </TableCell>
                     </TableRow>
@@ -318,11 +308,15 @@ export function StockHistoryDialog({
           )}
         </div>
 
-        <Pagination
-          currentPage={currentPage}
-          totalPages={totalPages}
-          onPageChange={setCurrentPage}
-        />
+        {filteredAndSortedMovements.length > 0 && (
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onPageChange={setCurrentPage}
+            totalItems={filteredAndSortedMovements.length}
+            itemLabel={["mouvement", "mouvements"]}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );

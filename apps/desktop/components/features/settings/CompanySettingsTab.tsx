@@ -12,8 +12,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select"
-import { OHADA_LEGAL_FORMS, GABON_CITIES } from "@/lib/constants/company"
+import { FieldRow } from "@/components/features/common/FieldRow"
+import { OHADA_LEGAL_FORMS, GABON_CITIES, replaceCompanyCity } from "@/lib/constants/company"
 import { cn } from "@/lib/utils"
+import { LOGO_ACCEPT, LOGO_HINT, readLogoFile } from "@/lib/utils/logo-file"
 import { toast } from "sonner"
 import type { Settings } from "@/lib/store"
 
@@ -33,35 +35,37 @@ export function CompanySettingsTab({
   isAdmin,
 }: CompanySettingsTabProps) {
   const [isDragging, setIsDragging] = React.useState(false)
-  const [isCustomLegalForm, setIsCustomLegalForm] = React.useState(
-    !OHADA_LEGAL_FORMS.some((f) => f.value === formData.legalForm && f.value !== 'Autre')
-  )
+  const isListedLegalForm = OHADA_LEGAL_FORMS.some((f) => f.value === formData.legalForm && f.value !== 'Autre')
+  // Déduit de la valeur : la liste suit aussi un réglage reçu par la synchronisation.
+  const isCustomLegalForm = !isListedLegalForm
   const fileInputRef = React.useRef<HTMLInputElement>(null)
 
   const effectiveLogo = formData.logo || "/logo.png"
-  const isSmtpConfigured = Boolean(formData.smtpHost?.trim() && formData.smtpUser?.trim());
+  // Même condition que la fenêtre d'envoi : sans mot de passe enregistré, aucun e-mail ne part.
+  const isSmtpConfigured = Boolean(
+    formData.smtpHost?.trim() && formData.smtpUser?.trim() && (formData.smtpPassConfigured ?? formData.smtpPass)
+  )
 
-  const validateAndUpload = (file: File) => {
-    if (file.size > 2 * 1024 * 1024) {
-      toast.error("Le fichier est trop volumineux (max 2 Mo)")
-      return
-    }
-    const allowedTypes = ['image/png', 'image/jpeg', 'image/svg+xml']
-    if (!allowedTypes.includes(file.type)) {
-      toast.error("Format non supporté (PNG, JPG, SVG uniquement)")
-      return
-    }
+  const setField = (field: keyof Settings, value: string) => {
+    setFormData((prev) => ({ ...prev, [field]: value }))
+    setErrors((prev) => {
+      if (!prev[field]) return prev
+      const { [field]: _fixed, ...rest } = prev
+      return rest
+    })
+  }
 
-    const reader = new FileReader()
-    reader.onloadend = () => {
-      setFormData((prev) => ({ ...prev, logo: reader.result as string }))
-    }
-    reader.readAsDataURL(file)
+  const validateAndUpload = async (file: File) => {
+    const result = await readLogoFile(file)
+    if (result.ok) setField("logo", result.dataUrl)
+    else toast.error(result.error)
   }
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (file) validateAndUpload(file)
+    if (file) void validateAndUpload(file)
+    // Sans cette remise à zéro, choisir deux fois le même fichier ne faisait rien.
+    e.target.value = ""
   }
 
   const onDragOver = (e: React.DragEvent) => {
@@ -78,21 +82,21 @@ export function CompanySettingsTab({
     setIsDragging(false)
     if (!isAdmin) return
     const file = e.dataTransfer.files?.[0]
-    if (file) validateAndUpload(file)
+    if (file) void validateAndUpload(file)
   }
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start w-full">
       {/* 1. Identité de l'entreprise — Pleine Largeur (12 colonnes, aucune troncature) */}
       <Card className="col-span-1 xl:col-span-12 w-full bg-card border-border shadow-sm">
-        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-border/50">
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <Building2 className="w-5 h-5 text-primary" />
               <CardTitle className="text-lg font-semibold">Identité de l'entreprise</CardTitle>
             </div>
             <CardDescription>
-              Informations légales, coordonnées commerciales et logo officiel pour les devis et factures
+              Informations légales, coordonnées et logo imprimés sur vos documents
             </CardDescription>
           </div>
 
@@ -108,16 +112,13 @@ export function CompanySettingsTab({
           >
             {isSmtpConfigured ? (
               <>
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                </span>
-                <span>🟢 Service d'envoi de courriels transactionnels actif</span>
+                <span className="inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                <span>Envoi d&apos;e-mails actif</span>
               </>
             ) : (
               <>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
-                <span>🟡 Service d'envoi de courriels transactionnels à configurer</span>
+                <span className="inline-flex rounded-full h-2 w-2 bg-amber-500" />
+                <span>Envoi d&apos;e-mails à configurer depuis « Envoyer » sur un document</span>
               </>
             )}
           </div>
@@ -127,9 +128,18 @@ export function CompanySettingsTab({
           <div className="flex flex-col lg:flex-row gap-8 items-start">
             {/* Logo de l'entreprise */}
             <div className="space-y-3 w-full lg:w-64 shrink-0">
-              <Label className="text-sm font-medium">Logo officiel de l'entreprise</Label>
+              <Label className="text-muted-foreground">Logo de l&apos;entreprise</Label>
               <div
+                role={isAdmin ? "button" : undefined}
+                tabIndex={isAdmin ? 0 : undefined}
+                aria-label={isAdmin ? "Choisir le logo de l'entreprise" : undefined}
                 onClick={() => isAdmin && fileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (isAdmin && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault()
+                    fileInputRef.current?.click()
+                  }
+                }}
                 onDragOver={onDragOver}
                 onDragLeave={onDragLeave}
                 onDrop={onDrop}
@@ -137,7 +147,7 @@ export function CompanySettingsTab({
                   "relative aspect-square rounded-2xl border-2 border-dashed transition-all flex flex-col items-center justify-center text-center p-4 overflow-hidden",
                   isAdmin ? "cursor-pointer" : "cursor-default",
                   isDragging ? "border-primary bg-primary/5 scale-[1.02]" : "border-border bg-secondary/30",
-                  isAdmin && "hover:border-primary/50 hover:bg-secondary/50",
+                  isAdmin && "hover:border-primary/50 hover:bg-secondary/50 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                   effectiveLogo && "border-solid border-primary/20 bg-white dark:bg-slate-950"
                 )}
               >
@@ -145,7 +155,9 @@ export function CompanySettingsTab({
                   type="file"
                   ref={fileInputRef}
                   onChange={handleFileChange}
-                  accept="image/png,image/jpeg,image/svg+xml"
+                  accept={LOGO_ACCEPT}
+                  tabIndex={-1}
+                  aria-hidden="true"
                   className="absolute inset-0 opacity-0 cursor-pointer pointer-events-none"
                   disabled={!isAdmin}
                 />
@@ -158,7 +170,7 @@ export function CompanySettingsTab({
                       className="max-h-full max-w-full object-contain drop-shadow-sm"
                     />
                     {isAdmin && (
-                      <div className="absolute inset-0 bg-black/50 text-white rounded-xl opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1 text-xs backdrop-blur-xs font-medium">
+                      <div className="absolute inset-0 bg-black/50 text-white rounded-xl opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1 text-xs backdrop-blur-xs font-medium">
                         <CloudUpload className="w-5 h-5 mb-1" />
                         <span>{formData.logo ? "Remplacer le logo" : "Modifier le logo"}</span>
                       </div>
@@ -170,193 +182,161 @@ export function CompanySettingsTab({
                     <div className="text-xs space-y-1">
                       <p className="font-medium text-foreground">Cliquez pour importer</p>
                       <p className="text-[10px]">ou glissez-déposez votre logo</p>
-                      <p className="text-[9px] text-muted-foreground/70">PNG, JPG, SVG (Max 2 Mo)</p>
+                      <p className="text-[10px] text-muted-foreground">{LOGO_HINT}</p>
                     </div>
                   </div>
                 )}
               </div>
 
-              <div className="flex items-center justify-between text-[11px] text-muted-foreground px-1">
+              <div className="flex flex-col gap-0.5 text-[11px] text-muted-foreground px-1">
                 <span>{formData.logo ? "Logo personnalisé" : "Logo par défaut"}</span>
-                {effectiveLogo && (
-                  <span className="font-mono text-[10px] text-primary/70">A4 Conforme</span>
-                )}
+                <span>{LOGO_HINT}</span>
               </div>
 
               {isAdmin && formData.logo && (
                 <button
                   type="button"
-                  onClick={() => setFormData((prev) => ({ ...prev, logo: "" }))}
+                  onClick={() => setField("logo", "")}
                   className="text-xs text-destructive hover:underline flex items-center gap-1.5 cursor-pointer mt-1"
                 >
                   <X className="w-3.5 h-3.5" /> Supprimer le logo
                 </button>
               )}
+              {errors.logo?.[0] && <p role="alert" className="text-xs text-destructive">{errors.logo[0]}</p>}
             </div>
 
-            {/* Formulaire complet en grille équilibrée 2/3 colonnes — Pleine largeur sans troncature */}
-            <div className="flex-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 w-full">
-              {/* Nom Commercial */}
-              <div className="space-y-2 md:col-span-2 lg:col-span-2">
-                <Label htmlFor="company-name" className={cn("text-xs font-medium", errors.companyName && "text-destructive")}>
-                  Nom Commercial & Raison Sociale <span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  id="company-name"
-                  value={formData.companyName || ""}
-                  onChange={(e) => {
-                    setFormData((prev) => ({ ...prev, companyName: e.target.value }))
-                    setErrors((prev) => ({ ...prev, companyName: [] }))
-                  }}
-                  placeholder="Saisir le nom officiel de l'entreprise..."
-                  className={cn("bg-secondary/50 border-border text-sm", errors.companyName && "border-destructive focus-visible:ring-destructive")}
-                  disabled={!isAdmin}
-                />
-                {errors.companyName && <p className="text-[10px] text-destructive mt-1 font-medium">{errors.companyName[0]}</p>}
-              </div>
-
-              {/* Forme Juridique */}
-              <div className="space-y-2">
-                <Label htmlFor="legal-form" className={cn("text-xs font-medium", errors.legalForm && "text-destructive")}>
-                  Forme juridique <span className="text-destructive">*</span>
-                </Label>
-                <Select
-                  value={OHADA_LEGAL_FORMS.some((f) => f.value === formData.legalForm && f.value !== 'Autre') ? formData.legalForm : 'Autre'}
-                  onValueChange={(val) => {
-                    if (val === 'Autre') {
-                      setIsCustomLegalForm(true)
-                    } else {
-                      setIsCustomLegalForm(false)
-                      setFormData((prev) => ({ ...prev, legalForm: val }))
-                      setErrors((prev) => ({ ...prev, legalForm: [] }))
-                    }
-                  }}
-                  disabled={!isAdmin}
-                >
-                  <SelectTrigger id="legal-form" className={cn("bg-secondary/50 border-border text-xs", errors.legalForm && "border-destructive focus-visible:ring-destructive")}>
-                    <SelectValue placeholder="Sélectionner la forme juridique..." />
-                  </SelectTrigger>
-                  <SelectContent className="bg-card border-border">
-                    {OHADA_LEGAL_FORMS.map((form) => (
-                      <SelectItem key={form.value} value={form.value} className="text-xs">
-                        {form.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {isCustomLegalForm && (
+            <div className="flex-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 w-full min-w-0">
+              <FieldRow id="company-name" label="Nom commercial et raison sociale" required error={errors.companyName?.[0]} className="md:col-span-2">
+                {(aria) => (
                   <Input
-                    value={formData.legalForm || ""}
-                    onChange={(e) => {
-                      setFormData((prev) => ({ ...prev, legalForm: e.target.value }))
-                      setErrors((prev) => ({ ...prev, legalForm: [] }))
-                    }}
-                    className={cn("bg-secondary/50 border-border mt-2 text-xs", errors.legalForm && "border-destructive focus-visible:ring-destructive")}
-                    placeholder="Préciser la forme juridique..."
+                    {...aria}
+                    value={formData.companyName || ""}
+                    onChange={(e) => setField("companyName", e.target.value)}
+                    placeholder="Nom officiel de l'entreprise"
+                    maxLength={255}
+                    className="bg-secondary/50 border-border"
                     disabled={!isAdmin}
                   />
                 )}
-                {errors.legalForm && <p className="text-[10px] text-destructive mt-1 font-medium">{errors.legalForm[0]}</p>}
-              </div>
+              </FieldRow>
 
-              {/* Email commercial (spacieuse pleine largeur sans troncature) */}
-              <div className="space-y-2">
-                <Label htmlFor="company-email" className={cn("text-xs font-medium", errors.email && "text-destructive")}>
-                  Email commercial officiel (affiché sur devis/factures)
-                </Label>
-                <Input
-                  id="company-email"
-                  type="email"
-                  value={formData.email || ""}
-                  placeholder="Saisir l'adresse email de contact..."
-                  onChange={(e) => {
-                    setFormData((prev) => ({ ...prev, email: e.target.value }))
-                    setErrors((prev) => ({ ...prev, email: [] }))
-                  }}
-                  className={cn("bg-secondary/50 border-border text-sm", errors.email && "border-destructive focus-visible:ring-destructive")}
-                  disabled={!isAdmin}
-                />
-                {errors.email && <p className="text-[10px] text-destructive mt-1 font-medium">{errors.email[0]}</p>}
-              </div>
+              <FieldRow id="legal-form" label="Forme juridique" required error={errors.legalForm?.[0]}>
+                {(aria) => (
+                  <>
+                    <Select
+                      value={isListedLegalForm ? formData.legalForm : 'Autre'}
+                      onValueChange={(val) => setField("legalForm", val === 'Autre' ? "" : val)}
+                      disabled={!isAdmin}
+                    >
+                      <SelectTrigger {...(isCustomLegalForm ? { "aria-label": "Forme juridique" } : aria)} className="w-full min-w-0 bg-secondary/50 border-border">
+                        <SelectValue placeholder="Choisir la forme juridique" />
+                      </SelectTrigger>
+                      <SelectContent className="bg-card border-border">
+                        {OHADA_LEGAL_FORMS.map((form) => (
+                          <SelectItem key={form.value} value={form.value}>
+                            {form.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {isCustomLegalForm && (
+                      <Input
+                        {...aria}
+                        value={formData.legalForm || ""}
+                        onChange={(e) => setField("legalForm", e.target.value)}
+                        className="bg-secondary/50 border-border"
+                        placeholder="Préciser la forme juridique"
+                        maxLength={255}
+                        disabled={!isAdmin}
+                      />
+                    )}
+                  </>
+                )}
+              </FieldRow>
 
-              {/* Téléphone */}
-              <div className="space-y-2">
-                <Label htmlFor="company-phone" className="text-xs font-medium">Téléphone professionnel</Label>
-                <Input
-                  id="company-phone"
-                  value={formData.phone || ""}
-                  placeholder="Saisir le numéro de téléphone..."
-                  onChange={(e) => setFormData((prev) => ({ ...prev, phone: e.target.value }))}
-                  className="bg-secondary/50 border-border text-sm"
-                  disabled={!isAdmin}
-                />
-              </div>
+              <FieldRow id="company-email" label="E-mail de l'entreprise" error={errors.email?.[0]} hint="Affiché sur les devis et factures">
+                {(aria) => (
+                  <Input
+                    {...aria}
+                    type="email"
+                    value={formData.email || ""}
+                    onChange={(e) => setField("email", e.target.value)}
+                    className="bg-secondary/50 border-border"
+                    disabled={!isAdmin}
+                  />
+                )}
+              </FieldRow>
 
-              {/* NIF */}
-              <div className="space-y-2">
-                <Label htmlFor="company-nif" className="text-xs font-medium">NIF (Numéro d'Identification Fiscale)</Label>
-                <Input
-                  id="company-nif"
-                  value={formData.nif || ""}
-                  placeholder="Saisir le NIF..."
-                  onChange={(e) => setFormData((prev) => ({ ...prev, nif: e.target.value }))}
-                  className="bg-secondary/50 border-border text-sm"
-                  disabled={!isAdmin}
-                />
-              </div>
+              <FieldRow id="company-phone" label="Téléphone" error={errors.phone?.[0]}>
+                {(aria) => (
+                  <Input
+                    {...aria}
+                    type="tel"
+                    value={formData.phone || ""}
+                    onChange={(e) => setField("phone", e.target.value)}
+                    className="bg-secondary/50 border-border"
+                    disabled={!isAdmin}
+                  />
+                )}
+              </FieldRow>
 
-              {/* RCCM */}
-              <div className="space-y-2">
-                <Label htmlFor="company-rccm" className="text-xs font-medium">RCCM (Registre du Commerce)</Label>
-                <Input
-                  id="company-rccm"
-                  value={formData.rccm || ""}
-                  placeholder="Saisir le numéro RCCM..."
-                  onChange={(e) => setFormData((prev) => ({ ...prev, rccm: e.target.value }))}
-                  className="bg-secondary/50 border-border text-sm"
-                  disabled={!isAdmin}
-                />
-              </div>
+              <FieldRow id="company-nif" label="NIF" hint="Numéro d'identification fiscale" error={errors.nif?.[0]}>
+                {(aria) => (
+                  <Input
+                    {...aria}
+                    value={formData.nif || ""}
+                    onChange={(e) => setField("nif", e.target.value)}
+                    className="bg-secondary/50 border-border"
+                    disabled={!isAdmin}
+                  />
+                )}
+              </FieldRow>
 
-              {/* Ville / Siège */}
-              <div className="space-y-2">
-                <Label className="text-xs font-medium">Ville / Siège social</Label>
-                <Select
-                  value={GABON_CITIES.find((c) => (formData.address || '').includes(c)) || ''}
-                  onValueChange={(city) => {
-                    if (!formData.address?.trim() || GABON_CITIES.some((c) => formData.address?.trim() === c)) {
-                      setFormData((prev) => ({ ...prev, address: `${city}, Gabon` }))
-                    } else if (!formData.address.includes(city)) {
-                      setFormData((prev) => ({ ...prev, address: `${formData.address}, ${city}` }))
-                    }
-                  }}
-                  disabled={!isAdmin}
-                >
-                  <SelectTrigger className="bg-secondary/50 border-border text-xs">
-                    <SelectValue placeholder="Choisir la ville..." />
-                  </SelectTrigger>
-                  <SelectContent className="bg-card border-border">
-                    {GABON_CITIES.map((c) => (
-                      <SelectItem key={c} value={c} className="text-xs">
-                        {c}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              <FieldRow id="company-rccm" label="RCCM" hint="Registre du commerce" error={errors.rccm?.[0]}>
+                {(aria) => (
+                  <Input
+                    {...aria}
+                    value={formData.rccm || ""}
+                    onChange={(e) => setField("rccm", e.target.value)}
+                    className="bg-secondary/50 border-border"
+                    disabled={!isAdmin}
+                  />
+                )}
+              </FieldRow>
 
-              {/* Adresse complète & Quartier (largeur confortable sans troncature) */}
-              <div className="space-y-2 md:col-span-2 lg:col-span-1">
-                <Label htmlFor="company-address" className="text-xs font-medium">Adresse complète & Quartier</Label>
-                <Input
-                  id="company-address"
-                  value={formData.address || ""}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, address: e.target.value }))}
-                  placeholder="Saisir l'adresse du siège..."
-                  className="bg-secondary/50 border-border text-xs"
-                  disabled={!isAdmin}
-                />
-              </div>
+              <FieldRow id="company-city" label="Ville du siège">
+                {(aria) => (
+                  <Select
+                    value={GABON_CITIES.find((c) => (formData.address || "").toLowerCase().includes(c.toLowerCase())) || ""}
+                    onValueChange={(city) => setField("address", replaceCompanyCity(formData.address, city))}
+                    disabled={!isAdmin}
+                  >
+                    <SelectTrigger {...aria} className="w-full min-w-0 bg-secondary/50 border-border">
+                      <SelectValue placeholder="Choisir la ville" />
+                    </SelectTrigger>
+                    <SelectContent className="bg-card border-border">
+                      {GABON_CITIES.map((c) => (
+                        <SelectItem key={c} value={c}>
+                          {c}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </FieldRow>
+
+              <FieldRow id="company-address" label="Adresse complète" error={errors.address?.[0]} className="md:col-span-2">
+                {(aria) => (
+                  <Input
+                    {...aria}
+                    value={formData.address || ""}
+                    onChange={(e) => setField("address", e.target.value)}
+                    placeholder="Quartier, rue, ville"
+                    className="bg-secondary/50 border-border"
+                    disabled={!isAdmin}
+                  />
+                )}
+              </FieldRow>
             </div>
           </div>
         </CardContent>

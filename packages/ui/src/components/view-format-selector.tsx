@@ -19,7 +19,7 @@ interface ViewFormatSelectorProps {
 export function ViewFormatSelector({ currentFormat, onFormatChange }: ViewFormatSelectorProps) {
   return (
     <TooltipProvider delayDuration={0}>
-      <div className="flex items-center gap-1 bg-secondary/50 rounded-lg p-1 border border-border">
+      <div className="flex items-center gap-1 h-10 bg-secondary/50 rounded-xl px-1 border border-border" role="group" aria-label="Format d'affichage">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -29,6 +29,8 @@ export function ViewFormatSelector({ currentFormat, onFormatChange }: ViewFormat
                 "h-8 w-8 p-0",
                 currentFormat === 'table' ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"
               )}
+              aria-label="Affichage en tableau"
+              aria-pressed={currentFormat === 'table'}
               onClick={() => onFormatChange('table')}
             >
               <LayoutList className="w-4 h-4" />
@@ -46,12 +48,14 @@ export function ViewFormatSelector({ currentFormat, onFormatChange }: ViewFormat
                 "h-8 w-8 p-0",
                 currentFormat === 'horizontal' ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"
               )}
+              aria-label="Affichage en lignes"
+              aria-pressed={currentFormat === 'horizontal'}
               onClick={() => onFormatChange('horizontal')}
             >
               <Rows className="w-4 h-4" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="bottom">Horizontal</TooltipContent>
+          <TooltipContent side="bottom">Lignes</TooltipContent>
         </Tooltip>
 
         <Tooltip>
@@ -63,12 +67,14 @@ export function ViewFormatSelector({ currentFormat, onFormatChange }: ViewFormat
                 "h-8 w-8 p-0",
                 currentFormat === 'block' ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"
               )}
+              aria-label="Affichage en cartes"
+              aria-pressed={currentFormat === 'block'}
               onClick={() => onFormatChange('block')}
             >
               <Grid3x3 className="w-4 h-4" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="bottom">Blocs</TooltipContent>
+          <TooltipContent side="bottom">Cartes</TooltipContent>
         </Tooltip>
       </div>
     </TooltipProvider>

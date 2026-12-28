@@ -34,20 +34,20 @@ const VARIANT_MAP = {
   },
   "invoice-paid": {
     base: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30",
-    label: "Soldé",
+    label: "Soldée",
   },
   "invoice-partial": {
     base: "bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/30",
-    label: "Partiel",
+    label: "Partielle",
   },
   "invoice-unpaid": {
     base: "bg-red-50 text-red-700 border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30",
-    label: "Non payé",
+    label: "Non payée",
   },
   // Facture annulée par un avoir (ADR-0102) : même libellé que la liste des factures.
   "invoice-cancelled": {
-    base: "bg-rose-500/10 text-rose-700 border-rose-500/20 dark:text-rose-300 dark:border-rose-500/30",
-    label: "Annulée (Avoir)",
+    base: "bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30",
+    label: "Annulée (avoir)",
   },
   // Devis — statuts de cycle de vie
   "quote-draft": {
@@ -55,15 +55,15 @@ const VARIANT_MAP = {
     label: "Brouillon",
   },
   "quote-pending": {
-    base: "bg-primary-light text-primary border-primary/20 dark:bg-primary/15 dark:border-primary/30",
-    label: "En Attente",
+    base: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30",
+    label: "En attente",
   },
   "quote-converted": {
-    base: "bg-accent-light text-accent border-accent/20 dark:bg-accent/15 dark:border-accent/30",
+    base: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30",
     label: "Converti",
   },
   "quote-sent": {
-    base: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30",
+    base: "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30",
     label: "Envoyé",
   },
   "quote-refused": {
@@ -76,12 +76,24 @@ const VARIANT_MAP = {
   },
   // Génériques
   active: {
-    base: "bg-accent-light text-accent border-accent/20",
+    base: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30",
     label: "Actif",
   },
   inactive: {
     base: "bg-zinc-100 text-zinc-600 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700",
     label: "Inactif",
+  },
+  success: {
+    base: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30",
+    label: "",
+  },
+  warning: {
+    base: "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30",
+    label: "",
+  },
+  danger: {
+    base: "bg-red-50 text-red-700 border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30",
+    label: "",
   },
   neutral: {
     base: "bg-zinc-100 text-zinc-600 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700",
@@ -121,17 +133,17 @@ export function StatusBadge({
   let text: React.ReactNode = label ?? config.label;
 
   if (variant === "invoice-paid" && amount !== undefined) {
-    text = `Soldé (${formatCurrency(amount)})`;
+    text = `Soldée (${formatCurrency(amount)})`;
   } else if (
     variant === "invoice-partial" &&
     paidAmount !== undefined &&
     remainingAmount !== undefined
   ) {
     text = creditedAmount && creditedAmount > 0
-      ? `Partiel — Payé: ${formatCurrency(paidAmount)} · Avoir: ${formatCurrency(creditedAmount)} | Reste: ${formatCurrency(remainingAmount)}`
-      : `Partiel — Payé: ${formatCurrency(paidAmount)} | Reste: ${formatCurrency(remainingAmount)}`;
+      ? `Partielle · Payé : ${formatCurrency(paidAmount)} · Avoir : ${formatCurrency(creditedAmount)} · Reste : ${formatCurrency(remainingAmount)}`
+      : `Partielle · Payé : ${formatCurrency(paidAmount)} · Reste : ${formatCurrency(remainingAmount)}`;
   } else if (variant === "invoice-unpaid" && remainingAmount !== undefined) {
-    text = `Non payé — Reste: ${formatCurrency(remainingAmount)}`;
+    text = `Non payée · Reste : ${formatCurrency(remainingAmount)}`;
   }
 
   return (
@@ -189,7 +201,7 @@ export function getQuoteStatusVariant(status: QuoteStatus): StatusBadgeVariant {
     case QUOTE_STATUS.CONVERTI:
       return "quote-converted";
     case QUOTE_STATUS.ENVOYE:
-      return "quote-pending";
+      return "quote-sent";
     case QUOTE_STATUS.REFUSE:
       return "quote-refused";
     case QUOTE_STATUS.EXPIRE:

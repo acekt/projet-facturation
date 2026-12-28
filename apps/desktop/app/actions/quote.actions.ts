@@ -9,7 +9,7 @@ import { quoteSchema, quoteConvertSchema } from '@/lib/validations';
 import { getTaxRates } from '@/lib/api/invoice-logic';
 import { computeTotals } from '@/lib/math-logic';
 import crypto from 'crypto';
-import { getNextNumber } from '@/lib/api/numbering';
+import { getNextNumber, peekNextNumber } from '@/lib/api/numbering';
 import { validateQuoteStatusTransition } from '@/lib/api/quote-logic';
 import { QuoteService, QuoteServiceError } from '@/lib/services/QuoteService';
 import { resolveValidLocalUserId, resolveValidServiceId } from '@/lib/services/InvoiceService';
@@ -18,6 +18,9 @@ import { getErrorMessage } from '@/lib/utils/action-error';
 import type { QuoteCreateRequest, QuoteResponse, QuoteItem, DbClient, DbQuoteItem } from '@/lib/types/api';
 import type { ActionResponse } from '@/lib/types/api';
 import { Permissions, isDocumentOwner } from '@/lib/permissions';
+import { isQuoteValidityExpired } from '@/lib/utils/quote-validity';
+import { documentDatesError } from '@/lib/utils/iso-date';
+import { quoteStatusLabel } from '@/lib/utils/document-status';
 
 /**
  * Contrôle du client d'un devis (mission 09, lot 2) : il doit exister, ne pas être supprimé et être ACTIF.
@@ -93,6 +96,18 @@ export async function getQuoteById(id: string): Promise<ActionResponse<QuoteResp
   }
 }
 
+/** Numéro que recevrait le prochain devis, sans le réserver (« N° prévisionnel » de l'éditeur, comme les factures). */
+export async function getProvisionalQuoteNumber(): Promise<ActionResponse<string>> {
+  try {
+    const session = await getSession();
+    if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
+    if (!Permissions.createQuote(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
+    return { success: true, data: peekNextNumber('quote') };
+  } catch (error) {
+    return { success: false, error: getErrorMessage(error, 'Numéro prévisionnel indisponible') };
+  }
+}
+
 export async function createQuote(data: QuoteCreateRequest): Promise<ActionResponse<{ id: string, number: string, items?: any[] }>> {
   try {
     const session = await getSession();
@@ -165,6 +180,10 @@ export async function createQuote(data: QuoteCreateRequest): Promise<ActionRespo
       tvaRate: validData.applyTva === false ? 0 : (validData.applyTva === true ? (baseRates.tvaRate || 18) : baseRates.tvaRate),
     };
     const computed = computeTotals(validData.items as any, validData.discount, rates);
+    const inconsistency =
+      documentDatesError('devis', validData.date, validData.validUntil) ||
+      (computed.discount > computed.subtotal ? 'La remise ne peut pas dépasser le total HT.' : null);
+    if (inconsistency) return { success: false, error: inconsistency };
     const id = crypto.randomUUID();
 
     const insertQuoteTx = db.transaction((quoteItems: any[]) => {
@@ -272,9 +291,12 @@ export async function updateQuote(id: string, data: QuoteCreateRequest): Promise
 
     // Mission 09, lot 5 : un brouillon devient « En attente » quand on le génère ; les autres statuts ne changent pas
     // par une simple modification (envoyé, refusé et converti suivent leurs propres actions).
-    const nextQuoteStatus = String(existingQuote.status || '').toLowerCase() === 'draft' && validData.status === 'EN_ATTENTE'
-      ? 'EN_ATTENTE'
-      : existingQuote.status;
+    // ADR-0106 : un devis enregistré « expiré » dont on prolonge la validité redevient « En attente » ; sans cela il
+    // restait expiré à vie, alors que la fiche invite à changer la date pour le relancer.
+    const currentQuoteStatus = String(existingQuote.status || '').toUpperCase();
+    const leavesDraft = currentQuoteStatus === 'DRAFT' && validData.status === 'EN_ATTENTE';
+    const isRevived = (currentQuoteStatus === 'EXPIRED' || currentQuoteStatus === 'EXPIRE') && !isQuoteValidityExpired(validData.validUntil);
+    const nextQuoteStatus = leavesDraft || isRevived ? 'EN_ATTENTE' : existingQuote.status;
 
     // Contrôle d'unicité stricte des prestations sur le document
     const seenServiceIds = new Map<string, number>();
@@ -310,6 +332,10 @@ export async function updateQuote(id: string, data: QuoteCreateRequest): Promise
       tvaRate: validData.applyTva === false ? 0 : (validData.applyTva === true ? (baseRates.tvaRate || 18) : baseRates.tvaRate),
     };
     const computed = computeTotals(validData.items as any, validData.discount, rates);
+    const inconsistency =
+      documentDatesError('devis', validData.date, validData.validUntil) ||
+      (computed.discount > computed.subtotal ? 'La remise ne peut pas dépasser le total HT.' : null);
+    if (inconsistency) return { success: false, error: inconsistency };
 
     const updateQuoteTx = db.transaction((quoteItems: any[]) => {
       const cleanClientEmail = validData.clientEmail && validData.clientEmail.trim() !== '' ? validData.clientEmail.trim() : null;
@@ -438,11 +464,11 @@ export async function updateQuoteStatus(id: string, status: string): Promise<Act
     if (!status) return { success: false, error: 'Statut requis' };
 
     if (!validateQuoteStatusTransition(quote.status, status)) {
-      return { success: false, error: `Transition de statut impossible : de ${quote.status} à ${status}` };
+      return { success: false, error: `Ce devis est « ${quoteStatusLabel(quote)} » : il ne peut pas passer à « ${quoteStatusLabel({ status, validUntil: quote.validUntil })} ».` };
     }
 
     QuoteRepository.updateStatus(id, status, session.userId, session.role, activeTenantId);
-    logAudit('UPDATE', 'quote', id, `Changement de statut devis: ${quote.status} -> ${status}`, session.userId, session.name || session.username || null, activeTenantId);
+    logAudit('UPDATE', 'quote', id, `Changement de statut devis: ${quote.number || id} (${quoteStatusLabel(quote)} → ${quoteStatusLabel({ status, validUntil: quote.validUntil })})`, session.userId, session.name || session.username || null, activeTenantId);
 
     return { success: true, data: { status } };
   } catch (error) {

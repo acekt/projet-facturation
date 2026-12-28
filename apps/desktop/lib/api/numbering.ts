@@ -1,4 +1,5 @@
 import db from '@/lib/db';
+import { DEFAULT_COMPANY_CODE } from '@/lib/constants/company';
 
 interface DbSettings {
   companyCode?: string | null;
@@ -24,7 +25,7 @@ export function formatDocNumber(
   devicePrefixInput?: string
 ): string {
   const padded = String(seq).padStart(3, '0');
-  const code = companyCode && companyCode.trim() !== '' ? companyCode.trim().toUpperCase() : 'GAB';
+  const code = companyCode && companyCode.trim() !== '' ? companyCode.trim().toUpperCase() : DEFAULT_COMPANY_CODE;
   const rawPrefix = devicePrefixInput ?? process.env.FACTURIER_DEVICE_PREFIX;
   const devPrefix = rawPrefix && rawPrefix.trim() !== '' ? `${rawPrefix.trim().toUpperCase()}-` : '';
   return `${prefix}-${devPrefix}${padded}/${code}/${year}`;

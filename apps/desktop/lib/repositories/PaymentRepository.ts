@@ -39,6 +39,7 @@ export const PaymentRepository = {
           FROM credit_notes cn
           WHERE cn.invoiceId = i.id
             AND (cn.deletedAt IS NULL OR cn.deletedAt = '')
+            AND LOWER(COALESCE(cn.status, '')) NOT IN ('cancelled', 'annule')
         ), 0) as totalCreditNotes,
         p.amount,
         p.paymentMethod,
@@ -47,7 +48,7 @@ export const PaymentRepository = {
       FROM payments p
       JOIN invoices i ON p.invoiceId = i.id
       WHERE p.deletedAt IS NULL AND i.deletedAt IS NULL
-        AND (i.clientId = ? OR i.clientName = ?)
+        AND (i.clientId = ? OR (COALESCE(i.clientId, '') = '' AND i.clientName = ?))
         ${tf.sql}
         ${tfP.sql}
       ORDER BY p.date DESC, p.createdAt DESC
@@ -99,6 +100,7 @@ export const PaymentRepository = {
           FROM credit_notes cn
           WHERE cn.invoiceId = i.id
             AND (cn.deletedAt IS NULL OR cn.deletedAt = '')
+            AND LOWER(COALESCE(cn.status, '')) NOT IN ('cancelled', 'annule')
         ), 0) as totalCreditNotes
       FROM payments p
       JOIN invoices i ON p.invoiceId = i.id

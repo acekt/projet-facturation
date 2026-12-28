@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { isPageUnloadAllowed, registerNavigationGuard, requestNavigation } from '@/lib/navigation-guard';
 
 export interface UnsavedChangesGuardOptions {
   isDirty: boolean;
@@ -8,29 +9,33 @@ export interface UnsavedChangesGuardOptions {
 }
 
 export interface UnsavedChangesGuardResult {
+  /** À passer à `UnsavedChangesDialog` : sans cette fenêtre, la confirmation n'est jamais visible. */
   showPrompt: boolean;
   confirmLeave: () => void;
   cancelLeave: () => void;
+  /** Exécute l'action, après confirmation si la saisie n'est pas enregistrée. */
   guardNavigation: (proceed: () => void) => void;
 }
 
 /**
- * Garde-fou Poka-Yoke contre la perte accidentelle de données non sauvegardées.
- * - Intercepte `beforeunload` du navigateur / de la fenêtre Electron.
- * - Fournit un intercepteur d'action locale pour confirmer la sortie si `isDirty === true`.
+ * Garde contre la perte d'une saisie non enregistrée (ADR-0106).
+ * - Fermeture ou rechargement de la fenêtre : `beforeunload` (confirmé par main/window.js dans Electron).
+ * - Navigation dans l'application (menu, Ctrl+K, « Retour », Échap) : `lib/navigation-guard.ts`.
+ *
+ * L'écran qui l'utilise doit afficher `<UnsavedChangesDialog {...guard} />`.
  */
 export function useUnsavedChangesGuard({
   isDirty,
   message = 'Vous avez des modifications non enregistrées. Voulez-vous vraiment quitter ?',
 }: UnsavedChangesGuardOptions): UnsavedChangesGuardResult {
   const [showPrompt, setShowPrompt] = useState(false);
-  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const pendingRef = useRef<{ proceed: () => void; cancel?: () => void } | null>(null);
 
-  // Avertissement natif si rechargement de fenêtre
   useEffect(() => {
     if (!isDirty) return;
 
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (isPageUnloadAllowed()) return;
       event.preventDefault();
       event.returnValue = message;
       return message;
@@ -42,36 +47,33 @@ export function useUnsavedChangesGuard({
     };
   }, [isDirty, message]);
 
-  const guardNavigation = useCallback(
-    (proceed: () => void) => {
-      if (isDirty) {
-        setPendingAction(() => proceed);
+  useEffect(() => {
+    if (!isDirty) return;
+    return registerNavigationGuard({
+      ask: (proceed, cancel) => {
+        // Une nouvelle demande remplace la précédente, qui est abandonnée.
+        pendingRef.current?.cancel?.();
+        pendingRef.current = { proceed, cancel };
         setShowPrompt(true);
-      } else {
-        proceed();
-      }
-    },
-    [isDirty]
-  );
+      },
+    });
+  }, [isDirty]);
+
+  const guardNavigation = useCallback((proceed: () => void) => requestNavigation(proceed), []);
 
   const confirmLeave = useCallback(() => {
+    const pending = pendingRef.current;
+    pendingRef.current = null;
     setShowPrompt(false);
-    if (pendingAction) {
-      pendingAction();
-      setPendingAction(null);
-    }
-  }, [pendingAction]);
-
-  const cancelLeave = useCallback(() => {
-    setShowPrompt(false);
-    setPendingAction(null);
+    pending?.proceed();
   }, []);
 
-  return {
-    showPrompt,
-    confirmLeave,
-    cancelLeave,
-    guardNavigation,
-  };
-}
+  const cancelLeave = useCallback(() => {
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+    setShowPrompt(false);
+    pending?.cancel?.();
+  }, []);
 
+  return { showPrompt, confirmLeave, cancelLeave, guardNavigation };
+}

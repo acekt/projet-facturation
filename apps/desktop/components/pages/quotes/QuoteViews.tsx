@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { motion } from "framer-motion";
 import {
   FileText,
   MoreVertical,
@@ -16,7 +15,6 @@ import {
   XCircle,
 } from "lucide-react";
 import { ShareDocumentModal } from "@/components/features/share/ShareDocumentModal";
-import { Card, CardContent } from "@workspace/ui/components/card";
 import { Button } from "@workspace/ui/components/button";
 import {
   DropdownMenu,
@@ -29,7 +27,6 @@ import {
   StatusBadge,
   getQuoteStatusVariant,
 } from "@workspace/ui/components/status-badge";
-import { EmptyState } from "@workspace/ui/components/empty-state";
 import {
   DataTable,
   DataTableHead,
@@ -37,19 +34,26 @@ import {
   DataTableRow,
   DataTableHeaderCell,
   DataTableCell,
+  DateCell,
   AmountCell,
   ActionsCell,
 } from "@workspace/ui/components/data-table";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import type { Quote, User } from "@/lib/store";
-import { isQuoteValidityExpired } from "@/lib/utils/quote-validity";
-import { Permissions } from "@/lib/permissions";
+import { effectiveQuoteStatus } from "@/lib/utils/quote-validity";
+import { displayDocumentNumber } from "@/lib/utils/document-number";
+import { Permissions, isDocumentOwner } from "@/lib/permissions";
+import { ListEmptyState } from "@/components/features/common/ListPanel";
+import { EntityCard, EntityCardLine, EntityIcon, EntityList, EntityRow } from "@/components/features/common/EntityCard";
 
 interface QuoteViewsProps {
   quotes: Quote[];
   viewFormat: "table" | "horizontal" | "block";
   user: User | null;
   searchQuery: string;
+  /** Recherche ou filtre actif : la liste vide propose de les réinitialiser au lieu de créer un devis. */
+  isFiltered?: boolean;
+  onResetFilters?: () => void;
   isDownloading: string | null;
   onViewDetails: (quote: Quote) => void;
   onPreview: (quote: Quote) => void;
@@ -91,15 +95,16 @@ function QuoteActionDropdown({
   canModify,
   canDelete,
 }: QuoteActionDropdownProps) {
-  const stUpper = String(quote.status || "").toUpperCase();
-  const isConverted = stUpper === "CONVERTI";
   // Règle unique de validité (lib/utils/quote-validity.ts) : valable jusqu'à la fin du jour validUntil, heure locale.
-  const isExpired = stUpper === "EXPIRED" || stUpper === "EXPIRE" || isQuoteValidityExpired(quote.validUntil);
+  const stUpper = effectiveQuoteStatus(String(quote.status || ""), quote.validUntil).toUpperCase();
+  const isConverted = stUpper === "CONVERTI";
+  const isExpired = stUpper === "EXPIRED" || stUpper === "EXPIRE";
   const isExpiredOrRefused = isExpired || stUpper === "REFUSE";
   const canMarkSent = Boolean(onChangeStatus) && canModify && stUpper === "EN_ATTENTE" && !isExpired;
   const canMarkRefused = Boolean(onChangeStatus) && canModify && (stUpper === "EN_ATTENTE" || stUpper === "ENVOYE") && !isExpired;
   const isDraft = stUpper === "DRAFT" || stUpper === "BROUILLON";
-  const hasBusinessActions = !isConverted && canModify;
+  const canEditQuote = !isConverted && canModify && stUpper !== "REFUSE";
+  const hasBusinessActions = canEditQuote;
   const canConvertQuote = !isConverted && !isExpiredOrRefused && !isDraft;
   const canDeleteQuote = !isConverted && canDelete;
 
@@ -108,7 +113,7 @@ function QuoteActionDropdown({
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground cursor-pointer">
           <MoreVertical className="w-4 h-4" />
-          <span className="sr-only">Actions du devis</span>
+          <span className="sr-only">Actions du devis {quote.number}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56 bg-card border-border shadow-lg p-1.5 rounded-xl">
@@ -125,19 +130,24 @@ function QuoteActionDropdown({
           disabled={isDownloading === quote.id}
         >
           <Download className="w-4 h-4 text-muted-foreground" />
-          {isDownloading === quote.id ? "Génération..." : "Télécharger PDF"}
+          {isDownloading === quote.id ? "Génération…" : "Télécharger PDF"}
         </DropdownMenuItem>
-        <DropdownMenuItem className="gap-2.5 cursor-pointer" onClick={() => setTimeout(() => onShare?.(quote), 0)}>
-          <Send className="w-4 h-4 text-primary" /> Partager (WhatsApp / Email)
-        </DropdownMenuItem>
+        {!isDraft && (
+          <DropdownMenuItem className="gap-2.5 cursor-pointer" onClick={() => setTimeout(() => onShare?.(quote), 0)}>
+            <Send className="w-4 h-4 text-primary" /> Envoyer au client
+          </DropdownMenuItem>
+        )}
 
         {/* Groupe 2 : Gestion Métier */}
         {hasBusinessActions && (
           <>
             <DropdownMenuSeparator className="my-1 bg-border/60" />
-            <DropdownMenuItem className="gap-2.5 cursor-pointer" onClick={() => setTimeout(() => { onEdit(quote.id) }, 0)}>
-              <Edit2 className="w-4 h-4 text-muted-foreground" /> Modifier le devis
-            </DropdownMenuItem>
+            {/* « Refusé » est un état final : modifier le devis ne permettrait ni de le relancer ni de le convertir. */}
+            {canEditQuote && (
+              <DropdownMenuItem className="gap-2.5 cursor-pointer" onClick={() => setTimeout(() => { onEdit(quote.id) }, 0)}>
+                <Edit2 className="w-4 h-4 text-muted-foreground" /> Modifier le devis
+              </DropdownMenuItem>
+            )}
             {canConvertQuote && (
               <DropdownMenuItem
                 className="gap-2.5 cursor-pointer font-medium"
@@ -176,11 +186,18 @@ function QuoteActionDropdown({
   );
 }
 
+/** Badge de statut d'un devis : un devis en cours dont la date est passée est « Expiré », pas « En attente ». */
+export function QuoteStatusBadge({ quote }: { quote: Quote }) {
+  return <StatusBadge variant={getQuoteStatusVariant(effectiveQuoteStatus(String(quote.status || ""), quote.validUntil) as never)} />;
+}
+
 export function QuoteViews({
   quotes,
   viewFormat,
   user,
   searchQuery,
+  isFiltered = Boolean(searchQuery),
+  onResetFilters,
   isDownloading,
   onViewDetails,
   onPreview,
@@ -194,91 +211,129 @@ export function QuoteViews({
   const [sharingQuote, setSharingQuote] = React.useState<Quote | null>(null);
   // Lot L8 (ADR-0101) : mêmes règles que le serveur (lib/permissions.ts). La suppression d'un devis est réservée
   // à l'administrateur (deleteQuote) : l'écran la proposait aussi à l'auteur, que le serveur refusait.
-  const isOperatorOrAdmin = Permissions.createQuote(user?.role);
-  const canModify = (quote: Quote) => Permissions.manageOwnQuote(user?.role, quote.created_by === user?.id);
-  const canDelete = (_quote: Quote) => Permissions.deleteQuote(user?.role);
+  const canCreate = Permissions.createQuote(user?.role);
 
-  const scrollContainerRef = React.useRef<HTMLDivElement>(null);
+  const actionsFor = (quote: Quote) => (
+    <QuoteActionDropdown
+      quote={quote}
+      onViewDetails={onViewDetails}
+      onPreview={onPreview}
+      onDownloadPDF={onDownloadPDF}
+      onEdit={onEdit}
+      onConvertToInvoice={onConvertToInvoice}
+      onChangeStatus={onChangeStatus}
+      onDelete={onDelete}
+      onShare={setSharingQuote}
+      isDownloading={isDownloading}
+      canModify={Permissions.manageOwnQuote(user?.role, isDocumentOwner(quote.created_by, user?.id))}
+      canDelete={Permissions.deleteQuote(user?.role)}
+    />
+  );
 
-  React.useEffect(() => {
-    scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-  }, [quotes]);
-
-  // ── 1. VUE TABLE ──────────────────────────────────────────────────────────
-  if (viewFormat === "table") {
+  /** Validité, seulement tant qu'elle compte (devis en cours ou expiré). */
+  const validityLine = (quote: Quote) => {
+    const status = effectiveQuoteStatus(String(quote.status || ""), quote.validUntil).toUpperCase();
+    if (!quote.validUntil || !["EN_ATTENTE", "ENVOYE", "EXPIRED", "EXPIRE"].includes(status)) return null;
+    const expired = status.startsWith("EXPIR");
     return (
-      <>
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto min-h-0 pr-1 pb-2">
+      <span className={cn("block text-[11px] tabular-nums whitespace-nowrap", expired ? "font-semibold text-red-700 dark:text-red-300" : "text-muted-foreground")}>
+        {expired ? "Expiré le" : "Valable jusqu'au"} {formatDate(quote.validUntil)}
+      </span>
+    );
+  };
+
+  const listKey = quotes[0]?.id ?? "vide";
+
+  return (
+    <>
+      {quotes.length === 0 ? (
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <ListEmptyState
+            icon={FileText}
+            title="Aucun devis"
+            isFiltered={isFiltered}
+            description="Aucun devis enregistré pour le moment. Créez votre premier devis pour commencer."
+            onReset={onResetFilters}
+            createLabel="Nouveau devis"
+            onCreate={canCreate ? onCreateQuote : undefined}
+          />
+        </div>
+      ) : viewFormat === "horizontal" ? (
+        <EntityList layout="horizontal" resetKey={listKey}>
+          {quotes.map((quote, index) => (
+            <EntityRow
+              key={quote.id}
+              entityId={quote.id}
+              index={index}
+              icon={<EntityIcon><FileText /></EntityIcon>}
+              title={<span className="font-mono">{displayDocumentNumber(quote.number)}</span>}
+              badge={<QuoteStatusBadge quote={quote} />}
+              subtitle={<>{quote.clientName || "—"} · {formatDate(quote.date)}</>}
+              valueLabel="Total TTC"
+              value={formatCurrency(quote.total)}
+              actions={actionsFor(quote)}
+            />
+          ))}
+        </EntityList>
+      ) : viewFormat === "block" ? (
+        <EntityList layout="block" resetKey={listKey}>
+          {quotes.map((quote, index) => (
+            <EntityCard
+              key={quote.id}
+              entityId={quote.id}
+              index={index}
+              icon={<EntityIcon><FileText /></EntityIcon>}
+              badge={<QuoteStatusBadge quote={quote} />}
+              actions={actionsFor(quote)}
+              title={<span className="font-mono">{displayDocumentNumber(quote.number)}</span>}
+              titleText={quote.number}
+              footerLabel="Total TTC"
+              footerValue={formatCurrency(quote.total)}
+            >
+              <p className="truncate font-medium" title={quote.clientName}>{quote.clientName || "—"}</p>
+              <EntityCardLine icon={<Calendar />}>
+                <span className="tabular-nums">{formatDate(quote.date)}</span>
+              </EntityCardLine>
+            </EntityCard>
+          ))}
+        </EntityList>
+      ) : (
         <DataTable>
           <DataTableHead>
             <DataTableRow>
               <DataTableHeaderCell>Devis</DataTableHeaderCell>
-              <DataTableHeaderCell className="min-w-[180px]">Client</DataTableHeaderCell>
+              <DataTableHeaderCell>Client</DataTableHeaderCell>
               <DataTableHeaderCell>Date</DataTableHeaderCell>
               <DataTableHeaderCell>Statut</DataTableHeaderCell>
-              <DataTableHeaderCell align="right">Total</DataTableHeaderCell>
+              <DataTableHeaderCell align="right">Total TTC</DataTableHeaderCell>
               <DataTableHeaderCell align="right" stickyEnd>Actions</DataTableHeaderCell>
             </DataTableRow>
           </DataTableHead>
           <DataTableBody>
             {quotes.map((quote) => (
-              <DataTableRow key={quote.id}>
-                <DataTableCell>
+              <DataTableRow key={quote.id} data-entity-id={quote.id}>
+                <DataTableCell className="whitespace-nowrap">
                   <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-md bg-primary/5 flex items-center justify-center text-primary flex-shrink-0">
-                      <FileText className="w-4 h-4" />
-                    </div>
-                    <span className="font-medium text-sm text-foreground">{quote.number}</span>
+                    <EntityIcon size="sm"><FileText /></EntityIcon>
+                    <span className="font-mono text-xs font-semibold text-foreground">{displayDocumentNumber(quote.number)}</span>
                   </div>
                 </DataTableCell>
-                <DataTableCell className="min-w-[180px] max-w-[320px] truncate" title={quote.clientName || "—"}>
-                  <span className="font-medium text-foreground">{quote.clientName || "—"}</span>
+                <DataTableCell className="w-full max-w-[240px]">
+                  <span className="block truncate" title={quote.clientName}>{quote.clientName || "—"}</span>
+                  {quote.subject && <span className="block truncate text-xs font-normal text-muted-foreground" title={quote.subject}>{quote.subject}</span>}
                 </DataTableCell>
-                <DataTableCell>
-                  <span className="text-xs text-muted-foreground">Émission : {formatDate(quote.date)}</span>
-                </DataTableCell>
-                <DataTableCell>
-                  <StatusBadge variant={getQuoteStatusVariant(quote.status as any)} />
-                </DataTableCell>
+                <DateCell>
+                  {formatDate(quote.date)}
+                  {validityLine(quote)}
+                </DateCell>
+                <DataTableCell className="whitespace-nowrap"><QuoteStatusBadge quote={quote} /></DataTableCell>
                 <AmountCell amount={quote.total} />
-                <ActionsCell>
-                  <QuoteActionDropdown
-                    quote={quote}
-                    onViewDetails={onViewDetails}
-                    onPreview={onPreview}
-                    onDownloadPDF={onDownloadPDF}
-                    onEdit={onEdit}
-                    onConvertToInvoice={onConvertToInvoice}
-                    onChangeStatus={onChangeStatus}
-                    onDelete={onDelete}
-                    onShare={setSharingQuote}
-                    isDownloading={isDownloading}
-                    canModify={canModify(quote)}
-                    canDelete={canDelete(quote)}
-                  />
-                </ActionsCell>
+                <ActionsCell>{actionsFor(quote)}</ActionsCell>
               </DataTableRow>
             ))}
-            {quotes.length === 0 && (
-              <DataTableRow className="hover:bg-transparent">
-                <DataTableCell colSpan={6} className="py-10 text-center">
-                  <EmptyState
-                    icon={FileText}
-                    title="Aucun devis trouvé"
-                    description={
-                      searchQuery
-                        ? "Aucun devis ne correspond à votre recherche."
-                        : "Aucun devis enregistré dans cette vue. Créez votre premier devis pour commencer."
-                    }
-                    actionLabel={!searchQuery && isOperatorOrAdmin ? "Nouveau devis" : undefined}
-                    onAction={!searchQuery && isOperatorOrAdmin ? onCreateQuote : undefined}
-                  />
-                </DataTableCell>
-              </DataTableRow>
-            )}
           </DataTableBody>
         </DataTable>
-      </div>
+      )}
       {sharingQuote && (
         <ShareDocumentModal
           open={!!sharingQuote}
@@ -287,167 +342,6 @@ export function QuoteViews({
           type="quote"
         />
       )}
-      </>
-    );
-  }
-
-  // ── 2. VUE HORIZONTALE ─────────────────────────────────────────────────────
-  if (viewFormat === "horizontal") {
-    return (
-      <>
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto min-h-0 pr-1 pb-2">
-        <div className="space-y-2">
-          {quotes.map((quote, index) => (
-            <motion.div
-              key={quote.id}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.03 }}
-            >
-              <Card className="bg-card border-border hover:border-primary/30 transition-all shadow-sm">
-                <CardContent className="p-4 flex items-center justify-between">
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary flex-shrink-0">
-                      <FileText className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-foreground text-sm">{quote.number}</span>
-                        <StatusBadge variant={getQuoteStatusVariant(quote.status as any)} />
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-0.5">{quote.clientName || "—"}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-4 md:gap-6">
-                    <div className="text-right hidden sm:block">
-                      <p className="text-[9px] text-muted-foreground uppercase tracking-widest font-semibold">Total TTC</p>
-                      <p className="text-lg font-semibold text-foreground tracking-tighter">
-                        {formatCurrency(quote.total)}
-                      </p>
-                    </div>
-                    <QuoteActionDropdown
-                      quote={quote}
-                      onViewDetails={onViewDetails}
-                      onPreview={onPreview}
-                      onDownloadPDF={onDownloadPDF}
-                      onEdit={onEdit}
-                      onConvertToInvoice={onConvertToInvoice}
-                      onChangeStatus={onChangeStatus}
-                      onDelete={onDelete}
-                      onShare={setSharingQuote}
-                      isDownloading={isDownloading}
-                      canModify={canModify(quote)}
-                      canDelete={canDelete(quote)}
-                    />
-                  </div>
-                </CardContent>
-              </Card>
-            </motion.div>
-          ))}
-          {quotes.length === 0 && (
-            <EmptyState
-              icon={FileText}
-              title="Aucun devis trouvé"
-              description={
-                searchQuery
-                  ? "Aucun devis ne correspond à votre recherche."
-                  : "Aucun devis enregistré dans cette vue. Créez votre premier devis pour commencer."
-              }
-              actionLabel={!searchQuery && isOperatorOrAdmin ? "Nouveau devis" : undefined}
-              onAction={!searchQuery && isOperatorOrAdmin ? onCreateQuote : undefined}
-            />
-          )}
-        </div>
-      </div>
-      {sharingQuote && (
-        <ShareDocumentModal
-          open={!!sharingQuote}
-          onOpenChange={(open) => !open && setSharingQuote(null)}
-          document={sharingQuote}
-          type="quote"
-        />
-      )}
-      </>
-    );
-  }
-
-  // ── 3. VUE BLOC / CARTES ───────────────────────────────────────────────────
-  return (
-    <>
-    <div className="flex-1 overflow-y-auto min-h-0 pr-1">
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {quotes.map((quote, index) => (
-          <motion.div
-            key={quote.id}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.05 }}
-          >
-            <Card className="bg-card border-border hover:border-primary/30 transition-all group overflow-hidden shadow-sm">
-              <CardContent className="p-0">
-                <div className="p-4">
-                  <div className="flex items-start justify-between mb-3">
-                    <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
-                      <FileText className="w-5 h-5" />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge variant={getQuoteStatusVariant(quote.status as any)} />
-                      <QuoteActionDropdown
-                        quote={quote}
-                        onViewDetails={onViewDetails}
-                        onPreview={onPreview}
-                        onDownloadPDF={onDownloadPDF}
-                        onEdit={onEdit}
-                        onConvertToInvoice={onConvertToInvoice}
-                        onChangeStatus={onChangeStatus}
-                        onDelete={onDelete}
-                        onShare={setSharingQuote}
-                        isDownloading={isDownloading}
-                        canModify={canModify(quote)}
-                        canDelete={canDelete(quote)}
-                      />
-                    </div>
-                  </div>
-                  <h3 className="font-semibold text-foreground text-sm mb-1">{quote.number}</h3>
-                  <p className="text-xs text-muted-foreground mb-3 font-medium">{quote.clientName || "—"}</p>
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Calendar className="w-3.5 h-3.5 text-primary/40" />
-                    <span>{formatDate(quote.date)}</span>
-                  </div>
-                </div>
-                <div className="bg-secondary/30 px-4 py-2 border-t border-border/50 flex items-center justify-between">
-                  <div className="text-[9px] text-muted-foreground uppercase tracking-widest font-semibold">Total TTC</div>
-                  <div className="font-semibold text-foreground text-sm tabular-nums">{formatCurrency(quote.total)}</div>
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
-        ))}
-        {quotes.length === 0 && (
-          <div className="col-span-full">
-            <EmptyState
-              icon={FileText}
-              title="Aucun devis trouvé"
-              description={
-                searchQuery
-                  ? "Aucun devis ne correspond à votre recherche."
-                  : "Aucun devis enregistré dans cette vue. Créez votre premier devis pour commencer."
-              }
-              actionLabel={!searchQuery && isOperatorOrAdmin ? "Nouveau devis" : undefined}
-              onAction={!searchQuery && isOperatorOrAdmin ? onCreateQuote : undefined}
-            />
-          </div>
-        )}
-      </div>
-    </div>
-    {sharingQuote && (
-      <ShareDocumentModal
-        open={!!sharingQuote}
-        onOpenChange={(open) => !open && setSharingQuote(null)}
-        document={sharingQuote}
-        type="quote"
-      />
-    )}
     </>
   );
 }

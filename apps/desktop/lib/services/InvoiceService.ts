@@ -3,6 +3,8 @@ import { isQuoteValidityExpired } from '@/lib/utils/quote-validity';
 import crypto from 'crypto';
 import { getNextNumber, isProvisionalInvoiceNumber, provisionalInvoiceNumber, PROVISIONAL_INVOICE_PREFIX } from '@/lib/api/numbering';
 import { getLocalTodayIso } from '@/lib/utils';
+import { documentDatesError } from '@/lib/utils/iso-date';
+import { resolveDueDate } from '@/lib/utils/payment-terms';
 import { DbClient } from '@/lib/types/api';
 import { QUOTE_STATUS, INVOICE_STATUS } from '@/lib/constants';
 import { Permissions, isDocumentOwner } from '@/lib/permissions';
@@ -65,13 +67,17 @@ const resolveInvoiceTotals = (data: any) => {
   return computeTotals(data.items, data.discount, rates);
 };
 
-const computeDefaultDueDate = (date?: string | null, dueDate?: string | null): string => {
-  if (dueDate && typeof dueDate === 'string' && dueDate.trim() !== '') {
-    return dueDate.trim();
+const getLegalMentions = (): string | null =>
+  (db.prepare('SELECT mentionsLegales FROM settings WHERE id = 1').get() as { mentionsLegales?: string | null } | undefined)
+    ?.mentionsLegales ?? null;
+
+/** Une échéance antérieure à la facture, ou une remise supérieure au total, est une erreur de saisie (ADR-0106). */
+const assertConsistentInvoice = (date: string, dueDate: string, computed: { discount: number; subtotal: number }): void => {
+  const datesError = documentDatesError('facture', date, dueDate);
+  if (datesError) throw new InvoiceServiceError(datesError, 400);
+  if (computed.discount > computed.subtotal) {
+    throw new InvoiceServiceError('La remise ne peut pas dépasser le total HT.', 400);
   }
-  const d = date ? new Date(date) : new Date();
-  d.setDate(d.getDate() + 30);
-  return d.toISOString().split('T')[0];
 };
 
 export function validateDocumentItemsAndStock(
@@ -122,11 +128,18 @@ export function validateDocumentItemsAndStock(
       const tf = buildTenantFilter(activeTenantId);
       const service = db.prepare(`SELECT name, stockItemName, stockQuantity, trackStock FROM services WHERE id = ? AND deletedAt IS NULL${tf.sql}`).get(svcId, ...tf.params) as { name: string; stockItemName?: string | null; stockQuantity: number; trackStock: number } | undefined;
       if (service && service.trackStock === 1) {
+        // Le stock se compte en unités entières : 1,5 article facturé retirait 2 du stock.
+        if (!Number.isInteger(totalQty)) {
+          throw new InvoiceServiceError(
+            `« ${service.name} » est suivi en stock : sa quantité doit être un nombre entier.`,
+            400
+          );
+        }
         const available = Number(service.stockQuantity) || 0;
         if (totalQty > available) {
-          const itemLabel = service.stockItemName || service.name;
+          // Le nom affiché sur la ligne du document, pas le libellé interne du stock.
           throw new InvoiceServiceError(
-            `Stock insuffisant pour « ${itemLabel} » : quantité totale demandée (${totalQty}) > stock disponible (${available}). Validation impossible.`,
+            `Stock insuffisant pour « ${service.name} » : ${totalQty} demandé(s), ${available} en stock. Réapprovisionnez l'article ou réduisez la quantité.`,
             400
           );
         }
@@ -220,6 +233,9 @@ export const InvoiceService = {
       if (quote.status === QUOTE_STATUS.CONVERTI) {
         throw new InvoiceServiceError('Ce devis a déjà été converti en facture.', 400);
       }
+      if (quote.status === QUOTE_STATUS.REFUSE) {
+        throw new InvoiceServiceError('Ce devis a été refusé par le client : il ne peut pas être facturé.', 400);
+      }
       if (isQuoteValidityExpired(quote.validUntil)) {
         throw new InvoiceServiceError('Impossible de convertir : ce devis a expiré.', 400);
       }
@@ -231,8 +247,9 @@ export const InvoiceService = {
 
     const computed = resolveInvoiceTotals(data);
     const id = crypto.randomUUID();
-    const dueDate = computeDefaultDueDate(data.date, data.dueDate);
     const invoiceDate: string = data.date || getLocalTodayIso();
+    const dueDate = resolveDueDate(invoiceDate, data.dueDate, getLegalMentions());
+    assertConsistentInvoice(invoiceDate, dueDate, computed);
     if (!draft) {
       assertInvoiceDateChronology(invoiceDate, activeTenantId);
     }
@@ -352,14 +369,15 @@ export const InvoiceService = {
     validateDocumentItemsAndStock(data.items, targetDraft, activeTenantId);
 
     const computed = resolveInvoiceTotals(data);
-    const dueDate = computeDefaultDueDate(data.date, data.dueDate);
+    const invoiceDate: string = data.date || existing.date;
+    const dueDate = resolveDueDate(invoiceDate, data.dueDate, getLegalMentions());
+    assertConsistentInvoice(invoiceDate, dueDate, computed);
     const cleanEmail =
       data.clientEmail && typeof data.clientEmail === 'string' && data.clientEmail.trim() !== ''
         ? data.clientEmail.trim()
         : null;
     const nextStatus = targetDraft ? INVOICE_STATUS.DRAFT : INVOICE_STATUS.UNPAID;
     const resolvedUserId = resolveValidLocalUserId(db, userId) || userId;
-    const invoiceDate: string = data.date || existing.date;
     if (!targetDraft) {
       // Émission du brouillon (mission 09, lot 3) : garde chronologique avant toute écriture.
       assertInvoiceDateChronology(invoiceDate, activeTenantId, id);

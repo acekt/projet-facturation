@@ -310,6 +310,8 @@ export type CreditNoteItem = ICreditNoteItem;
 export interface CreditNoteCreateRequest {
   invoiceId: string;
   reason: string;
+  /** Remettre les articles suivis en stock (oui par défaut). `false` : remise ou erreur de prix. */
+  restock?: boolean;
   applyCss?: boolean;
   applyTps?: boolean;
   applyTva?: boolean;

@@ -352,7 +352,7 @@ describe('Stabilité des Hooks React (DashboardAdmin loading -> loaded & Animate
 
     await waitFor(
       () => {
-        expect(screen.getByText('Tableau de Bord')).toBeInTheDocument();
+        expect(screen.getByText('Tableau de bord')).toBeInTheDocument();
         expect(screen.getByText(/4 factures soldées/i)).toBeInTheDocument();
         expect(screen.getAllByText('1 500 000').length).toBeGreaterThanOrEqual(1);
         expect(screen.getByText('850 000 FCFA TTC')).toBeInTheDocument();

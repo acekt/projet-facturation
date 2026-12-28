@@ -1,10 +1,11 @@
 "use server";
 
-import { InvoiceService, InvoiceServiceError } from '@/lib/services/InvoiceService';
+import { InvoiceService, InvoiceServiceError, assertInvoiceDateChronology } from '@/lib/services/InvoiceService';
 import { CreditNoteService, CreditNoteServiceError, buildCancellationCreditNotePlan } from '@/lib/services/CreditNoteService';
 import { getSession } from '@/lib/api/auth';
 import { logAudit } from '@/lib/api/audit';
 import { resolveActiveTenantId } from '@/lib/api/tenant';
+import { INVOICE_STATUS } from '@/lib/constants';
 import db from '@/lib/db';
 import { InvoiceRepository } from '@/lib/repositories/InvoiceRepository';
 import { invoiceSchema, invoiceUpdateDraftSchema } from '@/lib/validations';
@@ -105,13 +106,16 @@ export async function getInvoiceById(id: string): Promise<ActionResponse<Invoice
  * Numéro que recevra la prochaine facture émise à cette date, sans le réserver (ADR-0102).
  * L'éditeur l'affiche comme « N° prévisionnel » : il tient compte des numéros déjà pris, y compris sur des
  * factures supprimées, que la liste du poste ne contient pas.
+ * Une date qui serait refusée à l'émission (future, ou antérieure à la dernière facture émise) est signalée tout de
+ * suite, sous le champ (ADR-0106) ; `draftId` est le brouillon en cours de modification.
  */
-export async function getProvisionalInvoiceNumber(date?: string | null): Promise<ActionResponse<string>> {
+export async function getProvisionalInvoiceNumber(date?: string | null, draftId?: string | null): Promise<ActionResponse<string>> {
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
     if (!Permissions.createInvoice(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
     const safeDate = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
+    if (safeDate) assertInvoiceDateChronology(safeDate, resolveActiveTenantId(session.userId, session.tenantId), draftId || undefined);
     return { success: true, data: peekNextNumber('invoice', safeDate) };
   } catch (error) {
     return { success: false, error: getErrorMessage(error, 'Numéro prévisionnel indisponible') };
@@ -145,7 +149,9 @@ export async function createInvoice(data: InvoiceCreateRequest): Promise<ActionR
 
     try {
       const result = InvoiceService.createInvoice(validData, session.userId, session.role, activeTenantId);
-      logAudit('CREATE', 'invoice', result.id, `Nouvelle facture créée: ${result.number}`, session.userId, session.name || session.username || null, activeTenantId);
+      // Le journal distingue un brouillon (sans valeur comptable) d'une facture émise (ADR-0106).
+      const createdDetails = result.status === INVOICE_STATUS.DRAFT ? `Brouillon de facture créé: ${result.number}` : `Facture émise: ${result.number}`;
+      logAudit('CREATE', 'invoice', result.id, createdDetails, session.userId, session.name || session.username || null, activeTenantId);
       return { success: true, data: result as unknown as InvoiceResponse };
     } catch (error: unknown) {
       if (error instanceof InvoiceServiceError) {
@@ -174,7 +180,8 @@ export async function updateInvoice(id: string, data: InvoiceCreateRequest): Pro
 
     try {
       const result = InvoiceService.updateDraftInvoice(id, validData, session.userId, session.role, activeTenantId);
-      logAudit('UPDATE', 'invoice', id, `Facture brouillon mise à jour: ${result.number}`, session.userId, session.name || session.username || null, activeTenantId);
+      const updatedDetails = result.status === INVOICE_STATUS.DRAFT ? `Brouillon de facture modifié: ${result.number}` : `Facture émise à partir d'un brouillon: ${result.number}`;
+      logAudit('UPDATE', 'invoice', id, updatedDetails, session.userId, session.name || session.username || null, activeTenantId);
       return await getInvoiceById(id);
     } catch (error: unknown) {
       if (error instanceof InvoiceServiceError) {

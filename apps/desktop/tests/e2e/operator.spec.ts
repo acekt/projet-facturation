@@ -21,14 +21,14 @@ test.describe('Opérateur — Tunnel de Vente, Taxes et Cycle de Vie des Transac
     await clientModalRow.click();
 
     // Sélection du service du catalogue (Consulting IT Gabonese : 150 000 FCFA)
-    await page.locator('button:has-text("Sélectionner un service...")').click();
+    await page.getByRole('combobox', { name: 'Sélectionner une prestation' }).first().click();
     await page.getByRole('option', { name: /Consulting IT Gabonese/i }).first().click();
 
     // Enregistrement du devis
-    await page.getByRole('button', { name: 'Enregistrer le Devis' }).click();
-    await expect(page.getByText('Devis enregistré avec succès')).toBeVisible();
+    await page.getByRole('button', { name: /Enregistrer le devis/i }).click();
+    await expect(page.getByText('Devis enregistré', { exact: true })).toBeVisible();
     await expect(page.locator('h1:has-text("Devis")')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Enregistrer le Devis' })).toBeHidden();
+    await expect(page.getByRole('button', { name: /Enregistrer le devis/i })).toBeHidden();
     await page.waitForTimeout(300);
     await expect(page.getByText('Société Gabonaise de Tech').first()).toBeVisible();
 
@@ -38,8 +38,9 @@ test.describe('Opérateur — Tunnel de Vente, Taxes et Cycle de Vie des Transac
     const quoteRow = page.locator('tr:has-text("Société Gabonaise de Tech"), div:has-text("Société Gabonaise de Tech")').first();
     await quoteRow.locator('button').last().click();
     await page.getByRole('menuitem', { name: /Convertir en facture/i }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Émettre la facture' }).click();
 
-    await expect(page.getByText('Devis converti en facture avec succès')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Facture émise' })).toBeVisible();
     await expect(page.locator('table').getByText('Converti', { exact: true })).toBeVisible();
 
     await page.evaluate(() => {
@@ -94,7 +95,7 @@ test.describe('Opérateur — Tunnel de Vente, Taxes et Cycle de Vie des Transac
     await invoiceRow.locator('button').last().click();
     await page.getByRole('menuitem', { name: /Enregistrer un règlement/i }).click();
 
-    const paymentModal = page.locator('div[role="dialog"]:has-text("Confirmer le règlement")');
+    const paymentModal = page.locator('div[role="dialog"]:has-text("Enregistrer un règlement")');
     await expect(paymentModal).toBeVisible();
 
     // Sélection du mode de règlement
@@ -102,7 +103,7 @@ test.describe('Opérateur — Tunnel de Vente, Taxes et Cycle de Vie des Transac
     await page.getByRole('option', { name: 'Virement Bancaire' }).click();
 
     // Validation du règlement (montant complet prérempli à 100%)
-    await page.getByRole('button', { name: /Valider l'encaissement/i }).click();
+    await page.getByRole('button', { name: /Enregistrer le règlement/i }).click();
 
     // Vérification de la fermeture de la modale et du passage au statut Soldé
     await expect(paymentModal).toBeHidden();
@@ -112,7 +113,7 @@ test.describe('Opérateur — Tunnel de Vente, Taxes et Cycle de Vie des Transac
       document.body.removeAttribute('data-scroll-locked');
     });
     await page.waitForTimeout(600);
-    await expect(page.getByText('Soldé')).toBeVisible();
+    await expect(page.getByText('Soldée')).toBeVisible();
 
     // ══════════════════════════════════════════════════════════════════════
     // ÉTAPE 5 : GÉNÉRATION D'UN AVOIR VIA ANNULATION DE LA FACTURE

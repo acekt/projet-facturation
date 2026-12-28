@@ -92,7 +92,7 @@ const nextConfig = {
             // worker `blob:` créé par le script de la page. Sans directive, `script-src` s'applique, le worker est
             // bloqué et la génération du PDF (logo) reste bloquée sur « Génération du PDF... » sans erreur.
             key: 'Content-Security-Policy',
-            value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co http://127.0.0.1:* http://localhost:*; object-src 'none'; frame-ancestors 'none';",
+            value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' data: https://*.supabase.co wss://*.supabase.co http://127.0.0.1:* http://localhost:*; object-src 'none'; frame-ancestors 'none';",
           },
         ],
       },

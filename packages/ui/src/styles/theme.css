@@ -21,7 +21,7 @@
   --secondary: #f4f4f5;
   --secondary-foreground: #18181b;
   --muted: #f4f4f5;
-  --muted-foreground: #71717a;
+  --muted-foreground: #6b6b74;
   --accent: #2CA02C;
   --accent-hover: #238023;
   --accent-light: #EAF6EA;
@@ -76,7 +76,8 @@
   --secondary: #18181b;
   --secondary-foreground: #fafafa;
   --muted: #18181b;
-  --muted-foreground: #71717a;
+  /* ADR-0106 : #71717a n'offrait que 4,1:1 sur le fond sombre, sous le minimum AA (4,5:1) des petits textes. */
+  --muted-foreground: #9a9aa3;
   --accent: #2CA02C;
   --accent-hover: #238023;
   --accent-light: #EAF6EA;

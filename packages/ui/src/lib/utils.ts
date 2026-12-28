@@ -72,6 +72,12 @@ export function formatDate(input: string | Date | null | undefined): string {
     return raw
   }
 
+  // Instant complet avec fuseau (« …T23:30:00Z ») : sa date est celle du Gabon, pas celle du temps universel.
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:?\d{2})$/.test(raw)) {
+    const instant = new Date(raw)
+    if (!isNaN(instant.getTime())) return formatDate(instant)
+  }
+
   const isoPrefix = raw.match(/^(\d{4})-(\d{2})-(\d{2})/)
   if (isoPrefix) {
     return `${isoPrefix[3]}/${isoPrefix[2]}/${isoPrefix[1]}`

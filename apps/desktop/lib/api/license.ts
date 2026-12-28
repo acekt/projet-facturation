@@ -100,6 +100,7 @@ export function getLicenseStatus(tenantId?: string | null): ILicenseStatus {
   const status = (rawStatus as 'active' | 'trial' | 'suspended' | 'expired') || 'active';
   const expiresAt = rawExpiresAt && rawExpiresAt.trim() !== '' ? rawExpiresAt : null;
 
+  const isTrial = status === 'trial';
   let daysRemaining: number | null = null;
   let isInGracePeriod = false;
   let isReadOnly = false;
@@ -132,14 +133,18 @@ export function getLicenseStatus(tenantId?: string | null): ILicenseStatus {
           // Dans la période de grâce de 7 jours
           isInGracePeriod = true;
           isReadOnly = false;
-          message = `Attention : votre abonnement a expiré il y a ${daysSinceExpiry} jour(s). Période de grâce active (${GRACE_PERIOD_DAYS - daysSinceExpiry} jour(s) restant(s)). Renouvelez votre licence pour éviter le passage en consultation seule.`;
+          message = `Attention : ${isTrial ? "votre période d'essai s'est terminée" : 'votre abonnement a expiré'} il y a ${daysSinceExpiry} jour(s). Période de grâce active (${GRACE_PERIOD_DAYS - daysSinceExpiry} jour(s) restant(s)). Renouvelez votre licence pour éviter le passage en consultation seule.`;
         } else {
           // Période de grâce dépassée ou statut explicitement 'expired'
           isReadOnly = true;
-          message = "Licence Facturier expirée : l'application est en mode consultation seule. Vous pouvez consulter, exporter et imprimer vos documents existants. Renouvelez votre abonnement pour émettre de nouveaux documents.";
+          message = isTrial
+            ? "Période d'essai terminée : l'application est en mode consultation seule. Vous pouvez consulter, exporter et imprimer vos documents existants. Souscrivez un abonnement pour émettre de nouveaux documents."
+            : "Licence Facturier expirée : l'application est en mode consultation seule. Vous pouvez consulter, exporter et imprimer vos documents existants. Renouvelez votre abonnement pour émettre de nouveaux documents.";
         }
       } else if (daysRemaining <= 15) {
-        message = `Votre licence Facturier expire dans ${daysRemaining} jour(s). Pensez à renouveler votre abonnement.`;
+        message = isTrial
+          ? `Votre période d'essai se termine dans ${daysRemaining} jour(s). Pensez à souscrire un abonnement.`
+          : `Votre licence Facturier expire dans ${daysRemaining} jour(s). Pensez à renouveler votre abonnement.`;
       }
     }
   } else if (status === 'expired') {
@@ -155,6 +160,54 @@ export function getLicenseStatus(tenantId?: string | null): ILicenseStatus {
     isInGracePeriod,
     message,
   };
+}
+
+/**
+ * Quotas de la formule (ADR-0105) : limites lues dans le Cloud à chaque synchronisation et gardées sur le poste,
+ * pour refuser un utilisateur de trop même hors ligne. `null` = inconnu (poste jamais rattaché) ou illimité.
+ */
+export interface IPlanQuota {
+  planName: string | null;
+  maxUsers: number | null;
+  maxDevices: number | null;
+}
+
+const toLimit = (v: unknown): number | null => {
+  const n = Number(v);
+  return v === null || v === undefined || !Number.isFinite(n) || n <= 0 ? null : Math.floor(n);
+};
+
+export function updateCachedPlanQuota(tenantId: string, quota: { planName?: unknown; maxUsers?: unknown; maxDevices?: unknown } | null): void {
+  const value: IPlanQuota = {
+    planName: quota?.planName ? String(quota.planName) : null,
+    maxUsers: toLimit(quota?.maxUsers),
+    maxDevices: toLimit(quota?.maxDevices),
+  };
+  setMeta(`plan:quota:${tenantId}`, JSON.stringify(value));
+}
+
+export function getCachedPlanQuota(tenantId?: string | null): IPlanQuota | null {
+  if (!tenantId) return null;
+  const raw = getMeta(`plan:quota:${tenantId}`);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as IPlanQuota;
+    return { planName: parsed.planName ?? null, maxUsers: toLimit(parsed.maxUsers), maxDevices: toLimit(parsed.maxDevices) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Message de refus si un utilisateur actif de plus dépasserait le quota de la formule, sinon null.
+ * `activeUsersExcludingTarget` : utilisateurs actifs de l'organisation, sans celui qu'on crée ou réactive.
+ */
+export function userQuotaRefusal(tenantId: string | null | undefined, activeUsersExcludingTarget: number): string | null {
+  const quota = getCachedPlanQuota(tenantId);
+  if (!quota || quota.maxUsers === null) return null;
+  if (activeUsersExcludingTarget < quota.maxUsers) return null;
+  const plan = quota.planName ? ` de la formule « ${quota.planName} »` : '';
+  return `Quota d'utilisateurs atteint (${activeUsersExcludingTarget}/${quota.maxUsers})${plan}. Désactivez un utilisateur ou demandez une formule supérieure.`;
 }
 
 /**

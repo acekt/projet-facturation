@@ -76,7 +76,7 @@ test.describe('Phase 3 : User Journey (Transaction Operator)', () => {
     await expect(clientDialog).toBeVisible();
     await clientDialog.getByText('Client Phase 3').click();
 
-    await page.getByText('Sélectionner un service...').click();
+    await page.getByRole('combobox', { name: 'Sélectionner une prestation' }).last().click();
     await page.getByRole('option', { name: 'Consulting IT Gabonese' }).first().click();
 
     // 1. Intégrité Financière (Devis) : Vérifier que le montant total s'affiche à l'écran (avec regex pour gérer l'espace insécable potentiel)
@@ -87,8 +87,8 @@ test.describe('Phase 3 : User Journey (Transaction Operator)', () => {
     
     await expect(page.getByText(/164\s*250\s*FCFA/)).toBeVisible();
 
-    await page.getByRole('button', { name: 'Enregistrer le Devis', exact: true }).click();
-    await expect(page.locator('text=Devis enregistré avec succès')).toBeVisible({ timeout: 10000 });
+    await page.getByRole('button', { name: /Enregistrer le devis/i }).click();
+    await expect(page.getByText('Devis enregistré', { exact: true })).toBeVisible({ timeout: 10000 });
 
     // Conversion en facture
     // Quotes list, wait for item to appear
@@ -99,9 +99,10 @@ test.describe('Phase 3 : User Journey (Transaction Operator)', () => {
     // The previous timeout occurred because `name: 'Actions du document'` didn't match anything.
     await page.locator('table').locator('tr').filter({ hasText: 'Client Phase 3' }).getByRole('button').click();
     await page.getByRole('menuitem', { name: 'Convertir en facture' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Émettre la facture' }).click();
 
     // 2. Feedback Utilisateur (Conversion) : Toast de succès
-    await expect(page.locator('text=Devis converti en facture avec succès')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Facture émise' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Factures', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Factures', exact: true })).toBeVisible();
@@ -110,7 +111,7 @@ test.describe('Phase 3 : User Journey (Transaction Operator)', () => {
     await page.locator('table').locator('tr').filter({ hasText: 'Client Phase 3' }).getByRole('button').click();
     await page.getByRole('menuitem', { name: 'Enregistrer un règlement' }).click();
 
-    const paymentDialog = page.locator('[role="dialog"]:has-text("Confirmer le règlement")');
+    const paymentDialog = page.locator('[role="dialog"]:has-text("Enregistrer un règlement")');
     await expect(paymentDialog).toBeVisible();
 
     // Multiple comboboxes might exist (Type of payment, Payment method)
@@ -124,7 +125,7 @@ test.describe('Phase 3 : User Journey (Transaction Operator)', () => {
     await expect(page.locator('text=Paiement enregistré')).toBeVisible({ timeout: 10000 });
 
     // Check partial status (the badge has label "Partiel — Payé: X | Reste: Y")
-    await expect(page.getByText(/Partiel\s*—\s*Payé/)).toBeVisible();
+    await expect(page.getByText(/Partielle/)).toBeVisible();
 
     // We can open the invoice to view details
     await page.locator('table').locator('tr').filter({ hasText: 'Client Phase 3' }).getByRole('button').click();

@@ -82,7 +82,7 @@ async function run() {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '03_admin_users.png') });
 
     console.log('📜 Verifying Audit Logs Page...');
-    await page.click('button:has-text("Journal Audit")');
+    await page.click("button:has-text(\"Journal d'audit\")");
     await page.waitForTimeout(1000);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '04_admin_audit_logs.png') });
 
@@ -122,7 +122,7 @@ async function run() {
     await page.waitForTimeout(500);
 
     console.log('💼 Selecting Service Split AC Maintenance...');
-    await page.click('text=Sélectionner un service...');
+    await page.click('button[aria-label="Sélectionner une prestation"]');
     await page.click('text=Maintenance Climatisation Split');
     await page.waitForTimeout(500);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '08_quote_editor_filled.png') });

@@ -13,12 +13,11 @@ describe('Ledger UI Wiring', () => {
 
   it('should contain required texts and components in ledger.tsx', () => {
     const ledgerContent = fs.readFileSync(path.join(pagesDir, 'ledger.tsx'), 'utf-8')
-    expect(ledgerContent).toContain('Livre des Comptes')
-    expect(ledgerContent).toContain('Nouvelle Recette')
-    expect(ledgerContent).toContain('Nouvelle Dépense')
-    expect(ledgerContent).toContain('Sorties / Dépenses')
-    expect(ledgerContent).toContain('Entrées / Recettes')
-    expect(ledgerContent).toContain('getLedgerEntriesAction')
+    expect(ledgerContent).toContain('Livre des comptes')
+    expect(ledgerContent).toContain('Nouvelle recette')
+    expect(ledgerContent).toContain('Nouvelle dépense')
+    expect(ledgerContent).toContain('Recettes et dépenses')
+    expect(ledgerContent).toContain('getLedgerViewDataAction')
     expect(ledgerContent).toContain('<CreationSuccessModal')
   })
 

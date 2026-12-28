@@ -123,8 +123,11 @@ vi.mock('@workspace/ui/components/search-bar', () => ({
   ),
 }));
 
+// ADR-0106 : le nombre de documents est affiché une seule fois, en pied de liste (« 2 factures · Page 1 sur 1 »).
 vi.mock('@workspace/ui/components/pagination-custom', () => ({
-  Pagination: () => <div data-testid="pagination" />,
+  Pagination: ({ totalItems, itemLabel }: any) => (
+    <div data-testid="pagination">{`${totalItems} ${itemLabel[totalItems > 1 ? 1 : 0]}`}</div>
+  ),
 }));
 
 vi.mock('@/components/pages/invoices/InvoiceViews', () => ({
@@ -273,7 +276,7 @@ describe('Harmonisaton des filtres Année (2023–2026) et Tri (Factures, Devis,
 
     expect(screen.queryByText(/Exercice 202/i)).not.toBeInTheDocument();
     expect(screen.getByText('Année 2026')).toBeInTheDocument();
-    expect(screen.getByText('2 facture(s)')).toBeInTheDocument();
+    expect(screen.getByText('2 factures')).toBeInTheDocument();
 
     const listBefore = Array.from(screen.getByTestId('invoices-list').querySelectorAll('li')).map((li) => li.textContent);
     expect(listBefore).toEqual(['FAC-001/GM/2026', 'FAC-002/GM/2025']);
@@ -283,7 +286,7 @@ describe('Harmonisaton des filtres Année (2023–2026) et Tri (Factures, Devis,
     expect(listSorted).toEqual(['FAC-002/GM/2025', 'FAC-001/GM/2026']);
 
     fireEvent.change(screen.getByLabelText('Sélecteur année'), { target: { value: '2025' } });
-    expect(screen.getByText('1 facture(s)')).toBeInTheDocument();
+    expect(screen.getByText('1 facture')).toBeInTheDocument();
     expect(screen.queryByText('FAC-001/GM/2026')).not.toBeInTheDocument();
     expect(screen.getByText('FAC-002/GM/2025')).toBeInTheDocument();
   });
@@ -313,14 +316,14 @@ describe('Harmonisaton des filtres Année (2023–2026) et Tri (Factures, Devis,
 
     expect(screen.queryByText(/Exercice 202/i)).not.toBeInTheDocument();
     expect(screen.getByText('Année 2026')).toBeInTheDocument();
-    expect(screen.getByText('2 avoir(s)')).toBeInTheDocument();
+    expect(screen.getByText('2 avoirs')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Sélecteur tri'), { target: { value: 'amount_desc' } });
     const listSorted = Array.from(screen.getByTestId('credit-notes-list').querySelectorAll('li')).map((li) => li.textContent);
     expect(listSorted).toEqual(['AVR-002/GM/2023', 'AVR-001/GM/2026']);
 
     fireEvent.change(screen.getByLabelText('Sélecteur année'), { target: { value: '2023' } });
-    expect(screen.getByText('1 avoir(s)')).toBeInTheDocument();
+    expect(screen.getByText('1 avoir')).toBeInTheDocument();
     expect(screen.queryByText('AVR-001/GM/2026')).not.toBeInTheDocument();
     expect(screen.getByText('AVR-002/GM/2023')).toBeInTheDocument();
   });

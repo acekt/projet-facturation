@@ -88,6 +88,7 @@ export function DataSync() {
             nextLedgerCache[b.initialLedger.cacheKey] = {
               entries: b.initialLedger.entries,
               summary: b.initialLedger.summary,
+              facets: b.initialLedger.facets,
               fetchedAt: now,
             }
           }

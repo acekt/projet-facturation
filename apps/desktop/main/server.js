@@ -339,6 +339,8 @@ async function startNextServer({ port, userDataPath, standaloneServer, appSecret
     env: {
       ...process.env,
       ELECTRON_USERDATA_PATH: userDataPath,
+      // Version réelle de l'application, remontée au Hub par la télémétrie (audit 28/12).
+      FACTURIER_APP_VERSION: require('electron').app.getVersion(),
       PORT: String(port),
       HOSTNAME: '127.0.0.1',
       NODE_ENV: 'production',

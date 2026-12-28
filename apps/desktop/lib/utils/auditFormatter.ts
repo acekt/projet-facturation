@@ -1,4 +1,7 @@
+import { stripTechnicalSuffix } from "@/lib/utils/document-number"
 import { formatCurrency } from "@/lib/utils"
+import { normalizeText } from "@/lib/utils/text"
+import { displayCreditNoteReason } from "@/lib/utils/credit-note-status"
 
 export interface FormattedAuditLog {
   actionLabel: string
@@ -15,20 +18,27 @@ const ACTION_MAP: Record<string, { label: string; variant: FormattedAuditLog["ac
   SHARE: { label: "Partage", variant: "default" },
   LOGIN: { label: "Connexion", variant: "success" },
   LOGOUT: { label: "Déconnexion", variant: "secondary" },
+  // ADR-0105 (lot D) : sauvegardes et restauration
+  BACKUP: { label: "Sauvegarde", variant: "info" },
+  RESTORE_REQUESTED: { label: "Restauration demandée", variant: "warning" },
+  RESTORE_CANCELLED: { label: "Restauration annulée", variant: "secondary" },
+  RESTORE: { label: "Restauration", variant: "warning" },
+  RESTORE_FAILED: { label: "Restauration refusée", variant: "destructive" },
   USER_LOGIN: { label: "Connexion", variant: "success" },
   USER_LOGOUT: { label: "Déconnexion", variant: "secondary" },
   PAYMENT_CREATE: { label: "Encaissement", variant: "success" },
   INVOICE_CREATE: { label: "Création", variant: "info" },
   INVOICE_UPDATE: { label: "Modification", variant: "warning" },
-  INVOICE_CANCEL: { label: "Modification", variant: "warning" },
+  INVOICE_CANCEL: { label: "Annulation", variant: "warning" },
   INVOICE_DELETE: { label: "Suppression", variant: "destructive" },
   QUOTE_CREATE: { label: "Création", variant: "info" },
   QUOTE_UPDATE: { label: "Modification", variant: "warning" },
   QUOTE_CONVERT: { label: "Conversion devis", variant: "default" },
-  QUOTE_STATUS_UPDATE: { label: "Modification", variant: "warning" },
+  QUOTE_STATUS_UPDATE: { label: "Statut du devis", variant: "warning" },
   QUOTE_DELETE: { label: "Suppression", variant: "destructive" },
   CREDIT_NOTE_CREATE: { label: "Création", variant: "info" },
   CREDIT_NOTE_REFUND: { label: "Remboursement", variant: "warning" },
+  SEED_INIT: { label: "Initialisation", variant: "secondary" },
   CREDIT_NOTE_UPDATE: { label: "Modification", variant: "warning" },
   CREDIT_NOTE_DELETE: { label: "Suppression", variant: "destructive" },
   CLIENT_CREATE: { label: "Création", variant: "info" },
@@ -75,10 +85,7 @@ const ENTITY_MAP: Record<string, string> = {
  * ex: DEV-101/GM/2026-E8EA -> DEV-101/GM/2026
  */
 export function cleanDocumentNumber(docNum?: string | null): string {
-  if (!docNum) return ""
-  return docNum
-    .replace(/(\b(?:DEV|FAC|AVR|PRO|CMD|FACTURE|DEVIS|AVOIR)[^\s,;]+?)-[A-Fa-f0-9]{4,8}(?=\s|$|[.,;:()])/gi, (_m, p1) => p1)
-    .replace(/(\/\d{4})-[A-Fa-f0-9]{4,8}(?=\s|$|[.,;:()])/gi, (_m, p1) => p1)
+  return stripTechnicalSuffix(docNum)
 }
 
 /**
@@ -91,7 +98,9 @@ export function formatAuditMoneyAndPhrases(text?: string | null): string {
   if (!text) return "";
   let res = text
     .replace(/Création écriture OUT de\s+/gi, "Dépense enregistrée : ")
-    .replace(/Création écriture IN de\s+/gi, "Recette enregistrée : ");
+    .replace(/Création écriture IN de\s+/gi, "Recette enregistrée : ")
+    // Typographie française : une espace avant le deux-points (« Client supprimé : … »). Les heures ne sont pas touchées.
+    .replace(/([\p{L}\d)»]):(?=\s)/gu, "$1 :");
 
   res = res.replace(/\b(\d{1,3}(?:[\s\u00a0\u202f]\d{3})*|\d+)\s*(?:XAF|FCFA)\b/gi, (_match, numStr) => {
     const rawDigits = numStr.replace(/[\s\u00a0\u202f]/g, "");
@@ -109,24 +118,40 @@ export function formatAuditMoneyAndPhrases(text?: string | null): string {
  */
 export function cleanDocumentNumbersInText(text?: string | null): string {
   if (!text) return ""
-  const withCleanDocs = text
-    .replace(/(\b(?:DEV|FAC|AVR|PRO|CMD|FACTURE|DEVIS|AVOIR)[^\s,;]+?)-[A-Fa-f0-9]{4,8}(?=\s|$|[.,;:()])/gi, (_m, p1) => p1)
-    .replace(/(\/\d{4})-[A-Fa-f0-9]{4,8}(?=\s|$|[.,;:()])/gi, (_m, p1) => p1);
-  return formatAuditMoneyAndPhrases(withCleanDocs);
+  return formatAuditMoneyAndPhrases(stripTechnicalSuffix(text));
+}
+
+/** Nom de l'auteur : les anciennes lignes portent « System » quand personne n'était connecté. */
+export function formatAuditAuthor(name?: string | null): string {
+  const value = String(name ?? "").trim()
+  return !value || /^system$/i.test(value) ? "Système" : value
+}
+
+const AUDIT_DATE = new Intl.DateTimeFormat("fr-FR", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  timeZone: "Africa/Libreville",
+})
+
+/** Date du journal, à l'heure du Gabon quel que soit le fuseau du poste. SQLite écrit « AAAA-MM-JJ HH:MM:SS » en UTC. */
+function auditDateParts(dateString: string): Record<string, string> | null {
+  const raw = dateString.trim()
+  const hasZone = /(Z|[+-]\d{2}:?\d{2})$/i.test(raw)
+  const iso = raw.includes("T") ? (hasZone ? raw : `${raw}+01:00`) : raw.replace(" ", "T") + (hasZone ? "" : "Z")
+  let date = new Date(iso)
+  if (Number.isNaN(date.getTime())) date = new Date(raw)
+  if (Number.isNaN(date.getTime())) return null
+  return Object.fromEntries(AUDIT_DATE.formatToParts(date).map((part) => [part.type, part.value]))
 }
 
 export function formatAuditDateTimeFr(dateString?: string | null): string {
   if (!dateString) return "—"
-  const raw = dateString.trim()
-  // Support SQLite UTC strings "YYYY-MM-DD HH:MM:SS" or ISO strings
-  const normalized = raw.includes("T") ? raw : raw.replace(" ", "T") + (raw.endsWith("Z") ? "" : "Z")
-  const d = new Date(normalized)
-  if (isNaN(d.getTime())) {
-    const fallback = new Date(raw)
-    if (isNaN(fallback.getTime())) return raw
-    return formatDateObj(fallback)
-  }
-  return formatDateObj(d)
+  const p = auditDateParts(dateString)
+  return p ? `${p.day}/${p.month}/${p.year} à ${p.hour}:${p.minute}:${p.second}` : dateString.trim()
 }
 
 /**
@@ -134,27 +159,48 @@ export function formatAuditDateTimeFr(dateString?: string | null): string {
  */
 export function formatAuditShortDateTimeFr(dateString?: string | null): string {
   if (!dateString) return "—"
-  const raw = dateString.trim()
-  const normalized = raw.includes("T") ? raw : raw.replace(" ", "T") + (raw.endsWith("Z") ? "" : "Z")
-  const d = new Date(normalized)
-  const validDate = isNaN(d.getTime()) ? new Date(raw) : d
-  if (isNaN(validDate.getTime())) return raw
-  const day = String(validDate.getDate()).padStart(2, "0")
-  const month = String(validDate.getMonth() + 1).padStart(2, "0")
-  const hours = String(validDate.getHours()).padStart(2, "0")
-  const mins = String(validDate.getMinutes()).padStart(2, "0")
-  return `${day}/${month} à ${hours}:${mins}`
+  const p = auditDateParts(dateString)
+  return p ? `${p.day}/${p.month} à ${p.hour}:${p.minute}` : dateString.trim()
 }
 
-function formatDateObj(d: Date): string {
-  const day = String(d.getDate()).padStart(2, "0")
-  const month = String(d.getMonth() + 1).padStart(2, "0")
-  const year = d.getFullYear()
-  const hours = String(d.getHours()).padStart(2, "0")
-  const mins = String(d.getMinutes()).padStart(2, "0")
-  const secs = String(d.getSeconds()).padStart(2, "0")
-  return `${day}/${month}/${year} à ${hours}:${mins}:${secs}`
+/**
+ * Codes d'action et d'objet dont le libellé affiché correspond à la recherche (ADR-0106). La base garde des codes
+ * anglais (« DELETE », « invoice ») : chercher « suppression » ou « facture », pourtant écrits à l'écran, ne
+ * trouvait rien.
+ */
+export function findAuditCodes(query: string): { actions: string[]; entities: string[] } {
+  const q = normalizeText(query)
+  if (q.length < 3) return { actions: [], entities: [] }
+  return {
+    actions: Object.keys(ACTION_MAP).filter((code) => normalizeText(ACTION_MAP[code]?.label).includes(q)),
+    entities: Object.keys(ENTITY_MAP).filter((code) => normalizeText(ENTITY_MAP[code]).includes(q)),
+  }
 }
+
+const STATUS_LABELS: Record<string, string> = {
+  DRAFT: "Brouillon",
+  BROUILLON: "Brouillon",
+  PENDING: "En attente",
+  EN_ATTENTE: "En attente",
+  UNPAID: "Non payée",
+  PARTIAL: "Partielle",
+  PARTIALLY_PAID: "Partielle",
+  PAID: "Soldée",
+  PAYEE: "Soldée",
+  OVERDUE: "En retard",
+  CANCELLED: "Annulée",
+  ANNULEE: "Annulée",
+  SENT: "Envoyé",
+  ENVOYE: "Envoyé",
+  CONVERTI: "Converti",
+  REFUSE: "Refusé",
+  EXPIRE: "Expiré",
+  EXPIRED: "Expiré",
+  OPEN: "Ouvert",
+  REFUNDED: "Remboursé",
+}
+
+const statusLabel = (status: unknown) => STATUS_LABELS[String(status ?? "").trim().toUpperCase()] ?? String(status ?? "")
 
 export function formatAuditAction(action: string): { label: string; variant: FormattedAuditLog["actionVariant"] } {
   const normalized = (action || "").trim().toUpperCase()
@@ -197,13 +243,21 @@ export function formatAuditDetails(rawDetails?: string | null): { humanText: str
     const d = data as Record<string, any>
     const parts: string[] = []
 
+    // 0. Installation du poste : ces deux événements s'affichaient avec leurs noms de champs (« adminEmail : … »).
+    if (d.action === "FIRST_RUN_SETUP") {
+      return { humanText: `Installation de l'entreprise ${d.companyName || ""}`.trim() + (d.username ? ` · Compte administrateur : ${d.username}` : ""), rawJson: d }
+    }
+    if (d.action === "DEVICE_ENROLLED") {
+      return { humanText: `Poste rattaché à l'entreprise ${d.companyName || ""}`.trim(), rawJson: d }
+    }
+
     // 1. Paiement / Encaissement
     if (d.amount !== undefined && (d.invoiceNumber || d.paymentMethod)) {
       const formattedAmount = typeof d.amount === "number" ? formatCurrency(d.amount) : `${d.amount} FCFA`
       let p = `Règlement de ${formattedAmount}`
       if (d.invoiceNumber) p += ` sur ${cleanDocumentNumber(d.invoiceNumber)}`
       if (d.paymentMethod) p += ` (${d.paymentMethod})`
-      if (d.reference) p += ` · Réf: ${d.reference}`
+      if (d.reference) p += ` · Réf. : ${d.reference}`
       return { humanText: cleanDocumentNumbersInText(p), rawJson: d }
     }
 
@@ -213,7 +267,7 @@ export function formatAuditDetails(rawDetails?: string | null): { humanText: str
       let p = `Facture ${invNum}`
       if (d.client || d.clientName) p += ` pour ${d.client || d.clientName}`
       if (d.total !== undefined) p += ` · ${formatCurrency(Number(d.total))}`
-      if (d.status) p += ` · Statut: ${d.status}`
+      if (d.status) p += ` · Statut : ${statusLabel(d.status)}`
       return { humanText: cleanDocumentNumbersInText(p), rawJson: d }
     }
 
@@ -233,7 +287,7 @@ export function formatAuditDetails(rawDetails?: string | null): { humanText: str
       let p = `Avoir ${num}`
       if (d.clientName || d.client) p += ` émis pour ${d.clientName || d.client}`
       if (d.total !== undefined) p += ` · ${formatCurrency(Number(d.total))}`
-      if (d.reason) p += ` · Motif: ${d.reason}`
+      if (d.reason) p += ` · Motif : ${displayCreditNoteReason(d.reason)}`
       return { humanText: cleanDocumentNumbersInText(p), rawJson: d }
     }
 
@@ -241,7 +295,7 @@ export function formatAuditDetails(rawDetails?: string | null): { humanText: str
     if (d.clientName || d.name) {
       let p = `Client « ${d.clientName || d.name} »`
       if (d.email) p += ` (${d.email})`
-      if (d.nif) p += ` · NIF: ${d.nif}`
+      if (d.nif) p += ` · NIF : ${d.nif}`
       return { humanText: cleanDocumentNumbersInText(p), rawJson: d }
     }
 
@@ -251,7 +305,7 @@ export function formatAuditDetails(rawDetails?: string | null): { humanText: str
       if (v !== undefined && v !== null && v !== "") {
         const keyLabel = k === "reason" ? "Motif" : k === "notes" ? "Note" : k === "message" ? "Détail" : k
         const valStr = typeof v === "string" ? cleanDocumentNumbersInText(v) : v
-        parts.push(`${keyLabel}: ${valStr}`)
+        parts.push(`${keyLabel} : ${valStr}`)
       }
     }
 

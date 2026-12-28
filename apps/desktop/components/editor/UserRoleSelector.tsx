@@ -22,18 +22,20 @@ export function UserRoleSelector({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <Label className="text-foreground font-semibold text-xs uppercase tracking-wider">
-          Rôle & Droits d&apos;accès <span className="text-destructive">*</span>
+        <Label id="role-label" className="text-foreground font-medium text-sm">
+          Rôle <span className="text-destructive">*</span>
         </Label>
         {disabled && disabledMessage && (
           <span className="text-[11px] text-muted-foreground italic">{disabledMessage}</span>
         )}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div role="radiogroup" aria-labelledby="role-label" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {/* CARTE OPÉRATEUR */}
         <button
           type="button"
+          role="radio"
+          aria-checked={value === "user"}
           disabled={disabled}
           onClick={() => onChange("user")}
           className={`relative p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
@@ -56,35 +58,23 @@ export function UserRoleSelector({
                 </div>
                 <div>
                   <h4 className="text-sm font-semibold text-foreground">Opérateur</h4>
-                  <span className="text-[10px] text-muted-foreground font-medium uppercase tracking-wider">
-                    Gestion commerciale
-                  </span>
                 </div>
               </div>
               {value === "user" && <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />}
             </div>
 
             <p className="text-xs text-muted-foreground leading-relaxed pt-1">
-              Création et suivi des devis, factures, encaissements et gestion du portefeuille clients.
+              Crée et suit les devis, factures, règlements et avoirs, gère les clients, le stock et le livre des comptes. Ne modifie que ses propres documents.
             </p>
           </div>
 
-          <div className="mt-3 pt-2.5 border-t border-border/50 flex flex-wrap gap-1.5">
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground font-medium">
-              Devis & Factures
-            </span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground font-medium">
-              Avoirs & Règl.
-            </span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground font-medium">
-              Clients
-            </span>
-          </div>
         </button>
 
         {/* CARTE ADMINISTRATEUR */}
         <button
           type="button"
+          role="radio"
+          aria-checked={value === "admin"}
           disabled={disabled}
           onClick={() => onChange("admin")}
           className={`relative p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
@@ -107,34 +97,20 @@ export function UserRoleSelector({
                 </div>
                 <div>
                   <h4 className="text-sm font-semibold text-foreground">Administrateur</h4>
-                  <span className="text-[10px] text-muted-foreground font-medium uppercase tracking-wider">
-                    Gouvernance totale
-                  </span>
                 </div>
               </div>
               {value === "admin" && <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />}
             </div>
 
             <p className="text-xs text-muted-foreground leading-relaxed pt-1">
-              Supervision complète, gestion des utilisateurs, journal d&apos;audit et configuration fiscale.
+              Accès complet : en plus, gère les utilisateurs, les paramètres, le catalogue, le journal d&apos;audit, les annulations et les suppressions.
             </p>
           </div>
 
-          <div className="mt-3 pt-2.5 border-t border-border/50 flex flex-wrap gap-1.5">
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-medium">
-              Contrôle Total
-            </span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground font-medium">
-              Paramètres fiscaux
-            </span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground font-medium">
-              Journal d&apos;audit
-            </span>
-          </div>
         </button>
       </div>
 
-      {error && <p className="text-destructive text-sm font-medium">{error}</p>}
+      {error && <p role="alert" className="text-destructive text-xs">{error}</p>}
     </div>
   );
 }

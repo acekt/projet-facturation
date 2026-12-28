@@ -2,7 +2,7 @@
 
 import { getSession } from '@/lib/api/auth';
 import { resolveActiveTenantId } from '@/lib/api/tenant';
-import { LedgerRepository, LedgerEntry, LedgerFilters, LedgerSummary } from '@/lib/repositories/LedgerRepository';
+import { LedgerRepository, LedgerEntry, LedgerFacets, LedgerFilters, LedgerSummary } from '@/lib/repositories/LedgerRepository';
 import type { ActionResponse } from '@/lib/types/api';
 import { ledgerEntryCreateSchema, type LedgerEntryCreateRequest } from '@/lib/validations';
 import { logAudit } from '@/lib/api/audit';
@@ -17,7 +17,7 @@ export async function getLedgerEntriesAction(filters: Omit<LedgerFilters, 'tenan
     if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
-    if (!activeTenantId) return { success: false, error: 'Tenant introuvable' };
+    if (!activeTenantId) return { success: false, error: 'Organisation introuvable : reconnectez-vous.' };
 
     const entries = LedgerRepository.findAll({
       ...filters,
@@ -27,7 +27,7 @@ export async function getLedgerEntriesAction(filters: Omit<LedgerFilters, 'tenan
     return { success: true, data: entries };
   } catch (error) {
     console.error('[Action getLedgerEntriesAction] Error:', error);
-    return { success: false, error: 'Failed to fetch ledger entries' };
+    return { success: false, error: 'Les écritures n\'ont pas pu être chargées.' };
   }
 }
 
@@ -39,13 +39,13 @@ export async function getLedgerProofImageAction(id: string): Promise<ActionRespo
     if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
-    if (!activeTenantId) return { success: false, error: 'Tenant introuvable' };
+    if (!activeTenantId) return { success: false, error: 'Organisation introuvable : reconnectez-vous.' };
 
     const proofImage = LedgerRepository.getProofImage(id, activeTenantId);
     return { success: true, data: proofImage };
   } catch (error) {
     console.error('[Action getLedgerProofImageAction] Error:', error);
-    return { success: false, error: 'Failed to fetch proof image' };
+    return { success: false, error: 'Le justificatif n\'a pas pu être chargé.' };
   }
 }
 
@@ -57,7 +57,7 @@ export async function getLedgerSummaryAction(filters: Omit<LedgerFilters, 'tenan
     if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
-    if (!activeTenantId) return { success: false, error: 'Tenant introuvable' };
+    if (!activeTenantId) return { success: false, error: 'Organisation introuvable : reconnectez-vous.' };
 
     const summary = LedgerRepository.getSummary({
       ...filters,
@@ -67,13 +67,13 @@ export async function getLedgerSummaryAction(filters: Omit<LedgerFilters, 'tenan
     return { success: true, data: summary };
   } catch (error) {
     console.error('[Action getLedgerSummaryAction] Error:', error);
-    return { success: false, error: 'Failed to fetch ledger summary' };
+    return { success: false, error: 'Les totaux n\'ont pas pu être calculés.' };
   }
 }
 
 export async function getLedgerViewDataAction(
   filters: Omit<LedgerFilters, 'tenantId'>
-): Promise<ActionResponse<{ entries: LedgerEntry[]; summary: LedgerSummary }>> {
+): Promise<ActionResponse<{ entries: LedgerEntry[]; summary: LedgerSummary; facets: LedgerFacets }>> {
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
@@ -81,7 +81,7 @@ export async function getLedgerViewDataAction(
     if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
-    if (!activeTenantId) return { success: false, error: 'Tenant introuvable' };
+    if (!activeTenantId) return { success: false, error: 'Organisation introuvable : reconnectez-vous.' };
 
     const fullFilters = {
       ...filters,
@@ -91,10 +91,10 @@ export async function getLedgerViewDataAction(
     const entries = LedgerRepository.findAll(fullFilters);
     const summary = LedgerRepository.getSummary(fullFilters);
 
-    return { success: true, data: { entries, summary } };
+    return { success: true, data: { entries, summary, facets: LedgerRepository.getFacets(activeTenantId) } };
   } catch (error) {
     console.error('[Action getLedgerViewDataAction] Error:', error);
-    return { success: false, error: 'Failed to fetch ledger view data' };
+    return { success: false, error: 'Le livre des comptes n\'a pas pu être chargé.' };
   }
 }
 
@@ -103,7 +103,7 @@ export async function createLedgerEntryAction(data: LedgerEntryCreateRequest): P
     const session = await getSession();
     if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
 
-    if (!Permissions.createLedgerEntry(session.role)) return { success: false, error: 'Unauthorized' };
+    if (!Permissions.createLedgerEntry(session.role)) return { success: false, error: 'Votre rôle ne permet pas d\'enregistrer une écriture.' };
 
     const validation = ledgerEntryCreateSchema.safeParse(data);
     if (!validation.success) {
@@ -111,7 +111,7 @@ export async function createLedgerEntryAction(data: LedgerEntryCreateRequest): P
     }
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
-    if (!activeTenantId) return { success: false, error: 'Tenant introuvable' };
+    if (!activeTenantId) return { success: false, error: 'Organisation introuvable : reconnectez-vous.' };
 
     const entry = LedgerRepository.create({
       ...(validation.data as any),
@@ -129,7 +129,7 @@ export async function createLedgerEntryAction(data: LedgerEntryCreateRequest): P
     return { success: true, data: entry };
   } catch (error) {
     console.error('[Action createLedgerEntryAction] Error:', error);
-    return { success: false, error: 'Failed to create ledger entry' };
+    return { success: false, error: 'L\'écriture n\'a pas pu être enregistrée.' };
   }
 }
 
@@ -146,7 +146,7 @@ export async function deleteLedgerEntryAction(id: string): Promise<ActionRespons
     }
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
-    if (!activeTenantId) return { success: false, error: 'Tenant introuvable' };
+    if (!activeTenantId) return { success: false, error: 'Organisation introuvable : reconnectez-vous.' };
 
     const entry = LedgerRepository.findById(id, activeTenantId);
     if (!entry) return { success: false, error: 'Écriture introuvable ou déjà supprimée.' };
@@ -160,12 +160,12 @@ export async function deleteLedgerEntryAction(id: string): Promise<ActionRespons
     const success = LedgerRepository.softDelete(id, activeTenantId, session.userId, session.name || session.username || undefined);
 
     if (!success) {
-        return { success: false, error: 'Entry not found or could not be deleted' };
+        return { success: false, error: 'Écriture introuvable ou déjà supprimée.' };
     }
 
     return { success: true, data: true };
   } catch (error) {
     console.error('[Action deleteLedgerEntryAction] Error:', error);
-    return { success: false, error: error instanceof Error ? error.message : 'Failed to delete ledger entry' };
+    return { success: false, error: 'L\'écriture n\'a pas pu être supprimée.' };
   }
 }

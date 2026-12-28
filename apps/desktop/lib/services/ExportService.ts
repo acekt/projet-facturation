@@ -1,11 +1,12 @@
 /**
  * ExportService.ts
  * ════════════════════════════════════════════════════════════════
- * Service d'export Excel (.xlsx) premium — charte Global Maintenance
+ * Service d'export Excel (.xlsx) premium — charte Facturier
  * Couleurs : Bleu #003399 | Vert #2CA02C
  * ════════════════════════════════════════════════════════════════
  */
 
+import { getLocalTodayIso } from "@/lib/utils";
 import ExcelJS from "exceljs/dist/exceljs.min.js";
 import type { Invoice, Quote, Payment } from "@/lib/store";
 import {
@@ -22,7 +23,7 @@ import {
 
 export async function exportInvoicesToExcel(invoices: Invoice[]): Promise<void> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "Global Maintenance";
+  workbook.creator = "Facturier";
   workbook.created = new Date();
 
   const ws = workbook.addWorksheet("Factures", {
@@ -111,11 +112,11 @@ export async function exportInvoicesToExcel(invoices: Invoice[]): Promise<void> 
   const footerRowIdx = 6 + invoices.length;
   ws.mergeCells(`A${footerRowIdx}:G${footerRowIdx}`);
   const footerCell = ws.getCell(`A${footerRowIdx}`);
-  footerCell.value = "Document généré automatiquement par le logiciel de gestion Global Maintenance";
+  footerCell.value = "Document généré automatiquement par Facturier";
   footerCell.font = { italic: true, size: 8, color: { argb: "AAAAAA" } };
   footerCell.alignment = { horizontal: "center" };
 
-  const dateStr = new Date().toISOString().split("T")[0];
+  const dateStr = getLocalTodayIso();
   await triggerDownload(workbook, `Factures_Global_Maintenance_${dateStr}.xlsx`);
 }
 
@@ -123,7 +124,7 @@ export async function exportInvoicesToExcel(invoices: Invoice[]): Promise<void> 
 
 export async function exportQuotesToExcel(quotes: Quote[]): Promise<void> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "Global Maintenance";
+  workbook.creator = "Facturier";
   workbook.created = new Date();
 
   const ws = workbook.addWorksheet("Devis", {
@@ -212,11 +213,11 @@ export async function exportQuotesToExcel(quotes: Quote[]): Promise<void> {
   const footerRowIdx = 6 + quotes.length;
   ws.mergeCells(`A${footerRowIdx}:G${footerRowIdx}`);
   const footerCell = ws.getCell(`A${footerRowIdx}`);
-  footerCell.value = "Document généré automatiquement par le logiciel de gestion Global Maintenance";
+  footerCell.value = "Document généré automatiquement par Facturier";
   footerCell.font = { italic: true, size: 8, color: { argb: "AAAAAA" } };
   footerCell.alignment = { horizontal: "center" };
 
-  const dateStr = new Date().toISOString().split("T")[0];
+  const dateStr = getLocalTodayIso();
   await triggerDownload(workbook, `Devis_Global_Maintenance_${dateStr}.xlsx`);
 }
 
@@ -224,7 +225,7 @@ export async function exportQuotesToExcel(quotes: Quote[]): Promise<void> {
 
 export async function exportPaymentsToExcel(payments: Payment[], invoices: Invoice[]): Promise<void> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "Global Maintenance";
+  workbook.creator = "Facturier";
   workbook.created = new Date();
 
   const ws = workbook.addWorksheet("Paiements", {
@@ -302,10 +303,10 @@ export async function exportPaymentsToExcel(payments: Payment[], invoices: Invoi
   const footerRowIdx = 6 + payments.length;
   ws.mergeCells(`A${footerRowIdx}:F${footerRowIdx}`);
   const footerCell = ws.getCell(`A${footerRowIdx}`);
-  footerCell.value = "Document généré automatiquement par le logiciel de gestion Global Maintenance";
+  footerCell.value = "Document généré automatiquement par Facturier";
   footerCell.font = { italic: true, size: 8, color: { argb: "AAAAAA" } };
   footerCell.alignment = { horizontal: "center" };
 
-  const dateStr = new Date().toISOString().split("T")[0];
+  const dateStr = getLocalTodayIso();
   await triggerDownload(workbook, `Paiements_Global_Maintenance_${dateStr}.xlsx`);
 }

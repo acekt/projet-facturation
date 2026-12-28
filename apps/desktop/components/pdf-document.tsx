@@ -9,6 +9,8 @@ import { amountInWordsFCFA } from "@/lib/utils/amount-in-words";
 import { pdfStyles as styles } from "@/components/pdf/pdf-styles";
 import { deriveCompanyCity } from "@/lib/constants/company";
 import { DEFAULT_COMPANY_LOGO_DATA_URI } from "@/lib/constants/company-logo";
+import { documentNetHT } from "@/lib/utils/tax-rate";
+import { buildPrintableView, type PrintableView } from "@/lib/utils/printable-document";
 
 type DocumentData = Quote | Invoice | CreditNote;
 
@@ -29,16 +31,11 @@ export function formatCurrencyPDF(amount: number): string {
 }
 
 /**
- * Net HT imprimé (audit 27/12) : HT brut moins remise, comme l'aperçu A4, les détails et les exports.
- * L'ancien calcul `taxBase − CSS` faussait les factures enregistrées avant que la CSS n'entre dans la
- * base taxable (taxBase = HT) : 210 000 FCFA s'imprimait 207 900. Un avoir n'a pas de remise propre, et
- * son `subtotal` reprend le brut de la facture : il garde `taxBase − CSS`.
+ * Net HT imprimé (audit 27/12, ADR-0106) : HT brut moins remise, comme l'aperçu A4, les fiches et les exports. La
+ * remise d'un avoir est retrouvée à partir de son total (`documentDiscount`).
  */
 export function computePdfNetHT(doc: DocumentData): number {
-  if ("discount" in doc) {
-    return Math.max(0, (Number(doc.subtotal) || 0) - (Number((doc as Invoice | Quote).discount) || 0));
-  }
-  return Math.max(0, (Number(doc.taxBase ?? doc.subtotal) || 0) - (Number(doc.cssAmount) || 0));
+  return documentNetHT(doc);
 }
 
 /**
@@ -64,33 +61,24 @@ export interface PDFDocumentProps {
   document: DocumentData;
   type: "devis" | "facture" | "avoir";
   settings: Settings;
-  relatedInvoiceNumber?: string | null;
+  /** Montants, client et mentions, calculés comme pour l'aperçu A4 (`buildPrintableView`). */
+  view?: PrintableView;
 }
 
 export const PDFDocument = ({
   document,
   type,
   settings,
-  relatedInvoiceNumber,
+  view = buildPrintableView(document, type, { settings }),
 }: PDFDocumentProps) => {
   const hash = generateHash(document, type);
   const docTypeLabel =
     type === "devis" ? "DEVIS" : type === "facture" ? "FACTURE" : "NOTE D'AVOIR";
   const companyCity = deriveCompanyCity(settings.address);
-
-  const discount = "discount" in document ? Number((document as any).discount) || 0 : 0;
-  const netHT = computePdfNetHT(document);
-  const tpsAmt = document.tpsAmount ?? 0;
-  const dueDate = "dueDate" in document ? (document as Invoice).dueDate : undefined;
-  const validUntil = "validUntil" in document ? (document as Quote).validUntil : undefined;
-  const subject =
-    type === "avoir"
-      ? ("reason" in document && (document as any).reason) || ("subject" in document && (document as any).subject) || "Avoir commercial"
-      : ("subject" in document && (document as any).subject) || undefined;
-  const notes =
-    ("notes" in document && (document as any).notes) || settings.mentionsLegales || undefined;
-
-  const clientEmail = "clientEmail" in document ? (document as any).clientEmail : undefined;
+  const { client, payment } = view;
+  const hasBank = Boolean(
+    settings.bankName || settings.bankAgency || settings.accountNumber || settings.swiftCode || settings.iban
+  );
 
   const netLabel =
     type === "devis"
@@ -100,7 +88,7 @@ export const PDFDocument = ({
       : "TOTAL TTC";
 
   return (
-    <Document title={`${type.toUpperCase()}_${document.number}`}>
+    <Document title={`${type.toUpperCase()}_${view.number}`}>
       <Page size="A4" style={styles.page}>
         {/* ── 1. EN-TÊTE ── */}
         <View style={styles.header}>
@@ -129,23 +117,18 @@ export const PDFDocument = ({
           <View style={styles.docTypeSection}>
             <View style={styles.docHeaderContainer}>
               <Text style={styles.docType}>{docTypeLabel}</Text>
-              <Text style={styles.docNumber}>N° {document.number}</Text>
+              <Text style={styles.docNumber}>{view.number === "Sans numéro" ? view.number : `N° ${view.number}`}</Text>
             </View>
+            {view.mark && <Text style={styles.markText}>{view.mark}</Text>}
             <Text style={styles.dateText}>
               {companyCity}, le {formatDate(document.date)}
             </Text>
-            {type === "devis" && validUntil && (
-              <Text style={styles.dateText}>
-                Date de validité : {formatDate(validUntil)}
-              </Text>
+            {view.validUntil && (
+              <Text style={styles.dateText}>Date de validité : {formatDate(view.validUntil)}</Text>
             )}
-            {dueDate && (
-              <Text style={styles.accentText}>Échéance : {formatDate(dueDate)}</Text>
-            )}
-            {type === "avoir" && (relatedInvoiceNumber || ("invoiceId" in document && (document as any).invoiceId)) && (
-              <Text style={styles.dateText}>
-                Réf. Facture liée : {relatedInvoiceNumber || (document as any).invoiceId}
-              </Text>
+            {view.dueDate && <Text style={styles.accentText}>Échéance : {formatDate(view.dueDate)}</Text>}
+            {view.relatedInvoiceNumber && (
+              <Text style={styles.dateText}>Réf. Facture liée : {view.relatedInvoiceNumber}</Text>
             )}
           </View>
         </View>
@@ -154,16 +137,26 @@ export const PDFDocument = ({
         <View style={styles.metaGrid}>
           <View style={styles.recipientBox}>
             <Text style={styles.recipientLabel}>Client destinataire</Text>
-            <Text style={styles.recipientName}>{document.clientName}</Text>
-            {clientEmail && <Text style={styles.recipientSub}>{clientEmail}</Text>}
+            <Text style={styles.recipientName}>{client.name}</Text>
+            {client.address && <Text style={styles.recipientSub}>{client.address}</Text>}
+            {(client.phone || client.email) && (
+              <Text style={styles.recipientSub}>
+                {[client.phone && `Tél : ${client.phone}`, client.email].filter(Boolean).join(" · ")}
+              </Text>
+            )}
+            {(client.nif || client.rccm) && (
+              <Text style={styles.recipientSub}>
+                {[client.nif && `NIF : ${client.nif}`, client.rccm && `RCCM : ${client.rccm}`].filter(Boolean).join(" · ")}
+              </Text>
+            )}
           </View>
         </View>
 
-        {subject && (
+        {view.subject && (
           <View style={styles.subjectBox}>
             <Text style={styles.subjectText}>
               <Text style={{ fontWeight: "bold" }}>{type === "avoir" ? "Motif de l'avoir : " : "Objet : "}</Text>
-              {subject}
+              {view.subject}
             </Text>
           </View>
         )}
@@ -208,42 +201,44 @@ export const PDFDocument = ({
           <View style={styles.totalsContainer}>
             <View style={styles.totalCol}>
               <Text style={styles.totalLabel}>Brut HT</Text>
-              <Text style={styles.totalVal}>{formatCurrencyPDF(document.subtotal)}</Text>
+              <Text style={styles.totalVal}>{formatCurrencyPDF(view.subtotal)}</Text>
             </View>
-            {discount > 0 && (
+            {view.discount > 0 && (
               <View style={styles.totalCol}>
                 <Text style={styles.totalLabel}>Remise</Text>
-                <Text style={styles.totalVal}>− {formatCurrencyPDF(discount)}</Text>
+                <Text style={styles.totalVal}>− {formatCurrencyPDF(view.discount)}</Text>
               </View>
             )}
             <View style={styles.totalCol}>
               <Text style={styles.totalLabel}>Net HT</Text>
-              <Text style={styles.totalVal}>{formatCurrencyPDF(netHT)}</Text>
+              <Text style={styles.totalVal}>{formatCurrencyPDF(view.netHT)}</Text>
             </View>
-            {document.cssAmount > 0 && (
-              <View style={styles.totalCol}>
-                <Text style={styles.totalLabel}>CSS {settings.cssRate || 1}%</Text>
-                <Text style={styles.totalVal}>{formatCurrencyPDF(document.cssAmount)}</Text>
+            {view.taxes.map((tax) => (
+              <View key={tax.key} style={styles.totalCol}>
+                <Text style={styles.totalLabel}>{tax.label.replace(/[\u00a0\u202f]/g, " ")}</Text>
+                <Text style={styles.totalVal}>{formatCurrencyPDF(tax.amount)}</Text>
               </View>
-            )}
-            {tpsAmt > 0 && (
-              <View style={styles.totalCol}>
-                <Text style={styles.totalLabel}>TPS {settings.tpsRate || 9.5}%</Text>
-                <Text style={styles.totalVal}>{formatCurrencyPDF(tpsAmt)}</Text>
-              </View>
-            )}
-            {document.tvaAmount > 0 && (
-              <View style={styles.totalCol}>
-                <Text style={styles.totalLabel}>TVA {settings.tvaRate || 18}%</Text>
-                <Text style={styles.totalVal}>{formatCurrencyPDF(document.tvaAmount)}</Text>
-              </View>
-            )}
+            ))}
             <View style={styles.totalColFinal}>
               <Text style={styles.totalLabelFinal}>{netLabel}</Text>
               <Text style={styles.totalValFinal}>{formatCurrencyPDF(document.total)}</Text>
             </View>
           </View>
         </View>
+
+        {payment && (payment.paid > 0 || payment.credited > 0) && (
+          <View style={styles.paymentLine} wrap={false}>
+            <Text style={styles.rowTextBold}>
+              {[
+                `Total réglé : ${formatCurrencyPDF(payment.paid)}`,
+                payment.credited > 0 ? `Avoirs déduits : ${formatCurrencyPDF(payment.credited)}` : null,
+                `Reste à payer : ${formatCurrencyPDF(payment.remaining)}`,
+              ]
+                .filter(Boolean)
+                .join("   ·   ")}
+            </Text>
+          </View>
+        )}
 
         {/* ── 5. ARRÊTÉ DU DOCUMENT EN TOUTES LETTRES ── */}
         <View style={styles.arrestationBox} wrap={false}>
@@ -259,53 +254,42 @@ export const PDFDocument = ({
         </View>
 
         {/* ── 6. COORDONNÉES BANCAIRES & MODALITÉS ── */}
-        <View style={styles.bottomGrid} wrap={false}>
-          <View style={styles.bankBox}>
-            <Text style={styles.bankTitle}>Coordonnées pour Virement Bancaire</Text>
-            <View style={styles.bankText}>
-              {settings.bankName && (
-                <Text>
-                  <Text style={{ fontWeight: "bold" }}>Banque : </Text>
-                  {settings.bankName}
-                </Text>
-              )}
-              {settings.accountNumber && (
-                <Text>
-                  <Text style={{ fontWeight: "bold" }}>N° Compte : </Text>
-                  {settings.accountNumber}
-                </Text>
-              )}
-              {settings.iban && (
-                <Text>
-                  <Text style={{ fontWeight: "bold" }}>IBAN/RIB : </Text>
-                  {settings.iban}
-                </Text>
-              )}
-            </View>
+        {(hasBank || view.notes) && (
+          <View style={styles.bottomGrid} wrap={false}>
+            {hasBank && (
+              <View style={styles.bankBox}>
+                <Text style={styles.bankTitle}>Coordonnées pour Virement Bancaire</Text>
+                <View style={styles.bankText}>
+                  {(
+                    [
+                      ["Banque", settings.bankName],
+                      ["Agence", settings.bankAgency],
+                      ["N° Compte", settings.accountNumber],
+                      ["SWIFT/BIC", settings.swiftCode],
+                      ["IBAN/RIB", settings.iban],
+                    ] as const
+                  ).map(([label, value]) =>
+                    value ? (
+                      <Text key={label}>
+                        <Text style={{ fontWeight: "bold" }}>{label} : </Text>
+                        {value}
+                      </Text>
+                    ) : null
+                  )}
+                </View>
+              </View>
+            )}
+            {/* Aucune condition inventée : « au comptant » s'imprimait sur des factures à 30 jours. */}
+            {view.notes && (
+              <View style={styles.conditionsBox}>
+                <Text style={styles.bankTitle}>Conditions & Notes</Text>
+                <View style={styles.bankText}>
+                  <Text>{view.notes}</Text>
+                </View>
+              </View>
+            )}
           </View>
-
-          <View style={styles.conditionsBox}>
-            <Text style={styles.bankTitle}>{type === "avoir" ? "Modalités de Remboursement" : "Conditions & Notes"}</Text>
-            <View style={styles.bankText}>
-              {notes ? (
-                <Text>{notes}</Text>
-              ) : type === "avoir" ? (
-                <Text>
-                  Crédit porté en déduction des prochaines factures ou remboursement selon
-                  accord commercial.
-                </Text>
-              ) : type === "devis" ? (
-                <Text>
-                  Règlement par virement bancaire ou chèque à validation du bon de commande.
-                </Text>
-              ) : (
-                <Text>
-                  Modes acceptés : Espèces · Chèques · Virements bancaires. Délais : Au comptant.
-                </Text>
-              )}
-            </View>
-          </View>
-        </View>
+        )}
 
         {/* ── 7. SIGNATURE ── */}
         <View style={styles.signatureSection} wrap={false}>
@@ -332,9 +316,6 @@ export const PDFDocument = ({
               .filter(Boolean)
               .join(" | ")}
           </Text>
-          {settings.mentionsLegales && (
-            <Text style={styles.footerText}>{settings.mentionsLegales}</Text>
-          )}
           <Text style={styles.footerHash}>{hash}</Text>
         </View>
       </Page>

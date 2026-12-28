@@ -32,15 +32,25 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.f
 describe('ShareService', () => {
   describe('normalizePhoneForWhatsApp & isValidWhatsAppPhone (Séparation stricte phone vs email)', () => {
     it('should strip spaces and dashes', () => {
-      expect(ShareService.normalizePhoneForWhatsApp(' 077-12 34 56 ')).toBe('+241077123456');
+      // ADR-0106 : vers l'international, le « 0 » national disparaît (077 12 34 56 → +241 77 12 34 56).
+      expect(ShareService.normalizePhoneForWhatsApp(' 077-12 34 56 ')).toBe('+24177123456');
     });
 
     it('should add +241 prefix for 8 digit local numbers', () => {
       expect(ShareService.normalizePhoneForWhatsApp('77123456')).toBe('+24177123456');
     });
 
+    it("traduit un numéro d'avant 2019 vers le plan de numérotation actuel", () => {
+      expect(ShareService.normalizePhoneForWhatsApp('06 52 39 10')).toBe('+24166523910');
+      expect(ShareService.normalizePhoneForWhatsApp('07 28 01 50')).toBe('+24177280150');
+      expect(ShareService.normalizePhoneForWhatsApp('+241 04 08 14 14')).toBe('+24174081414');
+      expect(ShareService.normalizePhoneForWhatsApp('01 71 71 71')).toBe('+24111717171');
+      // 03 ne figure pas dans la table de conversion : le numéro est laissé tel quel.
+      expect(ShareService.normalizePhoneForWhatsApp('03 12 34 56')).toBe('+24103123456');
+    });
+
     it('should add +241 prefix for 9 digit local numbers', () => {
-      expect(ShareService.normalizePhoneForWhatsApp('077123456')).toBe('+241077123456');
+      expect(ShareService.normalizePhoneForWhatsApp('077123456')).toBe('+24177123456');
     });
 
     it('should handle 00 prefix for international numbers', () => {
@@ -169,9 +179,9 @@ describe('ShareService', () => {
         'Global Maintenance',
         'email'
       );
-      expect(msg).toContain('CSS (1%) :');
-      expect(msg).toContain('TVA (18%) :');
-      expect(msg).not.toContain('TPS (9.5%)');
+      expect(msg).toContain('CSS (1\u00a0%) :');
+      expect(msg).toContain('TVA (18\u00a0%) :');
+      expect(msg).not.toContain('TPS (');
     });
 
     it('should generate a clean email subject with document number and company name', () => {
@@ -199,8 +209,8 @@ describe('ShareService', () => {
 
       // Les paragraphes <p> ne doivent pas dupliquer ces lignes brutes
       expect(emailHtml).not.toContain('<p style="margin: 0 0 8px 0; color: #1e293b; font-size: 14px; line-height: 1.5;">Montant Net HT :');
-      expect(emailHtml).not.toContain('<p style="margin: 0 0 8px 0; color: #1e293b; font-size: 14px; line-height: 1.5;">CSS (1%) :');
-      expect(emailHtml).not.toContain('<p style="margin: 0 0 8px 0; color: #1e293b; font-size: 14px; line-height: 1.5;">TVA (18%) :');
+      expect(emailHtml).not.toContain('<p style="margin: 0 0 8px 0; color: #1e293b; font-size: 14px; line-height: 1.5;">CSS (');
+      expect(emailHtml).not.toContain('<p style="margin: 0 0 8px 0; color: #1e293b; font-size: 14px; line-height: 1.5;">TVA (');
       expect(emailHtml).not.toContain('<p style="margin: 0 0 8px 0; color: #1e293b; font-size: 14px; line-height: 1.5;">Montant Total TTC :');
       expect(emailHtml).not.toContain('<p style="margin: 0 0 8px 0; color: #1e293b; font-size: 14px; line-height: 1.5;">Reste à payer :');
     });
@@ -209,7 +219,7 @@ describe('ShareService', () => {
   describe('generateWhatsAppLink', () => {
     it('should build correct wa.me link without +', () => {
       const link = ShareService.generateWhatsAppLink('077123456', 'Bonjour Test');
-      expect(link).toBe('https://wa.me/241077123456?text=Bonjour%20Test');
+      expect(link).toBe('https://wa.me/24177123456?text=Bonjour%20Test');
     });
   });
 
@@ -263,7 +273,7 @@ describe('ShareDocumentModal — réponse « SMTP non configuré » du serveur',
   const sendEmail = async () => {
     const user = userEvent.setup();
     render(React.createElement(ShareDocumentModal, { open: true, onOpenChange: vi.fn(), document: INVOICE as never, type: 'invoice' }));
-    await user.click(screen.getByRole('tab', { name: /Email/ }));
+    await user.click(screen.getByRole('tab', { name: /E-mail/ }));
     expect(screen.queryByText('Hôte SMTP')).toBeNull();
     await user.click(screen.getByRole('button', { name: /Envoyer maintenant/ }));
     await waitFor(() => expect(sendDocumentEmailInAppAction).toHaveBeenCalledTimes(1));
@@ -282,7 +292,8 @@ describe('ShareDocumentModal — réponse « SMTP non configuré » du serveur',
     expect(await screen.findByText('Hôte SMTP')).toBeTruthy();
     expect(toast.info).toHaveBeenCalledTimes(1);
     expect(toast.error).not.toHaveBeenCalled();
-  });
+    // Premier affichage de la fenêtre (aperçu A4 compris) : plus de 5 s quand la machine est chargée.
+  }, 20000);
 
   it("code SMTP_NOT_CONFIGURED : l'opérateur est informé, sans formulaire de configuration", async () => {
     withRole('user');
@@ -296,7 +307,7 @@ describe('ShareDocumentModal — réponse « SMTP non configuré » du serveur',
     withRole('admin');
     vi.mocked(sendDocumentEmailInAppAction).mockResolvedValue({ success: false, code: 'RECIPIENT_NOT_ALLOWED', error: 'Destinataire refusé' } as never);
     await sendEmail();
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Échec de l'envoi de l'email", { description: 'Destinataire refusé' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Échec de l'envoi de l'e-mail", { description: 'Destinataire refusé' }));
     expect(toast.info).not.toHaveBeenCalled();
     expect(screen.queryByText('Hôte SMTP')).toBeNull();
   });

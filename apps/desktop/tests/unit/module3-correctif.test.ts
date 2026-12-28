@@ -40,7 +40,7 @@ describe('Module 3 Correctif — Facturation et Avoirs (Invoices & Credit Notes)
   // 1. TOLÉRANCE AUX CLIENTS SANS ADRESSE EMAIL (Walk-In / Comptoir)
   // ==========================================================================
   describe('1. Clients sans Email & Factures Opérationnelles', () => {
-    it('permet de créer une facture pour un client sans adresse email (email: null ou "")', async () => {
+    it('permet de créer une facture pour un client sans adresse e-mail (email: null ou "")', async () => {
       vi.mocked(authApi.getSession).mockResolvedValue({
         userId: 'user-op-m3',
         name: 'Opérateur Factures',

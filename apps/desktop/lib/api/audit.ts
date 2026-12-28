@@ -34,7 +34,7 @@ export function logAudit(
         if (!resolvedTenantId) {
             resolvedTenantId = resolveActiveTenantId(userId, null);
         }
-        const loggedUserName = finalUserName || (userId ? userId : 'System');
+        const loggedUserName = finalUserName || (userId ? userId : 'Système');
         insertAuditStmt.run(
             crypto.randomUUID(),
             userId || null,

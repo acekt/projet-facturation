@@ -74,6 +74,7 @@ const EXPECTED: Record<keyof typeof Permissions, 'A' | 'S' | 'O'> = {
   runCloudSync: 'S',
   manageSyncIssues: 'A',
   useCopilot: 'A',
+  restoreBackup: 'A',
 };
 
 const call = (name: keyof typeof Permissions, role: unknown, isOwner: boolean) =>

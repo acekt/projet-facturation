@@ -86,6 +86,20 @@ function registerAllIpcHandlers({ userDataPath, getMainWindow, logToFile, onAppR
     return app.getVersion();
   });
 
+  // ── Redémarrage complet (ADR-0105, lot D) : une restauration de sauvegarde s'applique au démarrage suivant.
+  // app.quit() passe par before-quit (arrêt propre du serveur et de SQLite) ; app.relaunch() relance ensuite.
+  ipcMain.handle('app:relaunch', (event) => {
+    if (!validateSender(event?.senderFrame)) {
+      throw new Error('[IPC:app:relaunch] Expéditeur non autorisé.');
+    }
+    if (typeof logToFile === 'function') logToFile('INFO', '[IPC] Redémarrage demandé par l\'application.');
+    setTimeout(() => {
+      app.relaunch();
+      app.quit();
+    }, 200);
+    return { success: true };
+  });
+
   // ── Dossier userData
   ipcMain.handle('app:get-userData-path', (event) => {
     if (!validateSender(event?.senderFrame)) {

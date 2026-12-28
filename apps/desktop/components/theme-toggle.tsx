@@ -26,8 +26,10 @@ export function ThemeToggle() {
         variant="ghost" 
         size="icon" 
         className="w-9 h-9 rounded-xl"
+        aria-label="Changer de thème"
+        disabled
       >
-        <div className="w-5 h-5 bg-muted rounded animate-pulse" />
+        <div className="w-5 h-5 bg-muted rounded animate-pulse" aria-hidden="true" />
       </Button>
     )
   }

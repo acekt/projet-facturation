@@ -160,7 +160,7 @@ describe('Facturier Copilot IA — Online-Only Cloud AI + RAG SQLite', () => {
     expect(noKeyRes.success).toBe(true);
     if (noKeyRes.success) {
       expect(noKeyRes.data.errorCode).toBe('API_KEY_REQUIRED');
-      expect(noKeyRes.data.answerMarkdown).toContain("Service IA non configuré sur l'environnement serveur");
+      expect(noKeyRes.data.answerMarkdown).toContain("Le Copilot n'est pas activé sur cet ordinateur");
       expect(noKeyRes.data.answerMarkdown).toContain('GEMINI_API_KEY');
     }
 
@@ -288,7 +288,7 @@ describe('Facturier Copilot IA — Online-Only Cloud AI + RAG SQLite', () => {
     expect(screen.getByText('Connexion Internet requise pour Facturier Copilot')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Vérifier la connexion' })).toBeInTheDocument();
 
-    const input = screen.getByPlaceholderText('Connexion Internet requise...');
+    const input = screen.getByPlaceholderText('Connexion Internet requise…');
     expect(input).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Envoyer au Copilot' })).toBeDisabled();
 
@@ -311,7 +311,7 @@ describe('Facturier Copilot IA — Online-Only Cloud AI + RAG SQLite', () => {
       expect(screen.getByText('Assistant Financier Connecté • Données en direct')).toBeInTheDocument();
     });
     expect(screen.queryByTestId('copilot-offline-banner')).not.toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/Interrogez vos comptes/i)).not.toBeDisabled();
+    expect(screen.getByPlaceholderText(/Posez une question/)).not.toBeDisabled();
   });
 
   it('5. UI En Ligne & TopBar : appelle le LLM avec contexte SQLite et affiche KPIs + actions en 1 clic', async () => {
@@ -576,7 +576,7 @@ describe('Facturier Copilot IA — Online-Only Cloud AI + RAG SQLite', () => {
     expect(screen.queryByTestId('copilot-offline-banner')).not.toBeInTheDocument();
     expect(screen.getByText(/Service IA momentanément indisponible/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Réessayer la dernière question/i })).toBeEnabled();
-    expect(screen.getByPlaceholderText(/Interrogez vos comptes/)).toBeEnabled();
+    expect(screen.getByPlaceholderText(/Posez une question/)).toBeEnabled();
     const suggestionBtn = screen
       .getAllByText('📊 Bilan trésorerie & CA')
       .map((el) => el.closest('button'))

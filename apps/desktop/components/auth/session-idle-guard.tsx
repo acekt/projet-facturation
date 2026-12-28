@@ -2,8 +2,8 @@
 
 import * as React from "react"
 import { useStore } from "@/lib/store"
-import { logoutUser, touchSessionActivity } from "@/app/actions/auth.actions"
-import { supabaseSession } from "@/lib/auth/supabaseSession"
+import { touchSessionActivity } from "@/app/actions/auth.actions"
+import { signOut } from "@/lib/auth/sign-out"
 
 /** Intervalle minimal entre deux signalements d'activité au serveur. */
 const TOUCH_INTERVAL_MS = 60_000
@@ -39,8 +39,7 @@ export function SessionIdleGuard() {
   const expire = React.useCallback(async () => {
     if (loggingOutRef.current) return
     loggingOutRef.current = true
-    await Promise.allSettled([supabaseSession.logout(), logoutUser("idle")])
-    window.location.href = "/login?reason=idle"
+    await signOut("idle")
   }, [])
 
   const touch = React.useCallback(async () => {

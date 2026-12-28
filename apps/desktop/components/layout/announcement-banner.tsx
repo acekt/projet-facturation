@@ -77,17 +77,17 @@ export function AnnouncementBanner() {
   return (
     <AnimatePresence>
       <motion.aside
-        role="alert"
-        aria-live="polite"
+        role={activeAnnouncement.level === "critical" ? "alert" : "status"}
         initial={{ opacity: 0, height: 0 }}
         animate={{ opacity: 1, height: "auto" }}
         exit={{ opacity: 0, height: 0 }}
         className={`w-full ${style.bg} border-b ${style.border} px-4 py-2.5 z-40 backdrop-blur-md transition-all shadow-sm`}
       >
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 text-sm">
-          <div className="flex items-center gap-2.5 flex-1 min-w-0">
+        <div className="max-w-7xl mx-auto flex items-start justify-between gap-3 text-sm">
+          <div className="flex items-start gap-2.5 flex-1 min-w-0">
             {style.icon}
-            <div className="flex-1 truncate">
+            {/* Le message complet est lisible : une annonce coupée sur une ligne perdait sa date ou sa consigne. */}
+            <div className="flex-1 min-w-0 max-h-32 overflow-y-auto break-words">
               <strong className="font-semibold tracking-wide mr-2">{activeAnnouncement.title}</strong>
               <span className="opacity-95 text-xs sm:text-sm">{activeAnnouncement.body}</span>
             </div>

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 import { ServicesPage } from '@/components/pages/services'
@@ -119,7 +119,7 @@ describe('ServicesPage Component', () => {
     const deleteOption = screen.getByTestId('dropdown-item-delete')
     await user.click(deleteOption)
 
-    const confirmButton = screen.getByTestId('alert-dialog-action')
+    const confirmButton = within(screen.getByTestId('alert-dialog')).getByRole('button', { name: 'Supprimer' })
     expect(confirmButton).toBeInTheDocument()
 
     // Click multiple times
@@ -233,10 +233,10 @@ describe('ServicesPage Component', () => {
     expect(screen.getByText('Détecteur fumée')).toBeInTheDocument()
     expect(screen.queryByText('Audit sécurité')).not.toBeInTheDocument()
 
-    // Combine with "Équipements en stock" nature select
+    // Combine with "Articles en stock" nature select
     const natureTrigger = screen.getByLabelText('Filtrer par nature')
     fireEvent.pointerDown(natureTrigger, { button: 0, ctrlKey: false, pointerType: 'mouse' })
-    const stockOption = await screen.findByRole('option', { name: /Équipements en stock/i })
+    const stockOption = await screen.findByRole('option', { name: /Articles en stock/i })
     fireEvent.click(stockOption)
     expect(screen.getByText('Extincteur CO2')).toBeInTheDocument()
     expect(screen.queryByText('Détecteur fumée')).not.toBeInTheDocument()

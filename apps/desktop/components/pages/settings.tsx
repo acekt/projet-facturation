@@ -13,12 +13,49 @@ import { updateSettings } from "@/app/actions/settings.actions"
 import { UpdateManager } from "@/components/features/settings/UpdateManager"
 import { CloudSyncSettingsCard } from "@/components/features/settings/CloudSyncSettingsCard"
 import { SyncIssuesCard } from "@/components/features/settings/SyncIssuesCard"
+import { BackupRestoreCard } from "@/components/features/settings/BackupRestoreCard"
 import { CompanySettingsTab } from "@/components/features/settings/CompanySettingsTab"
 import { BillingSettingsTab } from "@/components/features/settings/BillingSettingsTab"
 import { BankSettingsTab } from "@/components/features/settings/BankSettingsTab"
 import { SecuritySettingsTab } from "@/components/features/settings/SecuritySettingsTab"
+import { UnsavedChangesDialog } from "@/components/features/common/UnsavedChangesDialog"
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts"
+import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard"
 import { Permissions } from "@/lib/permissions"
+import { describeActionError } from "@/lib/utils/action-error"
+import type { Settings } from "@/lib/store"
+
+type SettingsTab = "company" | "billing" | "bank" | "security" | "system"
+
+/** Onglet où se corrige chaque réglage : sert au point rouge et à l'ouverture de l'onglet en erreur. */
+const TAB_FIELDS: ReadonlyArray<readonly [SettingsTab, ReadonlyArray<keyof Settings>]> = [
+  ["company", ["companyName", "legalForm", "email", "phone", "nif", "rccm", "address", "logo"]],
+  ["billing", ["tvaRate", "cssRate", "tpsRate", "companyCode", "quotePrefix", "invoicePrefix", "mentionsLegales"]],
+  ["bank", ["bankName", "bankAgency", "accountNumber", "swiftCode", "iban"]],
+  ["security", ["sessionTimeout"]],
+]
+
+function toFormData(settings: Settings): Settings {
+  return {
+    ...settings,
+    tvaRate: settings.tvaRate ?? 18,
+    cssRate: settings.cssRate ?? 1,
+    tpsRate: settings.tpsRate ?? 9.5,
+    sessionTimeout: settings.sessionTimeout ?? 60,
+    smtpHost: settings.smtpHost ?? "",
+    smtpPort: settings.smtpPort ?? 587,
+    smtpUser: settings.smtpUser ?? "",
+    // SEC-06 (ADR-0098) : le mot de passe SMTP n'est jamais renvoyé ; champ vide = conserver l'existant.
+    smtpPass: "",
+    smtpSecure: Boolean(settings.smtpSecure),
+  }
+}
+
+/** Un champ vidé et un champ jamais rempli (`null`) sont la même chose pour l'utilisateur. */
+const sameValue = (a: unknown, b: unknown) => (a ?? "") === (b ?? "")
+
+const changedFields = (data: Settings, baseline: Settings) =>
+  (Object.keys(data) as Array<keyof Settings>).filter((key) => !sameValue(data[key], baseline[key]))
 
 export function SettingsPage() {
   const { settings, setSettings, user, isDataLoaded } = useStore(
@@ -31,30 +68,33 @@ export function SettingsPage() {
   )
   const isAdmin = Permissions.manageCompanySettings(user?.role)
 
-  const [formData, setFormData] = React.useState(settings)
-  const [activeTab, setActiveTab] = React.useState("company")
+  // `baseline` : derniers réglages enregistrés. Quand ils changent ailleurs (synchronisation), seuls les champs que
+  // l'utilisateur n'a pas touchés sont mis à jour ; avant, toute la saisie en cours était effacée.
+  const [form, setForm] = React.useState(() => ({ data: toFormData(settings), baseline: toFormData(settings) }))
+  const formData = form.data
+  const setFormData = React.useCallback<React.Dispatch<React.SetStateAction<Settings>>>((action) => {
+    setForm((prev) => ({ ...prev, data: typeof action === "function" ? action(prev.data) : action }))
+  }, [])
+  const [activeTab, setActiveTab] = React.useState<SettingsTab>("company")
   const [errors, setErrors] = React.useState<Record<string, string[]>>({})
   const [isSaving, setIsSaving] = React.useState(false)
 
   React.useEffect(() => {
-    setFormData({
-      ...settings,
-      tvaRate: settings.tvaRate ?? 18,
-      cssRate: settings.cssRate ?? 1,
-      tpsRate: settings.tpsRate ?? 9.5,
-      sessionTimeout: settings.sessionTimeout ?? 60,
-      smtpHost: settings.smtpHost ?? "",
-      smtpPort: settings.smtpPort ?? 587,
-      smtpUser: settings.smtpUser ?? "",
-      // SEC-06 (ADR-0098) : le mot de passe SMTP n'est jamais renvoyé ; champ vide = conserver l'existant.
-      smtpPass: "",
-      smtpSecure: Boolean(settings.smtpSecure),
+    const next = toFormData(settings)
+    setForm((prev) => {
+      const kept = Object.fromEntries(changedFields(prev.data, prev.baseline).map((key) => [key, prev.data[key]]))
+      return { data: { ...next, ...kept }, baseline: next }
     })
-    setErrors({})
   }, [settings])
+
+  const isDirty = isAdmin && changedFields(form.data, form.baseline).length > 0
+  const unsavedGuard = useUnsavedChangesGuard({ isDirty })
+  const tabHasError = (tab: SettingsTab) =>
+    (TAB_FIELDS.find(([id]) => id === tab)?.[1] ?? []).some((field) => errors[field]?.length > 0)
 
   const handleSave = async () => {
     if (!isAdmin || isSaving) return
+    const failure = "Les paramètres n'ont pas pu être enregistrés."
     setIsSaving(true)
     try {
       // Exclure les champs non reconnus par le schéma Zod (ex: 'id')
@@ -63,32 +103,24 @@ export function SettingsPage() {
       const response = await updateSettings(payload)
 
       if (!response.success) {
-        if (response.details) {
-          const e = response.details
-          setErrors(e)
-
-          // Basculer automatiquement vers le premier onglet en erreur
-          if (e.companyName || e.legalForm || e.email || e.phone || e.nif || e.rccm || e.address || e.logo) {
-            setActiveTab("company")
-          } else if (e.tvaRate || e.cssRate || e.tpsRate || e.companyCode || e.quotePrefix || e.invoicePrefix || e.mentionsLegales) {
-            setActiveTab("billing")
-          } else if (e.bankName || e.bankAgency || e.accountNumber || e.swiftCode || e.iban) {
-            setActiveTab("bank")
-          } else if (e.sessionTimeout) {
-            setActiveTab("security")
-          }
-
-          throw new Error("Veuillez corriger les erreurs signalées sur les onglets")
+        const details = response.details as unknown
+        if (details && typeof details === "object") {
+          const fieldErrors = details as Record<string, string[]>
+          setErrors(fieldErrors)
+          const tab = TAB_FIELDS.find(([, fields]) => fields.some((field) => fieldErrors[field]?.length > 0))?.[0]
+          if (tab) setActiveTab(tab)
         }
-        throw new Error(response.error)
+        toast.error(describeActionError(response, failure))
+        return
       }
 
-      setSettings({ ...settings, ...response.data })
+      const saved = { ...useStore.getState().settings, ...response.data } as Settings
+      setForm({ data: toFormData(saved), baseline: toFormData(saved) })
+      setSettings(saved)
       setErrors({})
-      toast.success("Paramètres enregistrés avec succès (Ctrl+S)")
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : "Erreur inconnue"
-      toast.error(`Erreur : ${msg}`)
+      toast.success("Paramètres enregistrés.")
+    } catch {
+      toast.error(failure)
     } finally {
       setIsSaving(false)
     }
@@ -105,50 +137,29 @@ export function SettingsPage() {
       <div className="flex-1 flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />
-          <p className="text-sm text-muted-foreground font-medium">Chargement des paramètres...</p>
+          <p className="text-sm text-muted-foreground font-medium">Chargement des paramètres…</p>
         </div>
       </div>
     )
   }
 
-  const hasCompanyErrors = Boolean(
-    errors.companyName?.length ||
-    errors.legalForm?.length ||
-    errors.email?.length ||
-    errors.phone?.length ||
-    errors.nif?.length ||
-    errors.rccm?.length ||
-    errors.address?.length ||
-    errors.logo?.length
-  )
-  const hasBillingErrors = Boolean(
-    errors.tvaRate?.length ||
-    errors.cssRate?.length ||
-    errors.tpsRate?.length ||
-    errors.companyCode?.length ||
-    errors.quotePrefix?.length ||
-    errors.invoicePrefix?.length ||
-    errors.mentionsLegales?.length
-  )
-  const hasBankErrors = Boolean(
-    errors.bankName?.length ||
-    errors.bankAgency?.length ||
-    errors.accountNumber?.length ||
-    errors.swiftCode?.length ||
-    errors.iban?.length
-  )
-  const hasSecurityErrors = Boolean(errors.sessionTimeout?.length)
+  const errorDot = (tab: SettingsTab) =>
+    tabHasError(tab) ? (
+      <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-destructive">
+        <span className="sr-only">Erreur à corriger</span>
+      </span>
+    ) : null
 
   return (
     <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+      <Tabs value={activeTab} onValueChange={(tab) => setActiveTab(tab as SettingsTab)} className="flex-1 flex flex-col min-h-0 overflow-hidden">
         {/* En-tête fixe en haut */}
         <div className="shrink-0 pb-4 border-b border-border space-y-4">
           {!isAdmin && (
             <Alert variant="default" className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/20 dark:text-amber-400 dark:border-amber-900/50">
               <ShieldAlert className="h-4 w-4" />
               <AlertDescription className="font-medium">
-                Vous êtes en mode lecture seule (Opérateur). Seul un Administrateur peut modifier ces paramètres.
+                Lecture seule : seul un administrateur peut modifier ces paramètres.
               </AlertDescription>
             </Alert>
           )}
@@ -160,37 +171,32 @@ export function SettingsPage() {
               isAdmin ? (
                 <Button
                   onClick={handleSave}
-                  disabled={isSaving}
-                  className="gap-2 h-10 px-5 bg-primary hover:bg-primary-hover text-white shadow-sm cursor-pointer"
+                  disabled={isSaving || !isDirty}
+                  className="gap-2 cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
-                  {isSaving ? "Enregistrement..." : "Enregistrer (Ctrl+S)"}
+                  {isSaving ? "Enregistrement…" : "Enregistrer (Ctrl+S)"}
                 </Button>
-              ) : (
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-900/20 dark:text-amber-400 dark:border-amber-900/50">
-                  <ShieldAlert className="w-4 h-4" />
-                  <span className="text-xs font-medium">Lecture seule (Opérateur)</span>
-                </div>
-              )
+              ) : undefined
             }
           />
 
           <TabsList className="bg-secondary p-1 rounded-xl flex-wrap">
             <TabsTrigger value="company" className="rounded-lg px-6 relative cursor-pointer">
               Entreprise
-              {hasCompanyErrors && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-destructive animate-pulse" />}
+              {errorDot("company")}
             </TabsTrigger>
             <TabsTrigger value="billing" className="rounded-lg px-6 relative cursor-pointer">
               Facturation
-              {hasBillingErrors && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-destructive animate-pulse" />}
+              {errorDot("billing")}
             </TabsTrigger>
             <TabsTrigger value="bank" className="rounded-lg px-6 relative cursor-pointer">
               Banque
-              {hasBankErrors && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-destructive animate-pulse" />}
+              {errorDot("bank")}
             </TabsTrigger>
             <TabsTrigger value="security" className="rounded-lg px-6 relative cursor-pointer">
               Sécurité
-              {hasSecurityErrors && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-destructive animate-pulse" />}
+              {errorDot("security")}
             </TabsTrigger>
             <TabsTrigger value="system" className="rounded-lg px-6 relative cursor-pointer">
               Système
@@ -224,6 +230,7 @@ export function SettingsPage() {
             <BankSettingsTab
               formData={formData}
               setFormData={setFormData}
+              errors={errors}
               isAdmin={isAdmin}
             />
           </TabsContent>
@@ -241,10 +248,12 @@ export function SettingsPage() {
           <TabsContent value="system" className="mt-0 outline-none">
             <CloudSyncSettingsCard isAdmin={isAdmin} />
             {Permissions.manageSyncIssues(user?.role) && <SyncIssuesCard />}
+            {Permissions.restoreBackup(user?.role) && <BackupRestoreCard />}
             <UpdateManager />
           </TabsContent>
         </div>
       </Tabs>
+      <UnsavedChangesDialog {...unsavedGuard} subject="vos paramètres" />
     </div>
   )
 }

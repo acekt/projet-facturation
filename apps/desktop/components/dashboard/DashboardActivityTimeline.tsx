@@ -23,50 +23,43 @@ export function DashboardActivityTimeline({
   onNavigate,
 }: DashboardActivityTimelineProps) {
   return (
-    <Card className="border-border overflow-hidden">
-      <CardHeader className="bg-secondary/30">
-        <div className="flex items-center justify-between">
-          <div>
-            <CardTitle className="text-lg">Journal d&apos;Audit Récent</CardTitle>
-            <CardDescription>Dernières actions administratives et métier</CardDescription>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-indigo-500 font-bold text-xs uppercase tracking-tighter"
-            onClick={() => onNavigate("audit")}
-          >
-            Voir tout <ArrowUpRight className="w-3 h-3 ml-1" />
-          </Button>
+    <Card className="border-border shadow-sm overflow-hidden gap-3 pb-0">
+      <CardHeader className="flex flex-row items-center justify-between shrink-0">
+        <div>
+          <CardTitle className="text-md font-semibold flex items-center gap-2">
+            <ScrollText className="w-4 h-4 text-primary" aria-hidden="true" /> Dernières actions
+          </CardTitle>
+          <CardDescription className="text-xs">Extrait du journal d&apos;audit</CardDescription>
         </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-xs h-7 px-2 font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+          onClick={() => onNavigate("audit")}
+        >
+          Voir tout <ArrowUpRight className="w-3.5 h-3.5 ml-1" aria-hidden="true" />
+        </Button>
       </CardHeader>
       <CardContent className="p-0">
-        <div className="divide-y divide-border/50">
+        <div className="divide-y divide-border/50 border-t border-border/50">
           {(activityTimeline || []).slice(0, 5).map((log) => {
             const formattedTime = log.time && log.time.includes(" à ")
               ? log.time
               : formatAuditShortDateTimeFr(log.time)
             return (
-              <div key={log.id} className="flex items-center justify-between p-4 hover:bg-secondary/20 transition-colors">
-                <div className="flex items-center gap-4">
-                  <div className="w-8 h-8 rounded-lg bg-secondary flex items-center justify-center">
-                    <ScrollText className="w-4 h-4 text-muted-foreground" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium">{log.action}</p>
-                    <p className="text-[10px] text-muted-foreground uppercase">{log.client}</p>
-                  </div>
+              <div key={log.id} className="flex items-center justify-between gap-4 px-6 py-3 hover:bg-secondary/20 transition-colors">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium line-clamp-2">{log.action}</p>
+                  <p className="text-xs text-muted-foreground truncate">{log.client}</p>
                 </div>
-                <span className="text-[10px] font-mono text-muted-foreground tabular-nums">{formattedTime}</span>
+                <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap shrink-0">{formattedTime}</span>
               </div>
             )
           })}
           {(!activityTimeline || activityTimeline.length === 0) && (
             <div className="flex flex-col items-center justify-center py-12 gap-3 text-center">
-              <Inbox className="w-10 h-10 text-muted-foreground opacity-20" />
-              <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">
-                Journal vide — aucune action enregistrée
-              </p>
+              <Inbox className="w-8 h-8 text-muted-foreground/40" aria-hidden="true" />
+              <p className="text-sm text-muted-foreground">Aucune action enregistrée</p>
             </div>
           )}
         </div>

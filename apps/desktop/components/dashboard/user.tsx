@@ -1,43 +1,23 @@
 "use client"
 
-import { getDashboardMetrics } from "@/app/actions/dashboard.actions"
-import { useState, useEffect } from "react"
-import { useStore } from "@/lib/store"
-import {
-    UserPlus, 
-    FileText, 
-    Clock, 
-    AlertCircle,
-    ArrowUpRight, 
-    CheckCircle, 
-    TrendingUp,
-    BarChart2
-} from "lucide-react"
+import * as React from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { FileText, Clock, AlertCircle, ArrowUpRight, CheckCircle, TrendingUp, BarChart2, Inbox } from "lucide-react"
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@workspace/ui/components/card"
 import { Button } from "@workspace/ui/components/button"
-import { Badge } from "@workspace/ui/components/badge"
+import { getDashboardMetrics } from "@/app/actions/dashboard.actions"
+import { DashboardLoadError } from "@/components/dashboard/DashboardLoadError"
+import { PageHeader } from "@/components/features/common/PageHeader"
+import { SegmentedControl } from "@/components/features/common/SegmentedControl"
+import { StatTile } from "@/components/features/common/StatTile"
+import { useStore } from "@/lib/store"
+import type { DashboardMetricsResponse } from "@/lib/types/api"
 import { formatCurrency } from "@/lib/utils"
-import { FullScreenDocumentViewer } from "@/components/fullscreen-document-viewer"
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@workspace/ui/components/dialog"
-import { VisuallyHidden } from "@workspace/ui/components/visually-hidden"
-import {
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
-} from 'recharts'
-import { type Invoice } from "@/lib/store"
-import { DashboardMetricsResponse, type PaymentMethodDistribution } from "@/lib/types/api"
+import { formatCompactAmount } from "@/lib/utils/dashboard-period"
 
 interface DashboardUserProps {
   onNavigate: (page: string) => void
-}
-
-interface UserDashboardState extends Omit<Partial<DashboardMetricsResponse>, 'userPerformance' | 'revenueData' | 'paymentMethodData'> {
-  metrics?: DashboardMetricsResponse;
-  revenueData?: Array<{ label?: string; value?: number; date: string; revenue: number }>;
-  paymentMethodData?: PaymentMethodDistribution[];
-  paymentMethods?: PaymentMethodDistribution[];
-  recentInvoices?: Invoice[];
-  activityTimeline?: Array<{ id: string; action: string; client: string; time: string }>;
-  userPerformance?: Array<{ name: string; docsCount: number; totalRevenue: number }>;
 }
 
 type DashboardPeriod = "month" | "quarter" | "year" | "all"
@@ -46,335 +26,262 @@ const PERIOD_OPTIONS: Array<{ value: DashboardPeriod; label: string }> = [
   { value: "month", label: "30 jours" },
   { value: "quarter", label: "Trimestre" },
   { value: "year", label: "Année" },
+  { value: "all", label: "Tout" },
 ]
+
+const PERIOD_TEXT: Record<DashboardPeriod, { scope: string; comparedTo: string }> = {
+  month: { scope: "30 derniers jours", comparedTo: "par rapport aux 30 jours précédents" },
+  quarter: { scope: "13 dernières semaines", comparedTo: "par rapport aux 13 semaines précédentes" },
+  year: { scope: "Depuis le 1er janvier", comparedTo: "par rapport à la même période de l'an dernier" },
+  all: { scope: "Toutes les années", comparedTo: "" },
+}
 
 export function DashboardUser({ onNavigate }: DashboardUserProps) {
   const [isMounted, setIsMounted] = useState(false)
   const [period, setPeriod] = useState<DashboardPeriod>("month")
-  const isDataLoaded = useStore(state => state.isDataLoaded)
-  const user = useStore(state => state.user)
-
-  const [data, setData] = useState<UserDashboardState>({
-    metrics: {
-      totalRevenue: 0,
-      growth: "0",
-      pendingRevenue: 0,
-      overdueRevenue: 0,
-      paidCount: 0,
-      unpaidCount: 0,
-      partiallyPaidCount: 0,
-      totalInvoicesCount: 0,
-      pendingQuotesCount: 0,
-      topClients: [],
-      userPerformance: []
-    },
-    revenueData: [],
-    paymentMethodData: [],
-    recentInvoices: [],
-    activityTimeline: [],
-    topClients: [],
-    userPerformance: []
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const isDataLoaded = useStore((state) => state.isDataLoaded)
+  const invoicesCount = useStore((state) => state.invoices.length)
+  const paymentsCount = useStore((state) => state.payments.length)
+  const quotesCount = useStore((state) => state.quotes.length)
+  const [metrics, setMetrics] = useState<DashboardMetricsResponse | null>(() => {
+    const state = useStore.getState()
+    return state.dashboardCache?.month?.data ?? state.dashboardMetrics ?? null
   })
-  const [isLoading, setIsLoading] = useState(true)
-  const [previewOpen, setPreviewOpen] = useState(false)
-  const [previewData, setPreviewData] = useState<Invoice | null>(null)
+  // Numéro de la dernière demande : une réponse lente ne remplace pas celle de la période choisie ensuite.
+  const requestIdRef = useRef(0)
+
+  const load = useCallback(async (selected: DashboardPeriod) => {
+    const requestId = ++requestIdRef.current
+    const cached = useStore.getState().dashboardCache?.[selected]
+    if (cached?.data) setMetrics(cached.data)
+    try {
+      const res = await getDashboardMetrics(selected)
+      if (requestId !== requestIdRef.current) return
+      if (!res.success || !res.data) throw new Error(res.success ? "réponse vide" : res.error)
+      setLoadError(null)
+      setMetrics(res.data)
+      useStore.getState().setDashboardCacheEntry(selected, res.data)
+      if (selected === "month") useStore.getState().setDashboardMetrics(res.data)
+    } catch (err) {
+      console.error("[Dashboard User] Error fetching metrics:", err instanceof Error ? err.message : err)
+      // Les derniers chiffres connus restent affichés : des zéros passeraient pour de vrais résultats.
+      if (requestId === requestIdRef.current) setLoadError("Vos indicateurs n'ont pas pu être actualisés.")
+    }
+  }, [])
+
+  useEffect(() => setIsMounted(true), [])
 
   useEffect(() => {
-    setIsMounted(true)
+    void load(period)
+  }, [period, invoicesCount, paymentsCount, quotesCount, load])
 
-    // AbortController prevents setState on unmounted component
-    const controller = new AbortController()
+  useEffect(() => {
+    const onRefresh = () => void load(period)
+    window.addEventListener("facturier:data-refresh", onRefresh)
+    return () => window.removeEventListener("facturier:data-refresh", onRefresh)
+  }, [period, load])
 
-    ;(async () => {
-      try {
-        const res = await getDashboardMetrics(period)
-
-        if (!res.success) {
-          throw new Error(res.error || `Erreur serveur lors de la récupération des métriques`)
-        }
-
-        const d = res.data
-        if (!controller.signal.aborted && d && typeof d === 'object') {
-          const normalizedData: UserDashboardState = {
-            ...d,
-            metrics: d as unknown as DashboardMetricsResponse,
-            revenueData: d.revenueData || [],
-            paymentMethodData: d.paymentMethodData || [],
-            recentInvoices: (d as any).recentInvoices || [],
-            activityTimeline: d.activityTimeline || [],
-            topClients: d.topClients || [],
-            userPerformance: d.userPerformance || [],
-          }
-          setData(normalizedData)
-          useStore.getState().setDashboardMetrics(d as DashboardMetricsResponse)
-        }
-      } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') return
-        console.error('[Dashboard User] Error fetching metrics:', err instanceof Error ? err.message : err)
-        if (!controller.signal.aborted) {
-          setData({
-            metrics: {
-              totalRevenue: 0,
-              growth: "0",
-              pendingRevenue: 0,
-              overdueRevenue: 0,
-              paidCount: 0,
-              unpaidCount: 0,
-              partiallyPaidCount: 0,
-              totalInvoicesCount: 0,
-              pendingQuotesCount: 0,
-              topClients: [],
-              userPerformance: []
-            },
-            revenueData: [],
-            paymentMethodData: [],
-            recentInvoices: [],
-            activityTimeline: [],
-            topClients: [],
-            userPerformance: []
-          })
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false)
-        }
-      }
-    })()
-
-    return () => {
-      controller.abort()
-    }
-  }, [period])
-
-  // LE GUARD CLAUSE OBLIGATOIRE (Anti-Flash)
   if (!isMounted || !isDataLoaded) {
     return (
       <div className="flex h-64 items-center justify-center text-muted-foreground font-medium">
-        Chargement sécurisé de votre espace...
+        Chargement de votre espace…
       </div>
     )
   }
 
-  const rawMetrics: Partial<DashboardMetricsResponse> = data?.metrics || {}
-  const metrics = {
-    totalRevenue: rawMetrics.totalRevenue ?? data?.totalRevenue ?? 0,
-    growth: String(rawMetrics.growth ?? data?.growth ?? 0),
-    pendingRevenue: rawMetrics.pendingRevenue ?? data?.pendingRevenue ?? 0,
-    overdueRevenue: rawMetrics.overdueRevenue ?? data?.overdueRevenue ?? 0,
-    paidCount: rawMetrics.paidCount ?? data?.paidCount ?? 0,
-    unpaidCount: rawMetrics.unpaidCount ?? data?.unpaidCount ?? 0,
-    partiallyPaidCount: rawMetrics.partiallyPaidCount ?? data?.partiallyPaidCount ?? 0,
-    totalInvoicesCount: rawMetrics.totalInvoicesCount ?? data?.totalInvoicesCount ?? 0,
-    pendingQuotesCount: rawMetrics.pendingQuotesCount ?? data?.pendingQuotesCount ?? 0,
-  }
+  const series = (metrics?.cashflowSeries ?? []).map((p) => ({ label: p.label, collected: Number(p.collected ?? 0) }))
+  const hasCollected = series.some((p) => p.collected > 0)
+  const growth = metrics?.growthPercent ?? null
+  const activity = metrics?.activityTimeline ?? []
 
-  const totalRevenu = metrics.totalRevenue ?? 0
-
-  // Formateur intelligent pour l'axe Y
-  const formatYAxis = (val: number) => {
-    if (val === 0) return '0';
-    if (val >= 1000) {
-      return new Intl.NumberFormat('fr-FR', {
-        notation: 'compact',
-        compactDisplay: 'short',
-        maximumFractionDigits: 1
-      }).format(val);
-    }
-    return val.toString();
-  }
+  const kpis = [
+    {
+      label: "Mes devis en attente",
+      hint: "Envoyés, encore valables",
+      value: metrics?.pendingQuotesCount,
+      icon: FileText,
+      tone: "primary" as const,
+    },
+    {
+      label: "Factures soldées",
+      hint: PERIOD_TEXT[period].scope,
+      value: metrics?.paidCount,
+      icon: CheckCircle,
+      tone: "success" as const,
+    },
+    {
+      label: "Paiements partiels",
+      hint: "Il reste un montant à encaisser",
+      value: metrics?.partiallyPaidCount,
+      icon: Clock,
+      tone: "warning" as const,
+    },
+    {
+      label: "Factures non payées",
+      hint: "Aucun paiement reçu",
+      value: metrics?.unpaidCount,
+      icon: AlertCircle,
+      tone: "danger" as const,
+    },
+  ]
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      {/* Zone Haute Fixe : En-tête du Dashboard */}
-      <div className="shrink-0 pb-4 border-b border-border bg-background z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div>
-            <h1 className="text-2xl font-semibold text-foreground tracking-tighter">Tableau de Bord</h1>
-            <p className="text-muted-foreground text-xs font-medium uppercase tracking-widest mt-1">Espace Opérateur</p>
-        </div>
-        <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border">
-          {PERIOD_OPTIONS.map((opt) => (
-            <Button
-              key={opt.value}
-              variant={period === opt.value ? "secondary" : "ghost"}
-              size="sm"
-              onClick={() => setPeriod(opt.value)}
-              className="text-xs h-7 px-3 font-semibold rounded-md transition-all cursor-pointer"
-            >
-              {opt.label}
-            </Button>
+      {/* En-tête fixe */}
+      <div className="shrink-0 pb-3 border-b border-border bg-background z-10 space-y-2.5">
+        <PageHeader
+          title="Tableau de bord"
+          description="Suivez vos factures, vos devis et vos encaissements"
+          actions={<SegmentedControl label="Période" options={PERIOD_OPTIONS} value={period} onChange={setPeriod} />}
+        />
+        {loadError && <DashboardLoadError message={loadError} onRetry={() => void load(period)} />}
+      </div>
+
+      {/* Corps défilable */}
+      <div className="flex-1 overflow-y-auto min-h-0 pt-4 pr-1 space-y-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {kpis.map((kpi) => (
+            <StatTile key={kpi.label} {...kpi} />
           ))}
         </div>
-      </div>
 
-      {/* Zone Corps Défilable */}
-      <div className="flex-1 overflow-y-auto min-h-0 pt-4 pr-1 space-y-8">
-
-      {/* Cartes KPI */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-        <Card className="bg-card border-border hover:border-indigo-500/30 transition-all group shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between pb-1">
-                <CardDescription className="uppercase text-[10px] font-medium tracking-widest">Mes Devis Actifs</CardDescription>
-                <FileText className="w-4 h-4 text-indigo-500 opacity-40" />
-            </CardHeader>
-            <CardContent>
-                <p className="text-3xl font-semibold mb-0">{metrics.pendingQuotesCount ?? 0}</p>
-                <p className="text-[10px] text-muted-foreground uppercase font-medium tracking-tighter">Non convertis en factures</p>
-            </CardContent>
-        </Card>
-
-        <Card className="bg-card border-border hover:border-emerald-500/30 transition-all group shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between pb-1">
-                <CardDescription className="uppercase text-[10px] font-medium tracking-widest text-emerald-600">Factures Payées</CardDescription>
-                <CheckCircle className="w-4 h-4 text-emerald-500 opacity-40" />
-            </CardHeader>
-            <CardContent>
-                <p className="text-3xl font-semibold text-emerald-600 mb-0">{metrics.paidCount ?? 0}</p>
-                <p className="text-[10px] text-muted-foreground uppercase font-medium tracking-tighter">Règlements complets</p>
-            </CardContent>
-        </Card>
-
-        <Card className="bg-card border-border hover:border-amber-500/30 transition-all group shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between pb-1">
-                <CardDescription className="uppercase text-[10px] font-medium tracking-widest text-amber-600">Factures Partielles</CardDescription>
-                <Clock className="w-4 h-4 text-amber-500 opacity-40" />
-            </CardHeader>
-            <CardContent>
-                <p className="text-3xl font-semibold text-amber-600 mb-0">{metrics.partiallyPaidCount ?? 0}</p>
-                <p className="text-[10px] text-muted-foreground uppercase font-medium tracking-tighter">Acomptes reçus</p>
-            </CardContent>
-        </Card>
-
-        <Card className="bg-card border-border hover:border-red-500/30 transition-all group shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between pb-1">
-                <CardDescription className="uppercase text-[10px] font-medium tracking-widest text-red-500">Factures Non Payées</CardDescription>
-                <AlertCircle className="w-4 h-4 text-red-500 opacity-40" />
-            </CardHeader>
-            <CardContent>
-                <p className="text-3xl font-semibold text-red-500 mb-0">{metrics.unpaidCount ?? 0}</p>
-                <p className="text-[10px] text-muted-foreground uppercase font-medium tracking-tighter">En attente de paiement</p>
-            </CardContent>
-        </Card>
-      </div>
-
-      {/* Section Graphique & Performance */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="lg:col-span-2 border-border shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between">
-                <div>
-                    <CardTitle className="text-md font-semibold text-indigo-600">Performance de Facturation</CardTitle>
-                    <CardDescription className="text-[10px] uppercase font-medium tracking-widest">Revenus encaissés (XAF)</CardDescription>
-                </div>
-                <TrendingUp className="w-4 h-4 text-muted-foreground opacity-30" />
-            </CardHeader>
-            <CardContent className="h-[350px]">
-                {totalRevenu === 0 ? (
-                  <div className="flex flex-col items-center justify-center h-[300px] border border-dashed rounded-lg text-muted-foreground text-center">
-                    <BarChart2 className="w-8 h-8 text-muted-foreground/20 mb-2" />
-                    <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground/50">
-                      Aucune donnée financière générée sur cette période.
-                    </p>
-                  </div>
-                ) : (
-                  <ResponsiveContainer width="100%" height={350}>
-                    <AreaChart data={data.revenueData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                        <defs>
-                            <linearGradient id="colorRevUser" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="5%" stopColor="#6366f1" stopOpacity={0.1}/>
-                                <stop offset="95%" stopColor="#6366f1" stopOpacity={0}/>
-                            </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#88888820" />
-                        <XAxis
-                            dataKey="label"
-                            axisLine={false}
-                            tickLine={false}
-                            tick={{ fontSize: 10, fontWeight: 700 }}
-                            dy={10}
-                        />
-                        <YAxis
-                            axisLine={false}
-                            tickLine={false}
-                            tick={{ fontSize: 10, fontWeight: 700 }}
-                            tickFormatter={formatYAxis}
-                        />
-                        <Tooltip
-                            contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px', fontSize: '10px' }}
-                            formatter={(val: number) => [formatCurrency(val), 'Encaissé']}
-                        />
-                        <Area type="monotone" dataKey="value" stroke="#6366f1" strokeWidth={2} fillOpacity={1} fill="url(#colorRevUser)" />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                )}
-            </CardContent>
-        </Card>
-
-        {/* Bloc Performance / CA */}
-        <Card className="border-border bg-indigo-500/[0.02] border-indigo-500/10">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <Card className="lg:col-span-2 border-border shadow-sm">
             <CardHeader>
-                <div className="flex items-center gap-2 text-indigo-600">
-                    <TrendingUp className="w-4 h-4" />
-                    <CardTitle className="text-sm uppercase tracking-widest font-semibold">Performance</CardTitle>
-                </div>
+              <CardTitle className="text-md font-semibold flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-primary" aria-hidden="true" /> Mes encaissements
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Paiements reçus sur vos factures, en FCFA · {PERIOD_TEXT[period].scope}
+              </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-                <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-indigo-500/20 shadow-sm shadow-indigo-500/5">
-                    <div className="flex justify-between items-start mb-1">
-                        <span className="text-xs font-bold">Croissance</span>
-                        <Badge className="bg-emerald-100 text-emerald-700 text-[10px] px-1 py-0 h-4 border-emerald-200">+{metrics.growth ?? 0}%</Badge>
-                    </div>
-                    <p className="text-[10px] text-muted-foreground uppercase font-medium">vs mois précédent</p>
+            <CardContent>
+              {!hasCollected ? (
+                <div className="flex flex-col items-center justify-center h-[280px] border border-dashed rounded-lg text-muted-foreground text-center p-6">
+                  <BarChart2 className="w-8 h-8 text-muted-foreground/40 mb-2" aria-hidden="true" />
+                  <p className="text-sm font-medium">Aucun paiement reçu sur cette période</p>
                 </div>
-                <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-indigo-500/20 shadow-sm shadow-indigo-500/5">
-                    <div className="flex justify-between items-start mb-1">
-                        <span className="text-xs font-bold">Chiffre d'Affaires</span>
-                        <Badge className="bg-indigo-100 text-indigo-700 text-[10px] px-1 py-0 h-4 border-indigo-200">Mois</Badge>
-                    </div>
-                    <p className="text-[10px] text-muted-foreground uppercase font-medium">{formatCurrency(metrics.totalRevenue ?? 0)}</p>
-                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height={280}>
+                  <AreaChart data={series} margin={{ top: 10, right: 14, left: 0, bottom: 8 }}>
+                    <defs>
+                      <linearGradient id="colorCollectedUser" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.22} />
+                        <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#88888820" />
+                    <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 700 }} dy={6} />
+                    <YAxis
+                      width={48}
+                      domain={[0, "auto"]}
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fontSize: 10, fontWeight: 700 }}
+                      tickFormatter={formatCompactAmount}
+                    />
+                    <Tooltip
+                      cursor={{ stroke: "#94a3b8", strokeWidth: 1, strokeDasharray: "4 4" }}
+                      content={({ active, payload, label }: any) =>
+                        active && payload?.length ? (
+                          <div className="bg-popover text-popover-foreground border border-border shadow-lg rounded-lg p-3 text-xs space-y-1">
+                            <p className="font-semibold text-xs text-muted-foreground">{label}</p>
+                            <p className="font-semibold text-emerald-600 tabular-nums">{formatCurrency(payload[0]?.value ?? 0)}</p>
+                          </div>
+                        ) : null
+                      }
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="collected"
+                      name="Encaissements"
+                      stroke="#10b981"
+                      strokeWidth={2.5}
+                      fillOpacity={1}
+                      fill="url(#colorCollectedUser)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              )}
             </CardContent>
+          </Card>
+
+          <Card className="border-border shadow-sm">
+            <CardHeader>
+              <CardTitle className="text-md font-semibold">Mes résultats</CardTitle>
+              <CardDescription className="text-xs">{PERIOD_TEXT[period].scope}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="p-3 rounded-lg bg-secondary/30 border border-border/50">
+                <p className="text-xs text-muted-foreground">Encaissé</p>
+                <p className="text-lg font-semibold tabular-nums mt-0.5">{metrics ? formatCurrency(metrics.totalRevenue ?? 0) : "—"}</p>
+                {period !== "all" && (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {growth === null ? (
+                      "Pas de période comparable"
+                    ) : (
+                      <>
+                        <span
+                          className={`font-semibold tabular-nums ${
+                            growth > 0 ? "text-emerald-600" : growth < 0 ? "text-red-600 dark:text-red-500" : "text-foreground"
+                          }`}
+                        >
+                          {formatSignedPercent(growth)}
+                        </span>{" "}
+                        {PERIOD_TEXT[period].comparedTo}
+                      </>
+                    )}
+                  </p>
+                )}
+              </div>
+              <div className="p-3 rounded-lg bg-secondary/30 border border-border/50">
+                <p className="text-xs text-muted-foreground">Reste à encaisser</p>
+                <p className="text-lg font-semibold tabular-nums mt-0.5">{metrics ? formatCurrency(metrics.pendingRevenue ?? 0) : "—"}</p>
+                {(metrics?.overdueRevenue ?? 0) > 0 && (
+                  <p className="text-xs font-medium text-red-600 dark:text-red-500 mt-1">
+                    dont {formatCurrency(metrics?.overdueRevenue ?? 0)} en retard
+                  </p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <Card className="border-border shadow-sm overflow-hidden pb-0 gap-0">
+          <CardHeader className="flex flex-row items-center justify-between border-b border-border/50">
+            <div>
+              <CardTitle className="text-md font-semibold">Mon activité récente</CardTitle>
+              <CardDescription className="text-xs">Vos dernières actions dans l&apos;application</CardDescription>
+            </div>
+            <Button variant="ghost" size="sm" className="text-xs h-7 px-2 font-medium" onClick={() => onNavigate("invoices")}>
+              Voir les factures <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0">
+            {activity.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-10 gap-2 text-center text-muted-foreground">
+                <Inbox className="w-8 h-8 opacity-40" aria-hidden="true" />
+                <p className="text-sm font-medium">Aucune action enregistrée pour le moment</p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-border/50">
+                {activity.map((log) => (
+                  <li key={log.id} className="flex items-center justify-between gap-4 px-6 py-3">
+                    <p className="text-sm min-w-0">{log.action}</p>
+                    <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap shrink-0">{log.time}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
         </Card>
       </div>
-
-      {/* Activité Récente */}
-      <Card className="border-border shadow-sm overflow-hidden">
-            <CardHeader className="flex flex-row items-center justify-between border-b border-border/50 bg-secondary/10">
-                <div>
-                    <CardTitle className="text-md font-semibold">Activité Récente</CardTitle>
-                    <CardDescription className="text-[10px] uppercase font-medium tracking-widest">Derniers documents émis</CardDescription>
-                </div>
-                <Button variant="ghost" size="sm" className="text-indigo-600 font-semibold text-[10px] uppercase tracking-tighter" onClick={() => onNavigate('invoices')}>
-                    TOUT VOIR <ArrowUpRight className="w-3 h-3 ml-1" />
-                </Button>
-            </CardHeader>
-            <CardContent className="p-0">
-                <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border/50">
-                    {(data.activityTimeline || []).map((log) => (
-                        <div key={log.id} className="flex items-center justify-between p-3 hover:bg-secondary/20 transition-colors">
-                            <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center">
-                                    <FileText className="w-4 h-4 text-indigo-500" />
-                                </div>
-                                <div>
-                                    <p className="text-xs font-bold">{log.action}</p>
-                                    <p className="text-[9px] text-muted-foreground uppercase font-semibold">{log.client}</p>
-                                </div>
-                            </div>
-                            <span className="text-[9px] font-bold text-muted-foreground">{log.time}</span>
-                        </div>
-                    ))}
-                </div>
-            </CardContent>
-      </Card>
-
-      {previewOpen && previewData && (
-        <FullScreenDocumentViewer
-          type="facture"
-          data={previewData as Invoice}
-          title={`Document N° ${(previewData as Invoice).number || 'Inconnu'}`}
-          onClose={() => setPreviewOpen(false)}
-        />
-      )}
-    </div>
     </div>
   )
+}
+
+function formatSignedPercent(value: number): string {
+  const text = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(Math.abs(value))
+  return `${value > 0 ? "+" : value < 0 ? "−" : ""}${text}\u00a0%`
 }

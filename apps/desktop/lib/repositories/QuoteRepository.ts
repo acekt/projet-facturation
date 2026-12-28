@@ -59,7 +59,7 @@ export const QuoteRepository = {
     const activeTenantId = resolveActiveTenantId(userId, tenantId);
     const tf = buildTenantFilter(activeTenantId);
 
-    let sql = `SELECT status, deletedAt, created_by, number, tenant_id FROM quotes WHERE id = ?${tf.sql}`;
+    let sql = `SELECT status, deletedAt, created_by, number, validUntil, tenant_id FROM quotes WHERE id = ?${tf.sql}`;
     const params: unknown[] = [id, ...tf.params];
 
     // E2 : règle « administrateur, ou auteur » de lib/permissions.ts ; rôle vide ou inconnu → aucune ligne.

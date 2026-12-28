@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { Send, Eye, Save } from "lucide-react";
+import { Check, Send, Eye, Save, Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card";
 import { Button } from "@workspace/ui/components/button";
-import { Input } from "@workspace/ui/components/input";
 import { Checkbox } from "@workspace/ui/components/checkbox";
+import { NumberField } from "@/components/features/common/NumberField";
 import { formatCurrency } from "@/lib/utils";
+import { formatTaxRate } from "@/lib/utils/tax-rate";
 
 interface FiscalSummaryCardProps {
   subtotal: number;
@@ -27,11 +28,16 @@ interface FiscalSummaryCardProps {
   onApplyTpsChange?: (checked: boolean) => void;
   applyTva?: boolean;
   onApplyTvaChange?: (checked: boolean) => void;
+  /** Document verrouillé (converti, émis) ou enregistrement en cours. */
   isSubmitting: boolean;
+  /** Enregistrement réellement en cours ; par défaut, `isSubmitting`. */
+  isSaving?: boolean;
   canPreview: boolean;
   onPreview: () => void;
   onSave: () => Promise<void>;
   saveLabel: string;
+  /** « send » : le document est émis ; « save » : il est seulement enregistré. */
+  saveKind?: "send" | "save";
   onSaveDraft?: () => Promise<void>;
   saveDraftLabel?: string;
 }
@@ -56,46 +62,55 @@ export function FiscalSummaryCard({
   applyTva = true,
   onApplyTvaChange,
   isSubmitting,
+  isSaving = isSubmitting,
   canPreview,
   onPreview,
   onSave,
   saveLabel,
+  saveKind = "send",
   onSaveDraft,
-  saveDraftLabel = "Enregistrer Brouillon",
+  saveDraftLabel = "Enregistrer le brouillon",
 }: FiscalSummaryCardProps) {
   const effectiveCssRate = cssRate || 1;
   const effectiveTpsRate = tpsRate || 9.5;
   const effectiveTvaRate = tvaRate || 18;
+  const isDiscountTooHigh = discount > 0 && discount > subtotal;
+  const notApplied = <span className="text-muted-foreground">Non appliquée</span>;
 
   return (
-    <Card className="bg-card border-border sticky top-24">
-      <CardHeader className="pb-4">
+    <Card className="bg-card border-border sticky top-0 gap-4">
+      <CardHeader>
         <CardTitle className="text-foreground font-semibold text-base">
-          Récapitulatif Financier
+          Récapitulatif financier
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="space-y-3">
           <div className="flex justify-between text-sm">
-            <span className="text-muted-foreground">Total HT Brut</span>
+            <span className="text-muted-foreground">Total brut HT</span>
             <span className="text-foreground font-medium text-right tabular-nums">
               {formatCurrency(subtotal)}
             </span>
           </div>
 
           <div className="space-y-1.5">
-            <div className="flex justify-between text-sm items-center">
-              <span className="text-muted-foreground">Remise Commerciale</span>
-              <Input
-                type="number"
-                min="0"
-                step="1"
-                className="w-24 h-7 text-right tabular-nums text-sm"
-                value={discount || 0}
-                onChange={(e) => onDiscountChange(Math.max(0, Math.round(parseFloat(e.target.value) || 0)))}
+            <div className="flex justify-between text-sm items-center gap-3">
+              <label htmlFor="document-discount" className="text-muted-foreground">Remise commerciale</label>
+              <NumberField
+                id="document-discount"
+                className="w-32 h-8 text-right tabular-nums text-sm"
+                value={discount}
+                onValueChange={onDiscountChange}
                 disabled={isSubmitting}
+                aria-invalid={isDiscountTooHigh || undefined}
+                aria-describedby={isDiscountTooHigh ? "document-discount-error" : undefined}
               />
             </div>
+            {isDiscountTooHigh && (
+              <p id="document-discount-error" className="text-xs font-medium text-destructive text-right">
+                La remise dépasse le total brut HT.
+              </p>
+            )}
           </div>
 
           <div className="pt-2 border-t border-border/50">
@@ -106,7 +121,7 @@ export function FiscalSummaryCard({
           </div>
 
           <div className="pt-1 space-y-2">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <p className="text-xs font-semibold text-muted-foreground">
               Taxes applicables
             </p>
 
@@ -118,16 +133,16 @@ export function FiscalSummaryCard({
                   disabled={isSubmitting || !onApplyCssChange}
                   className="h-3.5 w-3.5"
                 />
-                <span>CSS ({effectiveCssRate}%)</span>
+                <span>CSS ({formatTaxRate(effectiveCssRate)})</span>
               </label>
               <span className="text-foreground text-right tabular-nums">
-                {applyCss ? formatCurrency(cssAmount) : "0 FCFA"}
+                {applyCss ? formatCurrency(cssAmount) : notApplied}
               </span>
             </div>
 
             <div className="pt-1 border-t border-dashed border-border/30">
               <div className="flex justify-between text-xs font-medium">
-                <span className="text-muted-foreground">Base TVA</span>
+                <span className="text-muted-foreground">Base taxable</span>
                 <span className="text-right tabular-nums">{formatCurrency(taxBase)}</span>
               </div>
             </div>
@@ -140,10 +155,10 @@ export function FiscalSummaryCard({
                   disabled={isSubmitting || !onApplyTpsChange}
                   className="h-3.5 w-3.5"
                 />
-                <span>TPS ({effectiveTpsRate}%)</span>
+                <span>TPS ({formatTaxRate(effectiveTpsRate)})</span>
               </label>
               <span className="text-foreground text-right tabular-nums">
-                {!applyTps ? "0 FCFA (Exonéré)" : formatCurrency(tpsAmount)}
+                {applyTps ? formatCurrency(tpsAmount) : notApplied}
               </span>
             </div>
 
@@ -155,19 +170,19 @@ export function FiscalSummaryCard({
                   disabled={isSubmitting || !onApplyTvaChange}
                   className="h-3.5 w-3.5"
                 />
-                <span>TVA ({effectiveTvaRate}%)</span>
+                <span>TVA ({formatTaxRate(effectiveTvaRate)})</span>
               </label>
               <span className="text-foreground text-right tabular-nums">
-                {!applyTva ? "0 FCFA (Exonéré)" : formatCurrency(tvaAmount)}
+                {applyTva ? formatCurrency(tvaAmount) : notApplied}
               </span>
             </div>
           </div>
         </div>
 
         <div className="pt-4 border-t border-border">
-          <div className="flex justify-between items-center">
-            <span className="text-foreground font-bold">TOTAL TTC (XAF)</span>
-            <span className="text-2xl font-bold text-primary text-right tabular-nums">
+          <div className="flex flex-wrap justify-between items-center gap-x-3">
+            <span className="text-foreground font-bold whitespace-nowrap">Total TTC</span>
+            <span className="ml-auto text-2xl font-bold text-primary text-right tabular-nums whitespace-nowrap">
               {formatCurrency(total)}
             </span>
           </div>
@@ -176,9 +191,9 @@ export function FiscalSummaryCard({
         <div className="pt-4 space-y-3">
           <Button
             variant="outline"
-            className="w-full h-12 gap-2 bg-secondary"
+            className="w-full h-10 gap-2 bg-secondary cursor-pointer"
             onClick={onPreview}
-            disabled={isSubmitting || !canPreview}
+            disabled={isSaving || !canPreview}
           >
             <Eye className="w-4 h-4" />
             Aperçu
@@ -187,7 +202,7 @@ export function FiscalSummaryCard({
           {onSaveDraft && (
             <Button
               variant="outline"
-              className="w-full h-12 gap-2"
+              className="w-full h-10 gap-2 cursor-pointer"
               onClick={onSaveDraft}
               disabled={isSubmitting}
             >
@@ -198,15 +213,17 @@ export function FiscalSummaryCard({
 
           <Button
             onClick={onSave}
-            className="w-full bg-primary hover:bg-primary/90 text-primary-foreground h-12 transition-all"
+            className="w-full bg-primary hover:bg-primary/90 text-primary-foreground h-10 transition-all cursor-pointer"
             disabled={isSubmitting}
           >
-            {isSubmitting ? (
-              <Send className="w-4 h-4 mr-2 animate-pulse" />
+            {isSaving ? (
+              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+            ) : saveKind === "save" ? (
+              <Check className="w-4 h-4 mr-2" />
             ) : (
               <Send className="w-4 h-4 mr-2" />
             )}
-            {isSubmitting ? "Enregistrement..." : saveLabel}
+            {isSaving ? "Enregistrement…" : saveLabel}
           </Button>
         </div>
       </CardContent>

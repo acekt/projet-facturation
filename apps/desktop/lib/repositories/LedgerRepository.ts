@@ -1,6 +1,8 @@
 import db from '@/lib/db';
 import { logAudit } from '@/lib/api/audit';
 import crypto from 'crypto';
+import { matchesSearch } from '@/lib/utils/text';
+import { formatDate } from '@/lib/utils';
 
 export type LedgerEntryType = 'IN' | 'OUT';
 
@@ -48,9 +50,71 @@ export interface LedgerFilters {
   search?: string;
 }
 
+/** Ce qui permet de proposer des filtres qui correspondent aux écritures de l'entreprise (ADR-0106). */
+export interface LedgerFacets {
+  first: string | null;
+  last: string | null;
+  categories: string[];
+}
+
+/** Conditions communes à la liste et aux totaux : ils ne peuvent plus porter sur des écritures différentes. */
+function buildWhere(filters: LedgerFilters): { sql: string; params: any[] } {
+  let sql = 'WHERE tenant_id = ? AND deletedAt IS NULL';
+  const params: any[] = [filters.tenantId];
+  if (filters.month) {
+    sql += ' AND substr(date, 1, 7) = ?';
+    params.push(filters.month);
+  }
+  if (filters.startDate) {
+    sql += ' AND substr(date, 1, 10) >= ?';
+    params.push(filters.startDate);
+  }
+  if (filters.endDate) {
+    sql += ' AND substr(date, 1, 10) <= ?';
+    params.push(filters.endDate);
+  }
+  if (filters.type && filters.type !== 'ALL') {
+    sql += ' AND type = ?';
+    params.push(filters.type);
+  }
+  if (filters.category) {
+    sql += ' AND category = ?';
+    params.push(filters.category);
+  }
+  if (filters.paymentMethod) {
+    sql += ' AND paymentMethod = ?';
+    params.push(filters.paymentMethod);
+  }
+  return { sql, params };
+}
+
+/** Recherche sans tenir compte des accents ni de la casse (SQLite ne sait pas le faire pour « É »). */
+function matchesLedgerSearch(entry: LedgerEntry, search: string): boolean {
+  return matchesSearch(search, entry.description, entry.reference, entry.counterparty, entry.category, entry.paymentMethod, entry.date, formatDate(entry.date));
+}
+
+function summarize(entries: LedgerEntry[]): LedgerSummary {
+  const summary: LedgerSummary = { totalIn: 0, totalOut: 0, netBalance: 0, countIn: 0, countOut: 0, byCategory: {}, byPaymentMethod: {} };
+  for (const entry of entries) {
+    const amount = Number(entry.amount) || 0;
+    if (entry.type === 'IN') {
+      summary.totalIn += amount;
+      summary.countIn += 1;
+    } else {
+      summary.totalOut += amount;
+      summary.countOut += 1;
+    }
+    summary.byCategory[entry.category] = (summary.byCategory[entry.category] || 0) + amount;
+    summary.byPaymentMethod[entry.paymentMethod] = (summary.byPaymentMethod[entry.paymentMethod] || 0) + (entry.type === 'IN' ? amount : -amount);
+  }
+  summary.netBalance = summary.totalIn - summary.totalOut;
+  return summary;
+}
+
 export const LedgerRepository = {
   findAll(filters: LedgerFilters): LedgerEntry[] {
-    let sql = `
+    const where = buildWhere(filters);
+    const rows = db.prepare(`
       SELECT
         id, tenant_id, date, type, category, description, amount,
         paymentMethod, reference, counterparty, linkedInvoiceId, linkedPaymentId,
@@ -59,47 +123,22 @@ export const LedgerRepository = {
         (SELECT COALESCE(NULLIF(TRIM(u.name), ''), u.username) FROM users u WHERE u.id = ledger_entries.created_by) AS createdByName,
         createdAt, updatedAt, deletedAt
       FROM ledger_entries
-      WHERE tenant_id = ? AND deletedAt IS NULL
-    `;
-    const params: any[] = [filters.tenantId];
+      ${where.sql}
+      ORDER BY date DESC, datetime(replace(createdAt, 'T', ' ')) DESC, rowid DESC
+    `).all(...where.params) as LedgerEntry[];
+    const search = filters.search?.trim();
+    return search ? rows.filter((entry) => matchesLedgerSearch(entry, search)) : rows;
+  },
 
-    if (filters.month) {
-      sql += " AND strftime('%Y-%m', date) = ?";
-      params.push(filters.month);
-    }
-    if (filters.startDate) {
-      sql += ' AND date >= ?';
-      params.push(filters.startDate);
-    }
-    if (filters.endDate) {
-      sql += ' AND date <= ?';
-      params.push(filters.endDate);
-    }
-    if (filters.type && filters.type !== 'ALL') {
-      sql += ' AND type = ?';
-      params.push(filters.type);
-    }
-    if (filters.category) {
-      sql += ' AND category = ?';
-      params.push(filters.category);
-    }
-    if (filters.paymentMethod) {
-      sql += ' AND paymentMethod = ?';
-      params.push(filters.paymentMethod);
-    }
-    if (filters.search?.trim()) {
-      const trimmed = filters.search.trim();
-      const searchParam = `%${trimmed}%`;
-      const frMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-      const isoSearchParam = frMatch ? `%${frMatch[3]}-${frMatch[2]}-${frMatch[1]}%` : searchParam;
-      sql += " AND (description LIKE ? OR reference LIKE ? OR counterparty LIKE ? OR date LIKE ? OR strftime('%d/%m/%Y', date) LIKE ? OR date LIKE ?)";
-      params.push(searchParam, searchParam, searchParam, searchParam, searchParam, isoSearchParam);
-    }
-
-    sql += " ORDER BY date DESC, datetime(replace(createdAt, 'T', ' ')) DESC, rowid DESC";
-
-    const stmt = db.prepare(sql);
-    return stmt.all(...params) as LedgerEntry[];
+  /** Dates extrêmes et catégories réellement utilisées. */
+  getFacets(tenantId: string): LedgerFacets {
+    const range = db.prepare(
+      'SELECT MIN(date) AS first, MAX(date) AS last FROM ledger_entries WHERE tenant_id = ? AND deletedAt IS NULL'
+    ).get(tenantId) as { first: string | null; last: string | null };
+    const categories = db.prepare(
+      "SELECT DISTINCT category FROM ledger_entries WHERE tenant_id = ? AND deletedAt IS NULL AND TRIM(COALESCE(category, '')) <> ''"
+    ).all(tenantId) as { category: string }[];
+    return { first: range?.first ?? null, last: range?.last ?? null, categories: categories.map((c) => c.category) };
   },
 
   getProofImage(id: string, tenantId?: string): string | null {
@@ -113,41 +152,10 @@ export const LedgerRepository = {
   },
 
   getSummary(filters: LedgerFilters): LedgerSummary {
-    let baseSql = 'FROM ledger_entries WHERE tenant_id = ? AND deletedAt IS NULL';
-    const params: any[] = [filters.tenantId];
-
-    if (filters.month) {
-      baseSql += " AND strftime('%Y-%m', date) = ?";
-      params.push(filters.month);
-    }
-    if (filters.startDate) {
-      baseSql += ' AND date >= ?';
-      params.push(filters.startDate);
-    }
-    if (filters.endDate) {
-      baseSql += ' AND date <= ?';
-      params.push(filters.endDate);
-    }
-    if (filters.type) {
-      baseSql += ' AND type = ?';
-      params.push(filters.type);
-    }
-    if (filters.category) {
-      baseSql += ' AND category = ?';
-      params.push(filters.category);
-    }
-    if (filters.paymentMethod) {
-      baseSql += ' AND paymentMethod = ?';
-      params.push(filters.paymentMethod);
-    }
-    if (filters.search?.trim()) {
-      const trimmed = filters.search.trim();
-      const like = `%${trimmed}%`;
-      const frMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-      const isoLike = frMatch ? `%${frMatch[3]}-${frMatch[2]}-${frMatch[1]}%` : like;
-      baseSql += " AND (description LIKE ? OR counterparty LIKE ? OR reference LIKE ? OR date LIKE ? OR strftime('%d/%m/%Y', date) LIKE ? OR date LIKE ?)";
-      params.push(like, like, like, like, like, isoLike);
-    }
+    if (filters.search?.trim()) return summarize(LedgerRepository.findAll(filters));
+    const where = buildWhere(filters);
+    const baseSql = `FROM ledger_entries ${where.sql}`;
+    const params = where.params;
 
     // Totals and counts
     const summaryStmt = db.prepare(`
@@ -233,7 +241,7 @@ export const LedgerRepository = {
       const detail = entry
         ? `Suppression de l'écriture ${entry.type === 'OUT' ? 'de dépense' : 'de recette'} : ${Math.round(Number(entry.amount) || 0).toLocaleString('fr-FR').replace(/[  ]/g, ' ')} FCFA (${entry.category}${entry.description ? ` — ${entry.description}` : ''})`
         : `Suppression de l'écriture ${id}`;
-      logAudit('DELETE', 'ledger_entry', id, detail, userId || 'system', userName || 'System', tenantId);
+      logAudit('DELETE', 'ledger_entry', id, detail, userId || 'system', userName || 'Système', tenantId);
       return true;
     }
     return false;

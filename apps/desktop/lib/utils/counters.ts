@@ -1,4 +1,6 @@
 import type { Invoice, Quote, CreditNote, Client, Service } from "@/lib/store";
+import { getLocalTodayIso } from "@/lib/utils";
+import { isKeptAsCredit } from "@/lib/utils/credit-note-status";
 
 /**
  * Prédicat canonique : Facture en attente de paiement (à encaisser)
@@ -74,7 +76,7 @@ export function isPendingQuote(quote: Quote, todayStr?: string): boolean {
     return false;
   }
 
-  const today = todayStr || new Date().toISOString().split("T")[0];
+  const today = todayStr || getLocalTodayIso();
   if (quote.validUntil && quote.validUntil < today) {
     return false;
   }
@@ -128,12 +130,36 @@ export function getInvoiceOverpayment(invoice: Invoice, creditNotes: CreditNote[
  * Prédicat canonique : avoir dont le REMBOURSEMENT est réellement dû (mission 09, lot 1, C2).
  * Un avoir ouvert sur une facture non soldée réduit ce que le client doit : il est « imputé », pas « à rembourser ».
  * Seul le trop-perçu (paiements + avoirs > total) donne lieu à un remboursement, que le serveur plafonne.
+ * Un trop-perçu gardé en crédit à la demande du client n'est pas une somme à rendre (ADR-0106).
  */
 export function isCreditNoteRefundDue(creditNote: CreditNote, invoices: Invoice[] = [], creditNotes: CreditNote[] = []): boolean {
-  if (!isOpenCreditNote(creditNote)) return false;
+  if (!isOpenCreditNote(creditNote) || isKeptAsCredit(creditNote.reason)) return false;
   const invoice = invoices.find((i) => i.id === creditNote.invoiceId);
   if (!invoice) return false;
   return getInvoiceOverpayment(invoice, creditNotes) > 0;
+}
+
+/** Somme due au client pour un avoir : le trop-perçu de sa facture, sans dépasser l'avoir (même plafond que le serveur). */
+export function getCreditNoteRefundAmount(creditNote: CreditNote, invoices: Invoice[] = [], creditNotes: CreditNote[] = []): number {
+  const invoice = invoices.find((i) => i.id === creditNote.invoiceId);
+  if (!invoice || !isOpenCreditNote(creditNote)) return 0;
+  return Math.min(Math.round(creditNote.total || 0), getInvoiceOverpayment(invoice, creditNotes));
+}
+
+/** Total à rembourser : deux avoirs sur la même facture ne comptent pas deux fois le même trop-perçu. */
+export function getTotalRefundDue(invoices: Invoice[] = [], creditNotes: CreditNote[] = []): number {
+  const byInvoice = new Map<string, number>();
+  for (const note of creditNotes) {
+    if (isOpenCreditNote(note) && note.invoiceId && !isKeptAsCredit(note.reason)) {
+      byInvoice.set(note.invoiceId, (byInvoice.get(note.invoiceId) || 0) + Math.round(note.total || 0));
+    }
+  }
+  let total = 0;
+  for (const invoice of invoices) {
+    const open = byInvoice.get(invoice.id);
+    if (open) total += Math.min(open, getInvoiceOverpayment(invoice, creditNotes));
+  }
+  return total;
 }
 
 /**

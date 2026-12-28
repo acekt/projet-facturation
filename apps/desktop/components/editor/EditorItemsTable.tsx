@@ -4,7 +4,6 @@ import * as React from "react";
 import { Plus, Trash2, Search, ChevronDown, AlertTriangle, PackageCheck } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card";
 import { Button } from "@workspace/ui/components/button";
-import { Input } from "@workspace/ui/components/input";
 import { Badge } from "@workspace/ui/components/badge";
 import {
   Popover,
@@ -13,8 +12,18 @@ import {
 } from "@workspace/ui/components/popover";
 import { formatCurrency } from "@/lib/utils";
 import type { DraftItem, Service } from "@/lib/store";
-import { ServiceFormDialog, type ServiceFormData } from "@/components/pages/services/ServiceFormDialog";
+import {
+  EMPTY_SERVICE_FORM,
+  ServiceFormDialog,
+  toServiceCreatePayload,
+  type ServiceFormData,
+} from "@/components/pages/services/ServiceFormDialog";
+import { getServiceStockLabel, isTrackedService } from "@/components/pages/services/ServiceViews";
+import { NumberField } from "@/components/features/common/NumberField";
 import { createService } from "@/app/actions/service.actions";
+import { findItemService, type DraftLineProblem } from "@/lib/utils/document-draft";
+import { describeActionError, fieldErrorsOf } from "@/lib/utils/action-error";
+import { compareText, matchesSearch } from "@/lib/utils/text";
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import { Permissions } from "@/lib/permissions";
@@ -27,6 +36,8 @@ interface ServicePickerProps {
   /** Absent : création d'article non proposée (catalogue réservé à l'administrateur, mission 09, lot 4). */
   onOpenCreate?: () => void;
   disabled?: boolean;
+  "aria-invalid"?: true;
+  "aria-describedby"?: string;
 }
 
 function ServicePicker({
@@ -36,33 +47,41 @@ function ServicePicker({
   onSelect,
   onOpenCreate,
   disabled,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedby,
 }: ServicePickerProps) {
   const [open, setOpen] = React.useState(false);
   const [search, setSearch] = React.useState("");
 
-  const filteredServices = React.useMemo(() => {
-    const q = search.toLowerCase().trim();
-    if (!q) return services;
-    return services.filter(
-      (s) =>
-        s.name.toLowerCase().includes(q) ||
-        (s.category && s.category.toLowerCase().includes(q))
-    );
-  }, [services, search]);
+  const filteredServices = React.useMemo(
+    () =>
+      services
+        .filter((s) => matchesSearch(search, s.name, s.category, s.stockItemName))
+        .sort((a, b) => compareText(a.name, b.name)),
+    [services, search]
+  );
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSearch("");
+      }}
+    >
       <PopoverTrigger asChild>
         <button
           type="button"
           role="combobox"
           aria-expanded={open}
           aria-label="Sélectionner une prestation"
+          aria-invalid={ariaInvalid}
+          aria-describedby={ariaDescribedby}
           disabled={disabled}
-          title="Catalogue de prestations et produits"
-          className="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 py-1 text-left text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+          title={item.description || "Catalogue de prestations et produits"}
+          className="flex min-h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 py-1 text-left text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:border-destructive aria-invalid:ring-destructive/20 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
         >
-          <span className={item.description ? "truncate text-foreground" : "truncate text-muted-foreground"}>
+          <span className={item.description ? "line-clamp-2 text-foreground" : "truncate text-muted-foreground"}>
             {item.description || "Sélectionner une prestation..."}
           </span>
           <ChevronDown className="w-4 h-4 shrink-0 text-muted-foreground" />
@@ -75,6 +94,7 @@ function ServicePicker({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Rechercher une prestation ou un produit..."
+              aria-label="Rechercher une prestation ou un produit"
               className="w-full text-xs bg-transparent border-0 outline-none text-foreground placeholder:text-muted-foreground py-1"
               autoFocus
             />
@@ -82,11 +102,11 @@ function ServicePicker({
           <div className="max-h-64 overflow-y-auto divide-y divide-border/40 p-1">
             {filteredServices.length === 0 ? (
               <div className="p-4 text-center text-xs text-muted-foreground">
-                Aucun service trouvé pour &quot;{search}&quot;.
+                {search.trim() ? `Aucun service trouvé pour « ${search.trim()} ».` : "Aucun service dans le catalogue."}
               </div>
             ) : (
               filteredServices.map((s) => {
-                const isTracked = Boolean(s.trackStock);
+                const isTracked = isTrackedService(s);
                 const qty = Number(s.stockQuantity ?? 0);
                 const minAlert = Number(s.minStockAlert ?? 5);
 
@@ -128,15 +148,15 @@ function ServicePicker({
                         {isTracked ? (
                           qty <= 0 ? (
                             <Badge variant="destructive" className="text-[10px] py-0 px-1.5 font-medium">
-                              Rupture de stock
+                              En rupture
                             </Badge>
                           ) : qty <= minAlert ? (
                             <Badge className="bg-amber-600 hover:bg-amber-600 text-white text-[10px] py-0 px-1.5 font-medium">
-                              Stock faible : {qty}
+                              Stock faible : {getServiceStockLabel(s)}
                             </Badge>
                           ) : (
                             <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[10px] py-0 px-1.5 font-medium">
-                              Stock dispo : {qty}
+                              En stock : {getServiceStockLabel(s)}
                             </Badge>
                           )
                         ) : (
@@ -176,13 +196,21 @@ function ServicePicker({
   );
 }
 
+/** Largeurs fixes, communes à l'en-tête et aux lignes : en douzièmes, un montant de 7 chiffres débordait sur la corbeille. */
+const LINE_GRID = "grid grid-cols-12 gap-2 md:gap-3 md:grid-cols-[minmax(0,1fr)_76px_108px_124px_32px]";
+
 interface EditorItemsTableProps {
   items: DraftItem[];
   services: Service[];
   onUpdateItem: (id: string, field: keyof DraftItem, value: string | number) => void;
-  onAddItem: () => void;
+  /** Ajoute une ligne, vide ou préremplie avec l'article donné. */
+  onAddItem: (service?: Service) => void;
   onRemoveItem: (id: string) => void;
   isSubmitting?: boolean;
+  /** Problèmes affichés sur les lignes concernées après un enregistrement refusé. */
+  problems?: readonly DraftLineProblem[];
+  /** Un devis peut dépasser le stock disponible ; une facture émise, non. */
+  documentType?: "facture" | "devis";
 }
 
 export function EditorItemsTable({
@@ -192,56 +220,83 @@ export function EditorItemsTable({
   onAddItem,
   onRemoveItem,
   isSubmitting,
+  problems,
+  documentType = "facture",
 }: EditorItemsTableProps) {
   const [isServiceFormOpen, setIsServiceFormOpen] = React.useState(false);
   const [isCreatingService, setIsCreatingService] = React.useState(false);
   const [targetItemId, setTargetItemId] = React.useState<string | null>(null);
   const addService = useStore((s) => s.addService);
+  const refreshStockData = useStore((s) => s.refreshStockData);
   // Mission 09, lot 4 : « Nouveau service » n'est proposé qu'à qui peut gérer le catalogue (lib/permissions.ts).
   const canManageCatalog = Permissions.manageCatalog(useStore((s) => s.user?.role));
 
-  const [serviceFormData, setServiceFormData] = React.useState<ServiceFormData>({
-    name: "",
-    category: "Prestation de services",
-    unitPrice: 0,
-    description: "",
-  });
+  const [serviceFormData, setServiceFormData] = React.useState<ServiceFormData>(EMPTY_SERVICE_FORM);
+
+  const applyService = (itemId: string, service: Service) => {
+    onUpdateItem(itemId, "serviceId", service.id);
+    onUpdateItem(itemId, "description", service.name);
+    onUpdateItem(itemId, "unitPrice", service.unitPrice);
+  };
+
+  const openServiceForm = (itemId: string | null) => {
+    setServiceFormData(EMPTY_SERVICE_FORM);
+    setTargetItemId(itemId);
+    setIsServiceFormOpen(true);
+  };
 
   const handleCreateService = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCreatingService) return;
+    const failure = "Le service n'a pas pu être ajouté.";
     setIsCreatingService(true);
     try {
-      const res = await createService(serviceFormData);
+      const res = await createService(toServiceCreatePayload(serviceFormData));
       if (res.success && res.data) {
-        addService(res.data as Service);
-        if (targetItemId) {
-          onUpdateItem(targetItemId, "serviceId", res.data.id);
-          onUpdateItem(targetItemId, "description", res.data.name);
-          onUpdateItem(targetItemId, "unitPrice", res.data.unitPrice);
-        }
+        const created = res.data as Service;
+        addService(created);
+        if (isTrackedService(created)) void refreshStockData(true);
+        if (targetItemId) applyService(targetItemId, created);
+        else onAddItem(created);
         setIsServiceFormOpen(false);
-        toast.success("Service créé et ajouté avec succès");
+        toast.success("Service ajouté au catalogue et au document.");
       } else {
-        toast.error(res.error || "Erreur lors de la création du service");
+        toast.error(describeActionError(res, failure));
+        return fieldErrorsOf(res);
       }
     } catch {
-      toast.error("Erreur serveur lors de la création du service");
+      toast.error(failure);
     } finally {
       setIsCreatingService(false);
     }
   };
 
+  /** Choix d'un article déjà présent sur une autre ligne. */
+  const selectDuplicate = (item: DraftItem, service: Service, occupiedLine: number) => {
+    const existing = items[occupiedLine - 1];
+    if (!existing) return;
+    // La ligne porte déjà un autre article : on ne la supprime pas, on ne touche à rien.
+    if (item.description?.trim()) {
+      toast.warning(`« ${service.name} » figure déjà à la ligne ${occupiedLine}. Modifiez sa quantité sur cette ligne.`);
+      return;
+    }
+    const quantity = (Number(existing.quantity) || 0) + (Number(item.quantity) || 1);
+    onUpdateItem(existing.id as string, "quantity", quantity);
+    if (items.length > 1) onRemoveItem(item.id as string);
+    toast.info(`« ${service.name} » figure déjà à la ligne ${occupiedLine} : sa quantité passe à ${quantity}.`);
+  };
+
   return (
-    <Card className="bg-card border-border">
-      <CardHeader className="pb-4">
+    <Card className="bg-card border-border gap-4">
+      <CardHeader>
         <div className="flex items-center justify-between">
           <CardTitle className="text-foreground font-semibold text-base">
-            Prestations & Produits
+            Lignes du document
           </CardTitle>
           <Button
             variant="ghost"
             size="sm"
-            onClick={onAddItem}
+            onClick={() => onAddItem()}
             className="text-primary hover:text-primary hover:bg-primary/10 cursor-pointer"
             disabled={isSubmitting}
           >
@@ -252,40 +307,41 @@ export function EditorItemsTable({
       </CardHeader>
       <CardContent>
         <div className="space-y-3">
-          <div className="grid grid-cols-12 gap-2 md:gap-4 px-4 py-3 bg-secondary/20 rounded-t-lg text-sm font-semibold text-muted-foreground border-b border-border hidden md:grid">
-            <div className="col-span-5">
-              Description <span className="text-destructive">*</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setTargetItemId(items[0]?.id as string || null);
-                  setIsServiceFormOpen(true);
-                }}
-                className="text-[10px] font-bold text-primary hover:underline ml-2 cursor-pointer"
-              >
-                + Nouveau
-              </button>
+          <div className={`${LINE_GRID} px-3 py-2.5 bg-secondary/20 rounded-t-lg text-xs font-semibold text-muted-foreground border-b border-border hidden md:grid whitespace-nowrap`}>
+            <div>
+              Désignation <span className="text-destructive">*</span>
+              {canManageCatalog && (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => openServiceForm((items.find((it) => !it.description?.trim())?.id as string) || null)}
+                  className="text-xs font-semibold text-primary hover:underline ml-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  + Nouveau service
+                </button>
+              )}
             </div>
-            <div className="col-span-2 text-right">
-              Qté <span className="text-destructive">*</span>
+            <div className="text-right">
+              Quantité <span className="text-destructive">*</span>
             </div>
-            <div className="col-span-2 text-right">
-              Prix U. (XAF) <span className="text-destructive">*</span>
+            <div className="text-right">
+              Prix unit. HT <span className="text-destructive">*</span>
             </div>
-            <div className="col-span-2 text-right pr-2">Total HT</div>
-            <div className="col-span-1" />
+            <div className="text-right">Total HT</div>
+            <div />
           </div>
 
           {items.map((item, itemIdx) => {
-            const matchedService = services.find(
-              (s) =>
-                (item.serviceId && s.id === item.serviceId) ||
-                (item.description && s.name.toLowerCase() === item.description.trim().toLowerCase())
-            );
-            const isTrackedStock = Boolean(matchedService?.trackStock);
+            const line = itemIdx + 1;
+            const matchedService = findItemService(services, item);
+            const isTrackedStock = Boolean(matchedService && isTrackedService(matchedService));
             const availableStock = Number(matchedService?.stockQuantity ?? 0);
             const requestedQty = Number(item.quantity ?? 0);
             const isStockExceeded = isTrackedStock && requestedQty > availableStock;
+            const problem = problems?.find((p) => p.itemId === String(item.id));
+            const problemId = `document-line-${item.id}-error`;
+            const invalidProps = (field: DraftLineProblem["field"]) =>
+              problem?.field === field ? { "aria-invalid": true as const, "aria-describedby": problemId } : {};
 
             const occupiedServicesMap = new Map<string, number>();
             items.forEach((it, idx) => {
@@ -298,123 +354,93 @@ export function EditorItemsTable({
             return (
               <div
                 key={item.id}
-                className={`grid grid-cols-12 gap-2 md:gap-4 items-start p-3 rounded-xl border transition-colors ${
-                  isStockExceeded
-                    ? "bg-amber-500/5 border-amber-500/40"
-                    : "bg-muted/30 border-transparent"
+                className={`${LINE_GRID} items-start p-3 rounded-xl border transition-colors ${
+                  problem
+                    ? "bg-destructive/5 border-destructive/40"
+                    : isStockExceeded
+                      ? "bg-amber-500/5 border-amber-500/40"
+                      : "bg-muted/30 border-transparent"
                 }`}
               >
-                <div className="col-span-12 md:col-span-5 space-y-1.5">
+                <div className="col-span-12 md:col-span-1 min-w-0">
                   <ServicePicker
                     item={item}
                     services={services}
                     occupiedServicesMap={occupiedServicesMap}
                     onSelect={(s, occupiedLine) => {
-                      if (occupiedLine) {
-                        const existingItem = items[occupiedLine - 1];
-                        if (existingItem) {
-                          const addQty = Number(item.quantity) || 1;
-                          const currentQty = Number(existingItem.quantity) || 1;
-                          const targetQty = currentQty + addQty;
-                          const sStock = Number(s.stockQuantity ?? 0);
-                          const isTrk = Boolean(s.trackStock);
-
-                          let finalQty = targetQty;
-                          if (isTrk && targetQty > sStock) {
-                            finalQty = Math.max(currentQty, sStock);
-                            toast.warning(
-                              `Cet article figure déjà sur le document (Ligne ${occupiedLine}) : quantité cumulée plafonnée au stock disponible (${sStock}). Veuillez ajuster sa quantité sur la ligne existante.`
-                            );
-                          } else {
-                            toast.warning(
-                              `Cet article figure déjà sur le document : sa quantité a été cumulée sur la Ligne ${occupiedLine} (${finalQty} au total).`
-                            );
-                          }
-
-                          onUpdateItem(existingItem.id as string, "quantity", finalQty);
-                          if (items.length > 1) {
-                            onRemoveItem(item.id as string);
-                          } else {
-                            onUpdateItem(item.id as string, "serviceId", s.id);
-                            onUpdateItem(item.id as string, "description", s.name);
-                            onUpdateItem(item.id as string, "unitPrice", s.unitPrice);
-                          }
-                          return;
-                        }
-                      }
-
-                      onUpdateItem(item.id as string, "serviceId", s.id);
-                      onUpdateItem(item.id as string, "description", s.name);
-                      onUpdateItem(item.id as string, "unitPrice", s.unitPrice);
+                      if (occupiedLine) selectDuplicate(item, s, occupiedLine);
+                      else applyService(item.id as string, s);
                     }}
-                    onOpenCreate={
-                      canManageCatalog
-                        ? () => {
-                            setTargetItemId(item.id as string);
-                            setIsServiceFormOpen(true);
-                          }
-                        : undefined
-                    }
+                    onOpenCreate={canManageCatalog ? () => openServiceForm(item.id as string) : undefined}
                     disabled={isSubmitting}
+                    {...invalidProps("service")}
                   />
-                  {isTrackedStock && matchedService && (
-                    <div className="flex items-center gap-1.5 px-1">
-                      {isStockExceeded ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                          Stock insuffisant : {requestedQty} demandé(s) / {availableStock} en stock (bloqué en facture ferme, autorisé en devis/brouillon)
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                          <PackageCheck className="w-3.5 h-3.5 shrink-0" />
-                          Stock disponible : {availableStock} unité(s)
-                        </span>
-                      )}
-                    </div>
-                  )}
                 </div>
-                <div className="col-span-4 md:col-span-2">
-                  <Input
-                    type="number"
-                    min="0.01"
-                    step="any"
-                    value={item.quantity ?? 1}
-                    onChange={(e) =>
-                      onUpdateItem(item.id as string, "quantity", parseFloat(e.target.value) || 0)
-                    }
+                <div className="col-span-4 md:col-span-1">
+                  <NumberField
+                    aria-label={`Quantité, ligne ${line}`}
+                    value={item.quantity}
+                    decimals={!isTrackedStock}
+                    onValueChange={(value) => onUpdateItem(item.id as string, "quantity", value)}
                     className={`text-right tabular-nums bg-card ${
                       isStockExceeded ? "border-amber-500 focus-visible:ring-amber-500" : ""
                     }`}
                     disabled={isSubmitting}
+                    {...invalidProps("quantity")}
                   />
                 </div>
-                <div className="col-span-4 md:col-span-2">
-                  <Input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={item.unitPrice ?? 0}
-                    onChange={(e) =>
-                      onUpdateItem(item.id as string, "unitPrice", Math.round(parseFloat(e.target.value) || 0))
-                    }
+                <div className="col-span-4 md:col-span-1">
+                  <NumberField
+                    aria-label={`Prix unitaire en FCFA, ligne ${line}`}
+                    value={item.unitPrice}
+                    onValueChange={(value) => onUpdateItem(item.id as string, "unitPrice", value)}
                     className="text-right tabular-nums bg-card"
                     disabled={isSubmitting}
+                    {...invalidProps("unitPrice")}
                   />
                 </div>
-                <div className="col-span-3 md:col-span-2 text-right pt-2 font-semibold tabular-nums whitespace-nowrap">
+                <div className="col-span-3 md:col-span-1 text-right pt-2 text-sm font-semibold tabular-nums whitespace-nowrap">
                   {formatCurrency(item.total)}
                 </div>
                 <div className="col-span-1 md:col-span-1 text-right">
                   <Button
                     variant="ghost"
-                    size="sm"
+                    size="icon-sm"
                     onClick={() => onRemoveItem(item.id as string)}
                     className="text-muted-foreground hover:text-destructive cursor-pointer"
+                    aria-label={`Supprimer la ligne ${line}`}
                     disabled={items.length === 1 || isSubmitting}
                   >
                     <Trash2 className="w-4 h-4" />
                   </Button>
                 </div>
+                {(problem || (isTrackedStock && matchedService)) && (
+                  <div className="col-span-full space-y-1">
+                    {problem && (
+                      <p id={problemId} role="alert" className="px-1 text-xs text-destructive">
+                        {problem.message}
+                      </p>
+                    )}
+                    {isTrackedStock && matchedService && (
+                      <div className="flex items-center gap-1.5 px-1">
+                        {isStockExceeded ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            {`Stock insuffisant : ${requestedQty} demandé${requestedQty > 1 ? "s" : ""}, ${getServiceStockLabel(matchedService)} en stock. `}
+                            {documentType === "devis"
+                              ? "Réapprovisionnement nécessaire avant facturation."
+                              : "Émission impossible ; le brouillon reste possible."}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                            <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+                            En stock : {getServiceStockLabel(matchedService)}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}

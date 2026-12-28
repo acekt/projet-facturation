@@ -67,12 +67,12 @@ export async function createClient(data: ClientCreateRequest): Promise<ActionRes
 
     if (name && name.trim() !== '') {
       const duplicateName = db.prepare(`SELECT id FROM clients WHERE lower(trim(name)) = lower(trim(?)) AND deletedAt IS NULL${tf.sql}`).get(name.trim(), ...tf.params);
-      if (duplicateName) return { success: false, error: 'Un client avec ce nom existe déjà' };
+      if (duplicateName) return { success: false, error: 'Un client avec ce nom existe déjà', details: { name: ['Un client avec ce nom existe déjà.'] } };
     }
 
     if (email && email.trim() !== '') {
       const duplicate = db.prepare(`SELECT id FROM clients WHERE lower(email) = lower(?) AND deletedAt IS NULL${tf.sql}`).get(email.trim(), ...tf.params);
-      if (duplicate) return { success: false, error: 'Un client avec cette adresse email existe déjà' };
+      if (duplicate) return { success: false, error: 'Un client avec cette adresse e-mail existe déjà', details: { email: ['Un client avec cette adresse e-mail existe déjà.'] } };
     }
 
     const id = crypto.randomUUID();
@@ -109,11 +109,11 @@ export async function updateClient(id: string, data: ClientUpdateRequest): Promi
 
     // M08-008 : même règle d'unicité du nom qu'à la création (le client lui-même excepté).
     const duplicateName = db.prepare(`SELECT id FROM clients WHERE lower(trim(name)) = lower(trim(?)) AND id != ? AND deletedAt IS NULL${tf.sql}`).get(name.trim(), id, ...tf.params);
-    if (duplicateName) return { success: false, error: 'Un client avec ce nom existe déjà' };
+    if (duplicateName) return { success: false, error: 'Un client avec ce nom existe déjà', details: { name: ['Un client avec ce nom existe déjà.'] } };
 
     if (email && email.trim() !== '') {
       const duplicate = db.prepare(`SELECT id FROM clients WHERE lower(email) = lower(?) AND id != ? AND deletedAt IS NULL${tf.sql}`).get(email.trim(), id, ...tf.params);
-      if (duplicate) return { success: false, error: 'Un client avec cette adresse email existe déjà' };
+      if (duplicate) return { success: false, error: 'Un client avec cette adresse e-mail existe déjà', details: { email: ['Un client avec cette adresse e-mail existe déjà.'] } };
     }
 
     // M08-007 : seuls les champs transmis sont modifiés. Un champ absent (undefined) garde sa valeur ;
@@ -142,7 +142,7 @@ export async function updateClient(id: string, data: ClientUpdateRequest): Promi
     const previousEmail = (existingClient.email || '').trim();
     const storedEmail = nextEmail && nextEmail.trim() !== '' ? nextEmail.trim() : '';
     const emailChange = previousEmail.toLowerCase() !== storedEmail.toLowerCase()
-      ? ` ; email : ${previousEmail || '(vide)'} → ${storedEmail || '(vide)'}`
+      ? ` ; e-mail : ${previousEmail || '(vide)'} → ${storedEmail || '(vide)'}`
       : '';
     logAudit('UPDATE', 'client', id, `Client mis à jour: ${name.trim()}${emailChange}`, session.userId, session.name || session.username || null, activeTenantId);
 
@@ -166,17 +166,21 @@ export async function deleteClient(id: string): Promise<ActionResponse<boolean>>
     if (!client) return { success: false, error: 'Client not found' };
 
     // Vérification de sécurité comptable : interdire la suppression si des factures impayées existent
-    const activeInvoices = db.prepare(`
-      SELECT COUNT(*) as count, COALESCE(SUM(total), 0) as totalUnpaid 
-      FROM invoices 
-      WHERE clientId = ? AND UPPER(status) IN ('UNPAID', 'PARTIALLY_PAID', 'PENDING', 'PARTIAL', 'SENT', 'OVERDUE') AND deletedAt IS NULL${tf.sql}
-    `).get(id, ...tf.params) as { count: number; totalUnpaid: number } | undefined;
+    // Reste dû = total − paiements − avoirs actifs (ADR-0106) : le message annonçait le total des factures.
+    const unpaid = db.prepare(`
+      SELECT COUNT(*) AS count, COALESCE(SUM(MAX(0, i.total
+        - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoiceId = i.id AND p.deletedAt IS NULL), 0)
+        - COALESCE((SELECT SUM(cn.total) FROM credit_notes cn WHERE cn.invoiceId = i.id AND cn.deletedAt IS NULL
+            AND LOWER(COALESCE(cn.status, '')) NOT IN ('cancelled', 'annule')), 0))), 0) AS remaining
+      FROM invoices i
+      WHERE i.clientId = ? AND UPPER(i.status) IN ('UNPAID', 'PARTIALLY_PAID', 'PENDING', 'PARTIAL', 'SENT', 'OVERDUE') AND i.deletedAt IS NULL${buildTenantFilter(activeTenantId, 'i').sql}
+    `).get(id, ...tf.params) as { count: number; remaining: number } | undefined;
 
-    if (activeInvoices && activeInvoices.count > 0) {
-      const formattedDebt = activeInvoices.totalUnpaid.toLocaleString('fr-FR');
+    if (unpaid && unpaid.count > 0) {
+      const amount = Math.round(unpaid.remaining).toLocaleString('fr-FR').replace(/[\u00a0\u202f]/g, ' ');
       return {
         success: false,
-        error: `Impossible de supprimer ce client : ${activeInvoices.count} facture(s) impayée(s) en cours (${formattedDebt} FCFA). Veuillez d'abord régulariser ces factures ou passer le client en statut Inactif.`
+        error: `Impossible de supprimer ce client : ${unpaid.count} facture(s) impayée(s) en cours (reste à payer : ${amount} FCFA). Soldez d'abord ces factures, ou désactivez le client.`
       };
     }
 

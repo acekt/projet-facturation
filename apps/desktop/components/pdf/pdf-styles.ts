@@ -91,6 +91,21 @@ export const pdfStyles = StyleSheet.create({
     fontWeight: "bold",
     color: "#d97706",
   },
+  markText: {
+    fontSize: 9,
+    fontWeight: "bold",
+    color: "#b91c1c",
+    borderWidth: 1.5,
+    borderColor: "#b91c1c",
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+    marginBottom: 4,
+  },
+  paymentLine: {
+    alignItems: "flex-end",
+    marginTop: -8,
+    marginBottom: 12,
+  },
   metaGrid: {
     flexDirection: "row",
     justifyContent: "space-between",

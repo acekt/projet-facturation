@@ -98,7 +98,7 @@ describe('M4 — destinataire fixé par le document', () => {
     expect(sent()).toHaveLength(0);
   });
 
-  it("client sans adresse email : refus avec un message qui invite à compléter la fiche", async () => {
+  it("client sans adresse e-mail : refus avec un message qui invite à compléter la fiche", async () => {
     const res = await sendDocumentEmailInAppAction(payload({ documentNumber: 'FAC-M4-2' }));
     expect(res).toMatchObject({ success: false, code: 'CLIENT_EMAIL_MISSING' });
     expect(sent()).toHaveLength(0);
@@ -106,6 +106,14 @@ describe('M4 — destinataire fixé par le document', () => {
 });
 
 describe('M4 — document vérifié en base', () => {
+  it('un brouillon est refusé par le serveur, facture comme devis (ADR-0106)', async () => {
+    db.prepare("UPDATE invoices SET status = 'BROUILLON' WHERE id = 'inv-m4-1'").run();
+    db.prepare("UPDATE quotes SET status = 'BROUILLON' WHERE id = 'dev-m4-1'").run();
+    expect(await sendDocumentEmailInAppAction(payload())).toMatchObject({ success: false, code: 'DOCUMENT_IS_DRAFT' });
+    expect(await sendDocumentEmailInAppAction(payload({ documentType: 'devis', documentNumber: 'DEV-M4-1' }))).toMatchObject({ success: false, code: 'DOCUMENT_IS_DRAFT' });
+    expect(sent()).toHaveLength(0);
+  });
+
   it.each([
     ['numéro inconnu', { documentNumber: 'FAC-INCONNUE' }],
     ['document supprimé', { documentNumber: 'FAC-M4-3' }],
@@ -154,13 +162,13 @@ describe('Revue M4 — changement d’adresse e-mail d’un client tracé', () =
     const res = await updateClient('cli-m4', fiche('nouvelle.adresse@exemple.test'));
     expect(res.success, String((res as { error?: string }).error)).toBe(true);
     expect(lastClientLog()).toMatchObject({ userId: 'op-m4' });
-    expect(lastClientLog()?.details).toContain(`email : ${CLIENT_EMAIL} → nouvelle.adresse@exemple.test`);
+    expect(lastClientLog()?.details).toContain(`e-mail : ${CLIENT_EMAIL} → nouvelle.adresse@exemple.test`);
   });
 
   it('adresse effacée : le journal indique la valeur vide', async () => {
     const res = await updateClient('cli-m4', fiche(null));
     expect(res.success).toBe(true);
-    expect(lastClientLog()?.details).toContain(`email : ${CLIENT_EMAIL} → (vide)`);
+    expect(lastClientLog()?.details).toContain(`e-mail : ${CLIENT_EMAIL} → (vide)`);
   });
 
   it("adresse inchangée (casse comprise) : aucune mention d'adresse au journal", async () => {

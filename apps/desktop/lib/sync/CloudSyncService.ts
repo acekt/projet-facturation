@@ -5,7 +5,7 @@ import { normalizeCloudRole, isPlatformAdminRoleName, UNRECOGNIZED_CLOUD_ROLE_ER
 import { SYNC_TABLES, type SyncTableConfig } from './localSchema';
 import { processPendingMembers } from './cloudMembers';
 import { sendSyncTelemetry } from './TelemetryReporter';
-import { saveHubCache } from '@/lib/api/hub-cache';
+import { retainHubCache, saveHubCache } from '@/lib/api/hub-cache';
 import { getErrorMessage } from '@/lib/utils/action-error';
 import { ensureSyncConflictsTable } from '@/lib/db/migrations/0012_sync_conflicts';
 
@@ -410,18 +410,26 @@ async function resolveContext(sb: SupabaseClient, accessToken: string, local: Lo
   // Porte de licence et contrôle de suspension administrative
   const { data: tenantData } = await sb
     .from('tenants')
-    .select('id, name, status, license_expires_at')
+    .select('id, name, status, license_expires_at, trial_ends_at, plans(name, max_users, max_devices)')
     .eq('id', cloudTenantId)
     .maybeSingle();
 
   if (tenantData) {
     try {
-      const { updateCachedLicenseStatus } = await import('@/lib/api/license');
+      const { updateCachedLicenseStatus, updateCachedPlanQuota } = await import('@/lib/api/license');
       updateCachedLicenseStatus(
         cloudTenantId,
         tenantData.status as any,
-        tenantData.license_expires_at
+        // ADR-0106 : une organisation à l'essai n'a pas de date de licence ; sans la fin d'essai, l'essai ne se
+        // terminait jamais sur le poste. Pour une organisation active, seule la date de licence compte.
+        licenceDeadline(tenantData as { status?: string | null; license_expires_at?: string | null; trial_ends_at?: string | null })
       );
+      // ADR-0105 : limites de la formule gardées sur le poste (refus d'un utilisateur de trop, même hors ligne).
+      const plan = (Array.isArray((tenantData as any).plans) ? (tenantData as any).plans[0] : (tenantData as any).plans) as
+        | { name?: string; max_users?: number; max_devices?: number }
+        | null
+        | undefined;
+      updateCachedPlanQuota(cloudTenantId, plan ? { planName: plan.name, maxUsers: plan.max_users, maxDevices: plan.max_devices } : null);
     } catch {
       // ignore
     }
@@ -446,11 +454,42 @@ async function resolveContext(sb: SupabaseClient, accessToken: string, local: Lo
     );
   }
 
+  await claimDeviceSeat(sb);
+
   // Ré-étiquetage de l'organisation locale vers l'organisation Cloud UNIQUEMENT au premier rattachement (organisation
   // Cloud créée à l'instant pour ce compte). Sinon, seules les lignes sans organisation sont complétées.
   reconcileLocalTenantId(cloudTenantId, provisionedNow ? previousLocalTenantId : null);
 
   return { userId: user.id, tenantId: cloudTenantId, role };
+}
+
+/**
+ * Quota de postes (ADR-0105) : le poste réserve sa place AVANT de synchroniser. Au-delà du quota de la formule,
+ * la synchronisation est refusée avec un message explicite (visible dans Paramètres > Système). Un Cloud sans la
+ * migration 20261228120000 (fonction absente) ne bloque rien : compatibilité ascendante.
+ */
+export async function claimDeviceSeat(sb: SupabaseClient): Promise<void> {
+  const { getDeviceInfo } = await import('@/lib/device/deviceId');
+  const device = getDeviceInfo();
+  const { data, error } = await sb.rpc('claim_device_seat', {
+    p_device_id: device.deviceId,
+    p_device_name: device.deviceName,
+    p_os: device.os,
+    p_app_version: device.appVersion,
+  });
+  if (error) {
+    const code = (error as { code?: string }).code;
+    if (code === 'PGRST202' || code === '42883') return; // fonction absente du Cloud : pas encore déployée
+    throw new Error(`Réservation du poste impossible : ${error.message}`);
+  }
+  const seat = (data || {}) as { allowed?: boolean; used?: number; max?: number | null; plan?: string | null };
+  if (seat.allowed === false) {
+    const plan = seat.plan ? ` de la formule « ${seat.plan} »` : '';
+    throw new Error(
+      `Quota de postes atteint (${seat.used ?? '?'}/${seat.max ?? '?'})${plan} : ce poste ne peut pas se synchroniser. ` +
+        'Libérez un poste depuis le Hub ou demandez une formule supérieure.'
+    );
+  }
 }
 
 /**
@@ -839,7 +878,16 @@ async function pullTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: str
 // ---------------------------------------------------------------------------
 // CANAL DESCENDANT HUB -> DESKTOP (Annonces & Drapeaux - Lot H / H1)
 // ---------------------------------------------------------------------------
-async function pullHubChannel(sb: SupabaseClient, tenantId: string, report: SyncReport): Promise<void> {
+/** Échéance à appliquer sur le poste : date de licence, ou fin d'essai pour une organisation à l'essai. */
+export function licenceDeadline(tenant: { status?: string | null; license_expires_at?: string | null; trial_ends_at?: string | null }): string | null {
+  return tenant.license_expires_at || (tenant.status === 'trial' ? tenant.trial_ends_at : null) || null;
+}
+
+/**
+ * Les annonces et drapeaux retirés dans le Hub (suspendus, supprimés, terminés) ne sont plus renvoyés par le Cloud :
+ * après une lecture réussie, le cache du poste est aligné sur la réponse, sinon ils restaient affichés pour toujours.
+ */
+export async function pullHubChannel(sb: SupabaseClient, tenantId: string, report: SyncReport): Promise<void> {
   try {
     const nowIso = new Date().toISOString();
     // 1. Annonces visibles pour ce tenant ou globales
@@ -851,10 +899,9 @@ async function pullHubChannel(sb: SupabaseClient, tenantId: string, report: Sync
       .lte('starts_at', nowIso);
 
     if (!annError && Array.isArray(announcements)) {
-      for (const ann of announcements) {
-        if (ann.ends_at && ann.ends_at < nowIso) continue;
-        saveHubCache('announcement', ann.id, ann);
-      }
+      const visible = announcements.filter((ann) => !(ann.ends_at && new Date(ann.ends_at).getTime() < Date.now()));
+      for (const ann of visible) saveHubCache('announcement', ann.id, ann);
+      retainHubCache('announcement', visible.map((ann) => String(ann.id)));
     }
 
     // 2. Drapeaux de fonctionnalités (tenant_flags)
@@ -867,6 +914,7 @@ async function pullHubChannel(sb: SupabaseClient, tenantId: string, report: Sync
       for (const flag of flags) {
         saveHubCache('flag', flag.flag_key, flag);
       }
+      retainHubCache('flag', flags.map((flag) => String(flag.flag_key)));
     }
   } catch (err: unknown) {
     report.errors.push(`pullHubChannel: ${getErrorMessage(err)}`);

@@ -141,6 +141,11 @@ export const Permissions = {
    * plus servi à l'opérateur tant que le périmètre des données envoyées n'est pas décidé.
    */
   useCopilot: (role: AppRole) => isAdmin(role),
+  /**
+   * Restaurer une sauvegarde du poste (ADR-0105, lot D) : administrateur seulement. La base courante est
+   * sauvegardée puis mise de côté, jamais supprimée.
+   */
+  restoreBackup: (role: AppRole) => isAdmin(role),
 } as const;
 
 /** Longueur minimale du motif d'annulation d'un paiement. */

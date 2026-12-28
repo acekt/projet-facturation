@@ -5,6 +5,7 @@ import { getSession } from '@/lib/api/auth';
 import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
 import type { ActionResponse } from '@/lib/types/api';
 import { Permissions } from '@/lib/permissions';
+import { findAuditCodes } from '@/lib/utils/auditFormatter';
 
 export async function getAuditLogs(limit?: number): Promise<ActionResponse<any[]>> {
   try {
@@ -33,7 +34,7 @@ export async function getAuditLogs(limit?: number): Promise<ActionResponse<any[]
     return { success: true, data: logs };
   } catch (error) {
     console.error('[Action getAuditLogs] Error:', error);
-    return { success: false, error: 'Failed to fetch logs' };
+    return { success: false, error: 'Le journal d\'audit n\'a pas pu être chargé.' };
   }
 }
 
@@ -58,9 +59,24 @@ export async function getPaginatedAuditLogs(
     const params: any[] = [...tf.params];
 
     if (search && search.trim() !== '') {
-      baseSql += ` AND (a.action LIKE ? OR a.entityType LIKE ? OR a.details LIKE ? OR COALESCE(a.userName, u.name, u.username, '') LIKE ?)`;
-      const likeQuery = `%${search.trim()}%`;
-      params.push(likeQuery, likeQuery, likeQuery, likeQuery);
+      const query = search.trim().slice(0, 200);
+      // « % » et « _ » saisis au clavier sont cherchés tels quels, pas comme des jokers.
+      const likeQuery = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
+      const codes = findAuditCodes(query);
+      const placeholders = (values: string[]) => values.map(() => '?').join(', ');
+      baseSql += ` AND (a.action LIKE ? ESCAPE '\\' OR a.entityType LIKE ? ESCAPE '\\' OR a.details LIKE ? ESCAPE '\\'
+        OR COALESCE(NULLIF(trim(a.userName), ''), u.name, u.username, 'Système') LIKE ? ESCAPE '\\'
+        OR strftime('%d/%m/%Y', datetime(replace(a.createdAt, 'T', ' '), '+1 hour')) LIKE ? ESCAPE '\\'`;
+      params.push(likeQuery, likeQuery, likeQuery, likeQuery, likeQuery);
+      if (codes.actions.length > 0) {
+        baseSql += ` OR upper(a.action) IN (${placeholders(codes.actions)})`;
+        params.push(...codes.actions);
+      }
+      if (codes.entities.length > 0) {
+        baseSql += ` OR lower(a.entityType) IN (${placeholders(codes.entities)})`;
+        params.push(...codes.entities);
+      }
+      baseSql += ')';
     }
 
     if (actionFilter && actionFilter !== 'ALL') {
@@ -75,6 +91,8 @@ export async function getPaginatedAuditLogs(
         baseSql += ` AND upper(a.action) = 'SHARE'`;
       } else if (act === 'LOGIN') {
         baseSql += ` AND (upper(a.action) LIKE 'LOGIN%' OR upper(a.action) LIKE 'USER_LOGIN%' OR upper(a.action) LIKE 'LOGOUT%' OR upper(a.action) LIKE 'USER_LOGOUT%' OR upper(a.action) = 'SUSPICIOUS_BRUTE_FORCE')`;
+      } else if (act === 'BACKUP') {
+        baseSql += ` AND (upper(a.action) = 'BACKUP' OR upper(a.action) LIKE 'RESTORE%')`;
       } else {
         baseSql += ` AND upper(a.action) = ?`;
         params.push(act);
@@ -112,6 +130,6 @@ export async function getPaginatedAuditLogs(
     return { success: true, data: { logs, totalCount } };
   } catch (error) {
     console.error('[Action getPaginatedAuditLogs] Error:', error);
-    return { success: false, error: 'Failed to fetch logs' };
+    return { success: false, error: 'Le journal d\'audit n\'a pas pu être chargé.' };
   }
 }

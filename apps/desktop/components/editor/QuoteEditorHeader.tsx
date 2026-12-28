@@ -22,7 +22,7 @@ export function QuoteEditorHeader({ editingId, status, docNumber, onBackSafe }: 
         <div>
           <div className="flex items-center gap-3 flex-wrap">
             <h1 className="text-2xl font-bold text-foreground tracking-tight">
-              {editingId ? "Modifier le Devis" : "Nouveau Devis"}
+              {status === "CONVERTI" ? "Devis converti (lecture seule)" : editingId ? "Modifier le devis" : "Nouveau devis"}
             </h1>
             {docNumber && (
               <span className="px-2.5 py-0.5 rounded-md bg-primary/10 border border-primary/20 text-primary font-mono text-xs font-bold">
@@ -30,15 +30,12 @@ export function QuoteEditorHeader({ editingId, status, docNumber, onBackSafe }: 
               </span>
             )}
           </div>
-          <p className="text-muted-foreground mt-1">Créez une proposition commerciale professionnelle conforme OHADA</p>
+          <p className="text-sm text-muted-foreground mt-1">
+            {status === "CONVERTI"
+              ? "Ce devis a donné lieu à une facture : il ne peut plus être modifié."
+              : "Proposition commerciale, convertible en facture une fois acceptée"}
+          </p>
         </div>
-      </div>
-      <div className="flex items-center gap-3">
-        {status === "CONVERTI" && (
-          <div className="px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 text-sm font-semibold">
-            Devis Converti (Lecture seule)
-          </div>
-        )}
       </div>
     </div>
   );

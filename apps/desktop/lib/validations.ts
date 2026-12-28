@@ -1,15 +1,24 @@
 import * as z from "zod";
+import { isValidPhone } from '@/lib/utils/contact';
+import { getLocalTodayIso } from '@/lib/utils';
+
+/**
+ * Argent reçu ou versé : la date ne peut pas être dans le futur (ADR-0106), comme pour une facture. Un règlement daté
+ * du surlendemain soldait déjà la facture, et son remboursement pouvait être inscrit avant l'encaissement.
+ */
+const isNotFutureDay = (iso: string) => iso <= getLocalTodayIso();
+const FUTURE_DAY_MESSAGE = "Cette date est dans le futur : inscrivez l'opération le jour où l'argent est reçu ou versé.";
 
 // ============================================================================
 // CLIENT SCHEMAS
 // ============================================================================
 
 export const clientSchema = z.object({
-  name: z.string()
+  name: z.string().trim()
     .min(1, "Le nom est requis")
     .max(255, "Le nom ne peut pas dépasser 255 caractères"),
   email: z.union([
-    z.string().email("Adresse email invalide").max(255),
+    z.string().email("Adresse e-mail invalide").max(255),
     z.literal(""),
   ]).optional().nullable(),
   phone: z.string({
@@ -17,7 +26,7 @@ export const clientSchema = z.object({
   })
     .min(1, "Le numéro de téléphone est requis")
     .max(255, "Le numéro de téléphone ne peut pas dépasser 255 caractères")
-    .refine(val => /^(\+?[0-9\s-]{6,25})$/.test(val.trim()), "Numéro de téléphone invalide (ex: +241 01 02 03 04 ou 074000000)"),
+    .refine(val => isValidPhone(val), "Numéro de téléphone invalide (ex: +241 01 02 03 04 ou 074000000)"),
   address: z.string()
     .max(1000, "L'adresse ne peut pas dépasser 1000 caractères")
     .optional()
@@ -34,17 +43,17 @@ export const clientSchema = z.object({
 });
 
 export const clientUpdateSchema = z.object({
-  name: z.string()
+  name: z.string().trim()
     .min(1, "Le nom est requis")
     .max(255, "Le nom ne peut pas dépasser 255 caractères"),
   email: z.union([
-    z.string().email("Adresse email invalide").max(255),
+    z.string().email("Adresse e-mail invalide").max(255),
     z.literal(""),
   ]).optional().nullable(),
   phone: z.string()
     .min(1, "Le numéro de téléphone ne peut pas être vide")
     .max(255, "Le numéro de téléphone ne peut pas dépasser 255 caractères")
-    .refine(val => /^(\+?[0-9\s-]{6,25})$/.test(val.trim()), "Numéro de téléphone invalide")
+    .refine(val => isValidPhone(val), "Numéro de téléphone invalide")
     .optional(),
   address: z.string()
     .max(1000, "L'adresse ne peut pas dépasser 1000 caractères")
@@ -99,7 +108,7 @@ export const invoiceSchema = z.object({
     .min(1, "Le nom du client est requis")
     .max(255, "Le nom du client ne peut pas dépasser 255 caractères"),
   clientEmail: z.union([
-    z.string().email("Adresse email invalide").max(255, "L'email ne peut pas dépasser 255 caractères"),
+    z.string().email("Adresse e-mail invalide").max(255, "L'e-mail ne peut pas dépasser 255 caractères"),
     z.literal(""),
   ]).optional().nullable(),
   // XAF RULE: discount must be a non-negative integer (absolute amount, no decimals).
@@ -139,7 +148,7 @@ export const quoteSchema = z.object({
     .min(1, "Le nom du client est requis")
     .max(255, "Le nom du client ne peut pas dépasser 255 caractères"),
   clientEmail: z.union([
-    z.string().email("Adresse email invalide").max(255, "L'email ne peut pas dépasser 255 caractères"),
+    z.string().email("Adresse e-mail invalide").max(255, "L'e-mail ne peut pas dépasser 255 caractères"),
     z.literal(""),
   ]).optional().nullable(),
   // XAF RULE: discount must be a non-negative integer (absolute amount, no decimals).
@@ -182,7 +191,7 @@ export const settingsSchema = z.object({
   address: z.string({ invalid_type_error: "Format invalide" }).max(1000, "L'adresse ne peut pas dépasser 1000 caractères").nullable().optional(),
   email: z.union([
     z.literal(""),
-    z.string().email("Adresse email invalide").max(255, "L'email ne peut pas dépasser 255 caractères")
+    z.string().email("Adresse e-mail invalide").max(255, "L'e-mail ne peut pas dépasser 255 caractères")
   ]).optional().nullable(),
   phone: z.string({ invalid_type_error: "Format invalide" }).max(255, "Le téléphone ne peut pas dépasser 255 caractères").nullable().optional(),
   bankName: z.string({ invalid_type_error: "Format invalide" }).max(255, "Le nom de la banque ne peut pas dépasser 255 caractères").nullable().optional(),
@@ -240,9 +249,9 @@ export const settingsSchema = z.object({
 });
 
 export const sendDocumentEmailSchema = z.object({
-  to: z.string().email("Veuillez saisir une adresse email destinataire valide"),
-  cc: z.union([z.literal(""), z.string().email("Adresse email en copie (CC) invalide")]).optional().nullable(),
-  subject: z.string().min(1, "L'objet de l'email est requis").max(255),
+  to: z.string().email("Veuillez saisir une adresse e-mail destinataire valide"),
+  cc: z.union([z.literal(""), z.string().email("Adresse e-mail en copie (CC) invalide")]).optional().nullable(),
+  subject: z.string().min(1, "L'objet de l'e-mail est requis").max(255),
   textBody: z.string().min(1, "Le message est requis"),
   htmlBody: z.string().optional().nullable(),
   pdfBase64: z.string().optional().nullable(),
@@ -265,7 +274,7 @@ export const smtpTestSchema = z.object({
 // ============================================================================
 
 export const serviceSchema = z.object({
-  name: z.string()
+  name: z.string().trim()
     .min(1, "Le nom est requis")
     .max(255, "Le nom ne peut pas dépasser 255 caractères"),
   description: z.string()
@@ -289,7 +298,7 @@ export const serviceSchema = z.object({
 });
 
 export const serviceUpdateSchema = z.object({
-  name: z.string()
+  name: z.string().trim()
     .min(1, "Le nom est requis")
     .max(255, "Le nom ne peut pas dépasser 255 caractères"),
   description: z.string()
@@ -345,14 +354,18 @@ export const userCreateSchema = z.object({
     required_error: "Le nom complet est requis",
     invalid_type_error: "Le nom doit être une chaîne de caractères",
   })
+    .trim()
+    .min(1, "Indiquez le nom complet.")
     .min(2, "Le nom doit contenir au moins 2 caractères")
     .max(255, "Le nom ne peut pas dépasser 255 caractères"),
   email: z.string({
-    required_error: "L'adresse email est requise",
-    invalid_type_error: "L'email doit être une chaîne de caractères",
+    required_error: "L'adresse e-mail est requise",
+    invalid_type_error: "L'e-mail doit être une chaîne de caractères",
   })
-    .email("Adresse email invalide")
-    .max(255, "L'email ne peut pas dépasser 255 caractères"),
+    .trim()
+    .min(1, "Indiquez l'adresse e-mail.")
+    .email("Adresse e-mail invalide")
+    .max(255, "L'e-mail ne peut pas dépasser 255 caractères"),
   username: z.string({
     required_error: "L'identifiant est requis",
     invalid_type_error: "L'identifiant doit être une chaîne de caractères",
@@ -388,20 +401,24 @@ export const userUpdateSchema = z.object({
     required_error: "Le nom complet est requis",
     invalid_type_error: "Le nom doit être une chaîne de caractères",
   })
+    .trim()
+    .min(1, "Indiquez le nom complet.")
     .min(2, "Le nom doit contenir au moins 2 caractères")
-    .max(255, "Le nom ne peut pas dépasser 255 caractères"),
+    .max(255, "Le nom ne peut pas dépasser 255 caractères")
+    // Absent = inchangé : désactiver un compte ou réinitialiser un mot de passe n'envoie que ce champ (ADR-0106).
+    .optional(),
   email: z.string({
-    invalid_type_error: "L'email doit être une chaîne de caractères",
+    invalid_type_error: "L'e-mail doit être une chaîne de caractères",
   })
-    .email("Adresse email invalide")
-    .max(255, "L'email ne peut pas dépasser 255 caractères")
+    .email("Adresse e-mail invalide")
+    .max(255, "L'e-mail ne peut pas dépasser 255 caractères")
     .optional()
     .nullable()
     .or(z.literal('')),
   role: z.enum(['admin', 'user'], {
     required_error: "Le rôle est requis",
     invalid_type_error: "Rôle invalide ('admin' ou 'user')",
-  }),
+  }).optional(),
   password: z.string({
     invalid_type_error: "Le mot de passe doit être une chaîne de caractères",
   })
@@ -435,7 +452,7 @@ export const paymentCreateSchema = z.object({
   paymentMethod: z.string()
     .min(1, "La méthode de paiement est requise")
     .max(255, "La méthode de paiement ne peut pas dépasser 255 caractères"),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Format de date invalide (YYYY-MM-DD)"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Indiquez une date valide.").refine(isNotFutureDay, FUTURE_DAY_MESSAGE),
   reference: z.string()
     .max(255, "La référence ne peut pas dépasser 255 caractères")
     .nullable()
@@ -467,6 +484,8 @@ export const creditNoteCreateSchema = z.object({
   applyCss: z.boolean().optional(),
   applyTps: z.boolean().optional(),
   applyTva: z.boolean().optional(),
+  // ADR-0106 : `false` pour une remise ou une erreur de prix (aucune marchandise ne revient en stock).
+  restock: z.boolean().optional(),
 });
 
 // ============================================================================
@@ -512,7 +531,7 @@ export const companySetupSchema = z.object({
   companyPhone: z.string().max(255).nullable().optional(),
   companyEmail: z.union([
     z.literal(""),
-    z.string().email("Email d'entreprise invalide").max(255)
+    z.string().email("Adresse e-mail de l'entreprise invalide").max(255)
   ]).optional().nullable(),
   logo: z.string().max(2 * 1024 * 1024, "Le logo est trop volumineux (max 2 Mo)").nullable().optional(),
 
@@ -541,8 +560,8 @@ export const adminSetupSchema = z.object({
     .min(2, "Le nom doit contenir au moins 2 caractères")
     .max(255),
   username: z.string().min(2, "L'identifiant doit contenir au moins 2 caractères").max(255).optional().nullable(),
-  email: z.string({ required_error: "L'adresse email est requise" })
-    .email("Adresse email administrateur invalide")
+  email: z.string({ required_error: "L'adresse e-mail est requise" })
+    .email("Adresse e-mail administrateur invalide")
     .max(255),
   password: z.string({ required_error: "Le mot de passe est requis" })
     .min(8, "Le mot de passe doit comporter au moins 8 caractères")
@@ -562,12 +581,16 @@ export const setupSchema = z.object({
 
 // --- Grand livre ---
 export const ledgerEntryCreateSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Format de date invalide (YYYY-MM-DD)"),
-  type: z.enum(["IN", "OUT"], { required_error: "Le type (IN/OUT) est requis" }),
-  category: z.string().min(1, "La catégorie est requise").max(255),
-  description: z.string().min(1, "La description est requise").max(1000),
-  amount: z.number().int("Le montant doit être un entier en XAF (pas de décimales)").min(0, "Le montant doit être supérieur ou égal à 0"),
-  paymentMethod: z.string().min(1, "La méthode de paiement est requise").max(255),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Indiquez une date valide.").refine((iso) => {
+    // « 2026-02-31 » a la bonne forme mais n'existe pas : SQLite la rangerait hors de tous les mois.
+    const parsed = new Date(`${iso}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === iso;
+  }, "Cette date n'existe pas.").refine(isNotFutureDay, FUTURE_DAY_MESSAGE),
+  type: z.enum(["IN", "OUT"], { required_error: "Indiquez s'il s'agit d'une recette ou d'une dépense." }),
+  category: z.string().trim().min(1, "Choisissez une catégorie.").max(255),
+  description: z.string().trim().min(1, "Décrivez l'opération.").max(1000, "Ce texte est trop long (1 000 caractères au maximum)."),
+  amount: z.number().int("Le montant est un nombre entier de FCFA.").positive("Le montant doit être supérieur à 0."),
+  paymentMethod: z.string().trim().min(1, "Choisissez un mode de règlement.").max(255),
   reference: z.string().max(255).optional().nullable(),
   counterparty: z.string().max(255).optional().nullable(),
   proofImage: z.string().max(5 * 1024 * 1024, "L'image justificative est trop volumineuse (max 5 Mo)").optional().nullable(),

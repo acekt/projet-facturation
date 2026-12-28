@@ -29,6 +29,8 @@ import { ShareDocumentModal } from "@/components/features/share/ShareDocumentMod
 import { Button } from "@workspace/ui/components/button"
 import { DocumentA4 } from "@/components/document-a4"
 import { printElement, buildPrintHtml } from "@/lib/electron-print"
+import { buildDocumentPdfFilename, type PdfDocumentType } from "@/lib/utils/document-pdf"
+import { displayDocumentNumber } from "@/lib/utils/document-number"
 import { toast } from "sonner"
 import type { DocumentA4Props } from "@/components/document-a4"
 
@@ -64,13 +66,19 @@ export function FullScreenDocumentViewer({
   const [shareModalOpen, setShareModalOpen] = React.useState(false)
 
   const viewerRef = React.useRef<HTMLDivElement>(null)
+  const docNumber = (docProps.data as { number?: string } | null | undefined)?.number
+
+  const docStatus = String((docProps.data as { status?: string } | null | undefined)?.status ?? "").toUpperCase()
+  const canShare = !["DRAFT", "BROUILLON", "CANCELLED", "ANNULEE", "ANNULE"].includes(docStatus)
 
   // ── Fermeture par Échap ─────────────────────────────────────────────────
   React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    // Échap ferme d'abord la fenêtre de partage ouverte par-dessus, pas l'aperçu en même temps.
+    if (shareModalOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, shareModalOpen])
 
   // ── Fit-to-Screen : ResizeObserver sur la zone de lecture ───────────────
   React.useEffect(() => {
@@ -116,7 +124,7 @@ export function FullScreenDocumentViewer({
                       ?? document.getElementById('printable-a4-document')
 
     if (!element) {
-      toast.error('Erreur : conteneur #printable-a4-document introuvable.')
+      toast.error("L'aperçu du document n'est pas prêt. Fermez-le puis rouvrez-le.")
       return
     }
 
@@ -133,19 +141,13 @@ export function FullScreenDocumentViewer({
       const contentHtml = element.outerHTML
       const htmlDoc = buildPrintHtml(contentHtml, /* includePrintScript */ false)
 
-      const rawDocNumber = String((docProps.data as any)?.number ?? 'document')
-      const docNumber = rawDocNumber.replace(/-[0-9A-Fa-f]{4}$/i, '')
-      const typePrefix = docProps.type === 'facture' ? 'FACTURE'
-                        : docProps.type === 'devis'   ? 'DEVIS'
-                        : 'AVOIR'
-      const filename = defaultFilename
-        ?? `${typePrefix}_${docNumber.replace(/\//g, '-').replace(/\s+/g, '_')}.pdf`
+      const filename = defaultFilename ?? buildDocumentPdfFilename(docProps.type as PdfDocumentType, docNumber)
 
       try {
         const result = await window.electron.exportPDF(htmlDoc, filename)
 
         if (result.saved) {
-          toast.success('PDF enregistré avec succès !', {
+          toast.success('PDF enregistré', {
             id: toastId,
             description: result.filePath
               ? `Fichier : ${result.filePath.split(/[\\/]/).pop()}`
@@ -157,7 +159,7 @@ export function FullScreenDocumentViewer({
         }
       } catch (err: unknown) {
         console.error('[FullScreenViewer] IPC exportPDF error:', err)
-        toast.error(`Échec critique de l'export: ${getErrorMessage(err, 'Erreur inconnue')}`, { id: toastId })
+        toast.error("Le PDF n'a pas pu être enregistré.", { id: toastId, description: getErrorMessage(err, 'Erreur inconnue') })
       }
 
     } catch (err) {
@@ -172,13 +174,16 @@ export function FullScreenDocumentViewer({
   }
 
   // ── Titre affiché dans la topbar ─────────────────────────────────────────
-  const cleanedHeaderNum = String((docProps.data as any)?.number ?? '').replace(/-[0-9A-Fa-f]{4}$/i, '')
-  const displayTitle = title
-    ? title.replace(/-[0-9A-Fa-f]{4}\b/gi, '')
-    : `${docProps.type === 'facture' ? 'Facture' : docProps.type === 'devis' ? 'Devis' : 'Avoir'} — ${cleanedHeaderNum}`
+  const typeLabel = docProps.type === 'facture' ? 'Facture' : docProps.type === 'devis' ? 'Devis' : 'Avoir'
+  const displayTitle = title ?? `${typeLabel} N° ${displayDocumentNumber(docNumber)}`
 
   return (
-    <div className="fixed inset-0 z-[100] w-screen h-screen bg-gray-200 flex flex-col">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={displayTitle}
+      className="fixed inset-0 z-[100] w-screen h-screen bg-gray-200 flex flex-col"
+    >
 
       {/* ── TOPBAR ─────────────────────────────────────────────────────── */}
       <div className="h-14 flex-none flex items-center justify-between px-4 bg-white border-b border-gray-200 shadow-sm no-print">
@@ -187,6 +192,7 @@ export function FullScreenDocumentViewer({
         <Button
           variant="ghost"
           size="sm"
+          autoFocus
           onClick={onClose}
           className="gap-2 text-slate-600 hover:text-slate-900 hover:bg-gray-100"
         >
@@ -206,6 +212,9 @@ export function FullScreenDocumentViewer({
               variant="ghost"
               size="icon"
               className="w-7 h-7 hover:bg-white text-slate-500 hover:text-slate-900"
+              aria-label="Réduire l'aperçu"
+              title="Réduire"
+              disabled={zoomLevel <= 0.5}
               onClick={() => setZoomLevel(prev => Math.max(0.5, prev - 0.25))}
             >
               <ZoomOut className="w-3.5 h-3.5" />
@@ -223,6 +232,9 @@ export function FullScreenDocumentViewer({
               variant="ghost"
               size="icon"
               className="w-7 h-7 hover:bg-white text-slate-500 hover:text-slate-900"
+              aria-label="Agrandir l'aperçu"
+              title="Agrandir"
+              disabled={zoomLevel >= 3}
               onClick={() => setZoomLevel(prev => Math.min(3, prev + 0.25))}
             >
               <ZoomIn className="w-3.5 h-3.5" />
@@ -233,17 +245,19 @@ export function FullScreenDocumentViewer({
         {/* Droite : Actions */}
         <div className="flex items-center gap-2">
 
-          {/* Bouton Partager */}
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={isPrinting || isExporting}
-            onClick={() => setShareModalOpen(true)}
-            className="gap-2 border-slate-200 text-slate-700 hover:bg-gray-50"
-          >
-            <Send className="w-4 h-4 text-primary" />
-            <span className="hidden sm:inline">Partager</span>
-          </Button>
+          {/* Bouton Partager : ni brouillon ni document annulé, comme dans le menu des listes */}
+          {canShare && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isPrinting || isExporting}
+              onClick={() => setShareModalOpen(true)}
+              className="gap-2 border-slate-200 text-slate-700 hover:bg-gray-50"
+            >
+              <Send className="w-4 h-4 text-primary" />
+              <span className="hidden sm:inline">Envoyer au client</span>
+            </Button>
+          )}
 
           {/* Bouton Imprimer */}
           <Button
@@ -258,7 +272,7 @@ export function FullScreenDocumentViewer({
               : <Printer className="w-4 h-4" />
             }
             <span className="hidden sm:inline">
-              {isPrinting ? 'En cours...' : 'Imprimer'}
+              {isPrinting ? 'Impression…' : 'Imprimer'}
             </span>
           </Button>
 
@@ -267,14 +281,14 @@ export function FullScreenDocumentViewer({
             size="sm"
             disabled={isExporting || isPrinting}
             onClick={handleExportPDF}
-            className="gap-2 bg-[#1e3a5f] hover:bg-[#16305a] text-white disabled:opacity-60"
+            className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground disabled:opacity-60"
           >
             {isExporting
               ? <Loader2 className="w-4 h-4 animate-spin" />
               : <Download className="w-4 h-4" />
             }
             <span className="hidden sm:inline">
-              {isExporting ? 'Génération...' : 'Télécharger PDF'}
+              {isExporting ? 'Génération…' : 'Télécharger PDF'}
             </span>
           </Button>
 

@@ -54,6 +54,7 @@ vi.mock('@/app/actions/invoice.actions', () => ({
   getInvoiceById: (...args: any[]) => getInvoiceByIdMock(...args),
   createInvoice: vi.fn().mockResolvedValue({ success: true, data: {} }),
   updateInvoice: (...args: any[]) => updateInvoiceMock(...args),
+  getProvisionalInvoiceNumber: vi.fn().mockResolvedValue({ success: true, data: 'FAC-2026-0001' }),
 }));
 
 const getUsersMock = vi.fn();
@@ -240,7 +241,7 @@ describe('Pré-remplissage immédiat et conservation en mode édition (Documents
     expect(screen.getByDisplayValue('Contrat Fibre Optique')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Validité 30 jours ferme')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Sélectionner une prestation' })).toHaveTextContent('Déploiement Fibre');
-    expect(screen.getByDisplayValue('250000')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('250 000')).toBeInTheDocument();
 
     const subjectInput = screen.getByDisplayValue('Contrat Fibre Optique') as HTMLInputElement;
     fireEvent.change(subjectInput, { target: { value: 'Contrat Fibre Modifié par Utilisateur' } });
@@ -269,7 +270,7 @@ describe('Pré-remplissage immédiat et conservation en mode édition (Documents
 
     const { rerender } = render(<InvoiceEditor onBack={() => {}} editingId="inv-draft-1" />);
 
-    expect(screen.getByText('Modifier le Brouillon de Facture')).toBeInTheDocument();
+    expect(screen.getByText('Modifier le brouillon de facture')).toBeInTheDocument();
     expect(screen.getByText('N° FAC-077/GM/2026')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Facturation Fibre Phase 1')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Paiement par virement uniquement')).toBeInTheDocument();
@@ -285,7 +286,7 @@ describe('Pré-remplissage immédiat et conservation en mode édition (Documents
     });
     expect(screen.getByDisplayValue('Facturation Fibre Corrigée')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('Enregistrer les modifications (Brouillon)'));
+    fireEvent.click(screen.getByText('Enregistrer le brouillon'));
     await waitFor(() => {
       expect(updateInvoiceMock).toHaveBeenCalledWith(
         'inv-draft-1',
@@ -331,7 +332,7 @@ describe('Pré-remplissage immédiat et conservation en mode édition (Documents
 
     const firstDialog = await screen.findByRole('dialog');
     expect(within(firstDialog).getByDisplayValue('Déploiement Fibre')).toBeInTheDocument();
-    expect(within(firstDialog).getByDisplayValue('250000')).toBeInTheDocument();
+    expect(within(firstDialog).getByDisplayValue('250 000')).toBeInTheDocument();
     expect(within(firstDialog).getByDisplayValue('Installation complète')).toBeInTheDocument();
     expect(within(firstDialog).getByDisplayValue('Câble Optique 100m')).toBeInTheDocument();
     expect(within(firstDialog).getByDisplayValue('12')).toBeInTheDocument();
@@ -380,7 +381,7 @@ describe('Pré-remplissage immédiat et conservation en mode édition (Documents
     expect(screen.getByDisplayValue('Jean Opérateur Modifié')).toBeInTheDocument();
   });
 
-  it('ServiceFormDialog bloque le scroll horizontal et aligne la liste Unité vers l’intérieur (right-0)', () => {
+  it('ServiceFormDialog bloque le scroll horizontal et affiche la liste des unités hors de la fenêtre défilante (jamais coupée)', () => {
     render(
       <ServiceFormDialog
         isOpen={true}
@@ -411,8 +412,8 @@ describe('Pré-remplissage immédiat et conservation en mode édition (Documents
     fireEvent.click(unitTrigger);
 
     const addUnitInput = screen.getByPlaceholderText('Nouvelle unité...');
-    const dropdownContainer = addUnitInput.closest('.absolute');
-    expect(dropdownContainer?.className).toContain('right-0');
-    expect(dropdownContainer?.className).not.toContain('left-0');
+    // Avant : une liste `absolute` à l'intérieur de la fenêtre, coupée par son défilement (ADR-0106).
+    expect(dialog.contains(addUnitInput)).toBe(false);
+    expect(addUnitInput.closest('[data-radix-popper-content-wrapper]')).toBeTruthy();
   });
 });

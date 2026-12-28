@@ -27,6 +27,11 @@ export interface SettingsSlice {
   toggleNotificationRead: (id: string) => void;
   markAllNotificationsRead: (ids: string[]) => void;
   resetNotificationsReadState: () => void;
+  /**
+   * Oublie les alertes lues qui n'existent plus (ADR-0106). Sans cela, un article lu une fois en rupture n'était plus
+   * jamais signalé, même après un réapprovisionnement suivi d'une nouvelle rupture.
+   */
+  pruneReadNotifications: (activeIds: string[]) => void;
 }
 
 /** Met à jour la vue de travail ET la liste enregistrée de l'utilisateur courant. */
@@ -45,9 +50,9 @@ export const createSettingsSlice: StateCreator<SettingsSlice, [], [], SettingsSl
   viewFormat: {
     quotes: "table",
     invoices: "table",
-    clients: "block",
-    services: "block",
-    creditNotes: "horizontal",
+    clients: "table",
+    services: "table",
+    creditNotes: "table",
   },
   readNotificationIds: [],
   readNotificationIdsByUser: {},
@@ -97,4 +102,11 @@ export const createSettingsSlice: StateCreator<SettingsSlice, [], [], SettingsSl
     set((state) => withReadIds(state, Array.from(new Set([...state.readNotificationIds, ...ids])))),
 
   resetNotificationsReadState: () => set((state) => withReadIds(state, [])),
+
+  pruneReadNotifications: (activeIds) =>
+    set((state) => {
+      const active = new Set(activeIds);
+      const next = state.readNotificationIds.filter((id) => active.has(id));
+      return next.length === state.readNotificationIds.length ? {} : withReadIds(state, next);
+    }),
 });

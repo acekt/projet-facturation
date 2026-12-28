@@ -24,7 +24,10 @@ describe('DocumentA4 & PDF Single-Page & HD Base64 Logo', () => {
     expect(fullHtml).toContain('size: A4 portrait;');
     expect(fullHtml).toContain('margin: 0;');
     expect(fullHtml).toContain('min-height: 296mm !important;');
-    expect(fullHtml).toContain('max-height: 296.5mm !important;');
+    // Une page au minimum, sans hauteur maximale (ADR-0106) : bloquée à 296,5 mm, une facture de plus d'une page
+    // perdait ses dernières lignes et son total à l'impression.
+    expect(fullHtml).not.toContain('max-height: 296.5mm');
+    expect(fullHtml).toContain('max-height: none !important;');
   });
 
   it('3. Pad rows logic strictly eliminates artificial empty rows when items exist', () => {

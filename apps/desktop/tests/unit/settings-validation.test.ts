@@ -42,7 +42,7 @@ describe('Settings Schema Validation', () => {
     const result = settingsSchema.safeParse({ ...validSettings, email: "not-an-email" });
     expect(result.success).toBe(false);
     if (!result.success) {
-      expect(result.error.flatten().fieldErrors.email).toContain("Adresse email invalide");
+      expect(result.error.flatten().fieldErrors.email).toContain("Adresse e-mail invalide");
     }
   });
 

@@ -1,9 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { motion } from 'framer-motion';
 import { Input } from '@workspace/ui/components/input';
-import { Label } from '@workspace/ui/components/label';
 import {
   Select,
   SelectContent,
@@ -11,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@workspace/ui/components/select';
-import { Info, Landmark, CreditCard } from 'lucide-react';
+import { FieldRow } from '@/components/features/common/FieldRow';
 import { GABONESE_BANKS, PAYMENT_MODES } from '@/lib/constants/company';
 import { useSetupWizard } from '../hooks/useSetupWizard';
 
@@ -19,12 +17,13 @@ interface StepBankProps {
   wizard: ReturnType<typeof useSetupWizard>;
 }
 
+const FIELD_CLASS = 'bg-secondary/50 border-border';
+
 export function StepBank({ wizard }: StepBankProps) {
   const {
     bankName,
     setBankName,
     isCustomBank,
-    setIsCustomBank,
     customBankValue,
     setCustomBankValue,
     handleSelectBank,
@@ -38,124 +37,128 @@ export function StepBank({ wizard }: StepBankProps) {
     setIban,
     paymentMode,
     setPaymentMode,
+    errors,
+    clearError,
   } = wizard;
 
   return (
-    <div className="space-y-4">
-      <div className="bg-secondary/40 border border-border rounded-xl p-3 flex items-center gap-2.5 text-xs text-muted-foreground">
-        <Info className="w-4 h-4 text-primary shrink-0" />
-        <span>Facilitez le virement de vos clients en affichant votre RIB au pied de chaque document officiel.</span>
-      </div>
+    <div className="space-y-5">
+      <p className="text-sm text-muted-foreground">
+        Facultatif. Ces coordonnées sont imprimées en pied de page de vos documents, pour les règlements par virement.
+      </p>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {/* Établissement Bancaire avec Sélecteur Banques Gabonaises */}
-        <div className="space-y-1.5 sm:col-span-2">
-          <Label className="text-xs font-bold flex items-center gap-1.5">
-            <Landmark className="w-3.5 h-3.5 text-primary" />
-            <span>Établissement bancaire</span>
-          </Label>
-          <Select
-            value={isCustomBank ? 'Autre' : bankName}
-            onValueChange={(val) => handleSelectBank(val)}
-          >
-            <SelectTrigger className="bg-secondary/50 border-border text-xs h-10 w-full">
-              <SelectValue placeholder="Sélectionner une banque..." />
-            </SelectTrigger>
-            <SelectContent className="bg-card border-border">
-              {GABONESE_BANKS.map((b) => (
-                <SelectItem key={b.name} value={b.name} className="text-xs">
-                  {b.name} ({b.swift})
-                </SelectItem>
-              ))}
-              <SelectItem value="Autre" className="text-xs">
-                Autre établissement bancaire...
-              </SelectItem>
-            </SelectContent>
-          </Select>
-
-          {isCustomBank && (
-            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}>
-              <Input
-                type="text"
-                value={customBankValue}
-                onChange={(e) => {
-                  setCustomBankValue(e.target.value);
-                  setBankName(e.target.value);
-                }}
-                placeholder="Préciser le nom de votre banque..."
-                className="bg-secondary/50 border-border text-xs mt-2 h-10"
-                autoFocus
-              />
-            </motion.div>
+        <FieldRow id="bank-name" label="Banque" error={errors.bankName} className="sm:col-span-2">
+          {(aria) => (
+            <>
+              <Select value={isCustomBank ? 'Autre' : bankName} onValueChange={handleSelectBank}>
+                <SelectTrigger {...(isCustomBank ? { 'aria-label': 'Banque' } : aria)} className={`w-full ${FIELD_CLASS}`}>
+                  <SelectValue placeholder="Choisir la banque" />
+                </SelectTrigger>
+                <SelectContent className="bg-card border-border">
+                  {GABONESE_BANKS.map((b) => (
+                    <SelectItem key={b.name} value={b.name}>
+                      {b.name} ({b.swift})
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="Autre">Autre banque</SelectItem>
+                </SelectContent>
+              </Select>
+              {isCustomBank && (
+                <Input
+                  {...aria}
+                  value={customBankValue}
+                  onChange={(e) => {
+                    setCustomBankValue(e.target.value);
+                    setBankName(e.target.value);
+                    clearError('bankName');
+                  }}
+                  placeholder="Nom de la banque"
+                  maxLength={255}
+                  className={FIELD_CLASS}
+                  autoFocus
+                />
+              )}
+            </>
           )}
-        </div>
+        </FieldRow>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="bank-agency" className="text-xs font-medium">Agence</Label>
-          <Input
-            id="bank-agency"
-            type="text"
-            value={bankAgency}
-            onChange={(e) => setBankAgency(e.target.value)}
-            placeholder="Agence bancaire et ville de domiciliation"
-            className="bg-secondary/50 border-border text-xs h-10"
-          />
-        </div>
+        <FieldRow id="bank-agency" label="Agence" error={errors.bankAgency}>
+          {(aria) => (
+            <Input
+              {...aria}
+              value={bankAgency}
+              onChange={(e) => {
+                setBankAgency(e.target.value);
+                clearError('bankAgency');
+              }}
+              placeholder="Agence et ville"
+              maxLength={255}
+              className={FIELD_CLASS}
+            />
+          )}
+        </FieldRow>
+        <FieldRow id="payment-mode" label="Mode de règlement préféré">
+          {(aria) => (
+            <Select value={paymentMode} onValueChange={setPaymentMode}>
+              <SelectTrigger {...aria} className={`w-full ${FIELD_CLASS}`}>
+                <SelectValue placeholder="Choisir un mode" />
+              </SelectTrigger>
+              <SelectContent className="bg-card border-border">
+                {PAYMENT_MODES.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {m}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </FieldRow>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="payment-mode" className="text-xs font-medium flex items-center gap-1.5">
-            <CreditCard className="w-3.5 h-3.5 text-primary" />
-            <span>Mode de règlement favori par défaut</span>
-          </Label>
-          <Select value={paymentMode} onValueChange={(val) => setPaymentMode(val)}>
-            <SelectTrigger id="payment-mode" className="bg-secondary/50 border-border text-xs h-10 w-full">
-              <SelectValue placeholder="Sélectionner un mode..." />
-            </SelectTrigger>
-            <SelectContent className="bg-card border-border">
-              {PAYMENT_MODES.map((m) => (
-                <SelectItem key={m} value={m} className="text-xs">
-                  {m}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="bank-account" className="text-xs font-medium">Numéro de Compte</Label>
-          <Input
-            id="bank-account"
-            type="text"
-            value={accountNumber}
-            onChange={(e) => setAccountNumber(e.target.value)}
-            placeholder="Code banque, guichet, numéro de compte et clé"
-            className="bg-secondary/50 border-border font-mono uppercase text-xs h-10"
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="bank-swift" className="text-xs font-medium">Code SWIFT / BIC</Label>
-          <Input
-            id="bank-swift"
-            type="text"
-            value={swiftCode}
-            onChange={(e) => setSwiftCode(e.target.value.toUpperCase())}
-            placeholder="Code SWIFT / BIC (8 ou 11 caractères)"
-            className="bg-secondary/50 border-border font-mono uppercase text-xs h-10"
-          />
-        </div>
-
-        <div className="sm:col-span-2 space-y-1.5">
-          <Label htmlFor="bank-iban" className="text-xs font-medium">IBAN / Clé RIB</Label>
-          <Input
-            id="bank-iban"
-            type="text"
-            value={iban}
-            onChange={(e) => setIban(e.target.value.toUpperCase())}
-            placeholder="Identifiant bancaire international IBAN / Clé RIB"
-            className="bg-secondary/50 border-border font-mono uppercase text-xs h-10"
-          />
-        </div>
+        <FieldRow id="bank-account" label="Numéro de compte" error={errors.accountNumber}>
+          {(aria) => (
+            <Input
+              {...aria}
+              value={accountNumber}
+              onChange={(e) => {
+                setAccountNumber(e.target.value);
+                clearError('accountNumber');
+              }}
+              placeholder="Banque, guichet, compte, clé"
+              maxLength={255}
+              className={`${FIELD_CLASS} font-mono uppercase tabular-nums`}
+            />
+          )}
+        </FieldRow>
+        <FieldRow id="bank-swift" label="Code SWIFT / BIC" error={errors.swiftCode}>
+          {(aria) => (
+            <Input
+              {...aria}
+              value={swiftCode}
+              onChange={(e) => {
+                setSwiftCode(e.target.value.toUpperCase());
+                clearError('swiftCode');
+              }}
+              placeholder="8 ou 11 caractères"
+              maxLength={255}
+              className={`${FIELD_CLASS} font-mono uppercase tabular-nums`}
+            />
+          )}
+        </FieldRow>
+        <FieldRow id="bank-iban" label="IBAN" error={errors.iban} className="sm:col-span-2">
+          {(aria) => (
+            <Input
+              {...aria}
+              value={iban}
+              onChange={(e) => {
+                setIban(e.target.value.toUpperCase());
+                clearError('iban');
+              }}
+              maxLength={255}
+              className={`${FIELD_CLASS} font-mono uppercase tabular-nums`}
+            />
+          )}
+        </FieldRow>
       </div>
     </div>
   );

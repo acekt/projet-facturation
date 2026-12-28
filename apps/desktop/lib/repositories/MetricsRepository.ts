@@ -132,13 +132,18 @@ export const MetricsRepository = {
       return (db.prepare(query).get(...params) as DbCount | undefined)?.count ?? 0;
     };
 
-    const getNetUnpaidCount = () => {
+    // Factures émises avec un reste à payer. `partialOnly` : celles déjà réglées ou créditées en partie. L'écran
+    // opérateur affichait toujours « 0 facture partielle » : le compte était écrit en dur à 0 (ADR-0106).
+    const getNetUnpaidCount = (partialOnly: boolean) => {
       const tfI = buildTenantFilter(activeTenantId, 'i');
+      const paid = "COALESCE((SELECT SUM(amount) FROM payments WHERE invoiceId = i.id AND deletedAt IS NULL), 0)";
+      const credited = "COALESCE((SELECT SUM(total) FROM credit_notes WHERE invoiceId = i.id AND (deletedAt IS NULL OR deletedAt = '')), 0)";
       let query = `
         SELECT COUNT(*) as count FROM invoices i
         WHERE i.deletedAt IS NULL
           AND UPPER(i.status) NOT IN ('DRAFT', 'BROUILLON', 'CANCELLED', 'ANNULEE', 'PAID', 'PAYEE')
-          AND (i.total - COALESCE((SELECT SUM(amount) FROM payments WHERE invoiceId = i.id AND deletedAt IS NULL), 0) - COALESCE((SELECT SUM(total) FROM credit_notes WHERE invoiceId = i.id AND (deletedAt IS NULL OR deletedAt = '')), 0)) > 0
+          AND (i.total - ${paid} - ${credited}) > 0
+          ${partialOnly ? `AND (${paid} + ${credited}) > 0` : ''}
           ${tfI.sql}
       `;
       const params: unknown[] = [...tfI.params];
@@ -150,12 +155,13 @@ export const MetricsRepository = {
       return (db.prepare(query).get(...params) as DbCount | undefined)?.count ?? 0;
     };
 
-    const netUnpaid = getNetUnpaidCount();
+    const pendingCount = getNetUnpaidCount(false);
+    const partialCount = getNetUnpaidCount(true);
     return {
-      paidCount: getCount(`UPPER(status) = 'PAID'`),
-      unpaidCount: netUnpaid,
-      partiallyPaidCount: 0,
-      totalInvoicesCount: getCount(`UPPER(status) != 'CANCELLED'`)
+      paidCount: getCount(`UPPER(status) IN ('PAID', 'PAYEE')`),
+      unpaidCount: pendingCount - partialCount,
+      partiallyPaidCount: partialCount,
+      totalInvoicesCount: getCount(`UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')`)
     };
   },
 
@@ -174,6 +180,7 @@ export const MetricsRepository = {
     return row?.count ?? 0;
   },
 
+  /** Meilleurs clients par chiffre d'affaires facturé, net d'avoirs, hors brouillons et factures annulées (ADR-0106). */
   getTopClients(
     userId: string,
     role: string,
@@ -184,9 +191,9 @@ export const MetricsRepository = {
     const tf = buildTenantFilter(activeTenantId);
 
     let query = `
-      SELECT clientName, COALESCE(ROUND(SUM(total), 0), 0) as totalRevenue
+      SELECT clientName, COALESCE(ROUND(SUM(MAX(0, total - COALESCE((SELECT SUM(cn.total) FROM credit_notes cn WHERE cn.invoiceId = invoices.id AND COALESCE(cn.deletedAt, '') = ''), 0))), 0), 0) as totalRevenue
       FROM invoices
-      WHERE deletedAt IS NULL AND status != '${INVOICE_STATUS.CANCELLED}'${tf.sql}
+      WHERE deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
     `;
     const params: unknown[] = [...tf.params];
     if (customBounds?.start && customBounds?.end) {
@@ -222,53 +229,13 @@ export const MetricsRepository = {
     return db.prepare(`
       SELECT u.name,
              COUNT(i.id) as docsCount,
-             COALESCE(ROUND(COALESCE(SUM(i.total), 0), 0), 0) as totalRevenue
+             COALESCE(ROUND(SUM(MAX(0, i.total - COALESCE((SELECT SUM(cn.total) FROM credit_notes cn WHERE cn.invoiceId = i.id AND COALESCE(cn.deletedAt, '') = ''), 0))), 0), 0) as totalRevenue
       FROM users u
-      LEFT JOIN invoices i ON i.created_by = u.id AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE')${dateJoinClause}
+      LEFT JOIN invoices i ON i.created_by = u.id AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${dateJoinClause}
       WHERE u.deletedAt IS NULL AND u.role IN ('${ROLES.USER}', '${ROLES.OPERATOR}')${tf.sql}
       GROUP BY u.id, u.name
       ORDER BY totalRevenue DESC, docsCount DESC, u.name ASC
     `).all(...params) as Array<{ name: string; docsCount: number; totalRevenue: number }>;
-  },
-
-  getDailyRevenueGrouped(userId: string, role: string, startDateStr: string, tenantId?: string | null) {
-    const activeTenantId = resolveActiveTenantId(userId, tenantId);
-    const tf = buildTenantFilter(activeTenantId, 'i');
-
-    let query = `
-      SELECT p.date, COALESCE(ROUND(SUM(p.amount), 0), 0) as total
-      FROM payments p
-      JOIN invoices i ON p.invoiceId = i.id
-      WHERE p.date >= ? AND p.deletedAt IS NULL AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
-    `;
-    const params: unknown[] = [startDateStr, ...tf.params];
-    {
-      const own = buildOwnershipFilter(role, userId, 'i.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
-      query += own.sql;
-      params.push(...own.params);
-    }
-    query += ' GROUP BY p.date';
-    return db.prepare(query).all(...params) as Array<{ date: string; total: number }>;
-  },
-
-  getMonthlyRevenueGrouped(userId: string, role: string, tenantId?: string | null) {
-    const activeTenantId = resolveActiveTenantId(userId, tenantId);
-    const tf = buildTenantFilter(activeTenantId, 'i');
-
-    let query = `
-      SELECT strftime('%m', p.date) as monthStr, COALESCE(ROUND(SUM(p.amount), 0), 0) as total
-      FROM payments p
-      JOIN invoices i ON p.invoiceId = i.id
-      WHERE strftime('%Y', p.date) = strftime('%Y', 'now') AND p.deletedAt IS NULL AND i.deletedAt IS NULL AND UPPER(i.status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
-    `;
-    const params: unknown[] = [...tf.params];
-    {
-      const own = buildOwnershipFilter(role, userId, 'i.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
-      query += own.sql;
-      params.push(...own.params);
-    }
-    query += ' GROUP BY monthStr';
-    return db.prepare(query).all(...params) as Array<{ monthStr: string; total: number }>;
   },
 
   getPaymentMethodDistribution(
@@ -470,12 +437,13 @@ export const MetricsRepository = {
       GROUP BY keyStr
     `).all(startDateStr, endDateStr, ...tf.params) as Array<{ keyStr: string; income: number; expense: number }>;
 
+    const ownInvoices = buildOwnershipFilter(role, userId, 'created_by'); // opérateur : sa facturation, comme ses encaissements
     const invoiced = db.prepare(`
       SELECT date as keyStr, COALESCE(SUM(total), 0) as total
       FROM invoices
-      WHERE date >= ? AND date <= ? AND deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
+      WHERE date >= ? AND date <= ? AND deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}${ownInvoices.sql}
       GROUP BY keyStr
-    `).all(startDateStr, endDateStr, ...tf.params) as Array<{ keyStr: string; total: number }>;
+    `).all(startDateStr, endDateStr, ...tf.params, ...ownInvoices.params) as Array<{ keyStr: string; total: number }>;
 
     return { payments, ledger, invoiced };
   },
@@ -515,12 +483,13 @@ export const MetricsRepository = {
       GROUP BY keyStr
     `).all(startDateStr, endDateStr, ...tf.params) as Array<{ keyStr: string; income: number; expense: number }>;
 
+    const ownInvoices = buildOwnershipFilter(role, userId, 'created_by'); // opérateur : sa facturation, comme ses encaissements
     const invoiced = db.prepare(`
       SELECT strftime('%Y-%m', date) as keyStr, COALESCE(SUM(total), 0) as total
       FROM invoices
-      WHERE date >= ? AND date <= ? AND deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
+      WHERE date >= ? AND date <= ? AND deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}${ownInvoices.sql}
       GROUP BY keyStr
-    `).all(startDateStr, endDateStr, ...tf.params) as Array<{ keyStr: string; total: number }>;
+    `).all(startDateStr, endDateStr, ...tf.params, ...ownInvoices.params) as Array<{ keyStr: string; total: number }>;
 
     return { payments, ledger, invoiced };
   },
@@ -560,12 +529,13 @@ export const MetricsRepository = {
       GROUP BY keyStr
     `).all(startDateStr, endDateStr, ...tf.params) as Array<{ keyStr: string; income: number; expense: number }>;
 
+    const ownInvoices = buildOwnershipFilter(role, userId, 'created_by'); // opérateur : sa facturation, comme ses encaissements
     const invoiced = db.prepare(`
       SELECT strftime('%Y', date) as keyStr, COALESCE(SUM(total), 0) as total
       FROM invoices
-      WHERE date >= ? AND date <= ? AND deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
+      WHERE date >= ? AND date <= ? AND deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}${ownInvoices.sql}
       GROUP BY keyStr
-    `).all(startDateStr, endDateStr, ...tf.params) as Array<{ keyStr: string; total: number }>;
+    `).all(startDateStr, endDateStr, ...tf.params, ...ownInvoices.params) as Array<{ keyStr: string; total: number }>;
 
     return { payments, ledger, invoiced };
   },
@@ -642,100 +612,6 @@ export const MetricsRepository = {
     };
   },
 
-  getDailyLedgerGrouped(startDateStr: string, activeTenantId?: string | null) {
-    const tf = buildTenantFilter(activeTenantId);
-    const query = `
-      SELECT date,
-             COALESCE(SUM(CASE WHEN type = 'IN' THEN amount ELSE 0 END), 0) as income,
-             COALESCE(SUM(CASE WHEN type = 'OUT' THEN amount ELSE 0 END), 0) as expense
-      FROM ledger_entries
-      WHERE date >= ? AND deletedAt IS NULL${tf.sql}
-      GROUP BY date
-    `;
-    return db.prepare(query).all(startDateStr, ...tf.params) as Array<{ date: string; income: number; expense: number }>;
-  },
-
-  getMonthlyLedgerGrouped(activeTenantId?: string | null) {
-    const tf = buildTenantFilter(activeTenantId);
-    const query = `
-      SELECT strftime('%m', date) as monthStr,
-             COALESCE(SUM(CASE WHEN type = 'IN' THEN amount ELSE 0 END), 0) as income,
-             COALESCE(SUM(CASE WHEN type = 'OUT' THEN amount ELSE 0 END), 0) as expense
-      FROM ledger_entries
-      WHERE strftime('%Y', date) = strftime('%Y', 'now') AND deletedAt IS NULL${tf.sql}
-      GROUP BY monthStr
-    `;
-    return db.prepare(query).all(...tf.params) as Array<{ monthStr: string; income: number; expense: number }>;
-  },
-
-  getDailyInvoicedGrouped(startDateStr: string, activeTenantId?: string | null) {
-    const tf = buildTenantFilter(activeTenantId);
-    const query = `
-      SELECT date, COALESCE(SUM(total), 0) as total
-      FROM invoices
-      WHERE date >= ? AND deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
-      GROUP BY date
-    `;
-    return db.prepare(query).all(startDateStr, ...tf.params) as Array<{ date: string; total: number }>;
-  },
-
-  getMonthlyInvoicedGrouped(activeTenantId?: string | null) {
-    const tf = buildTenantFilter(activeTenantId);
-    const query = `
-      SELECT strftime('%m', date) as monthStr, COALESCE(SUM(total), 0) as total
-      FROM invoices
-      WHERE strftime('%Y', date) = strftime('%Y', 'now') AND deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
-      GROUP BY monthStr
-    `;
-    return db.prepare(query).all(...tf.params) as Array<{ monthStr: string; total: number }>;
-  },
-
-  getYearlyRevenueGrouped(userId: string, role: string, tenantId?: string | null) {
-    const activeTenantId = resolveActiveTenantId(userId, tenantId);
-    const tf = buildTenantFilter(activeTenantId, 'i');
-
-    let query = `
-      SELECT strftime('%Y', p.date) as yearStr, COALESCE(ROUND(SUM(p.amount), 0), 0) as total
-      FROM payments p
-      JOIN invoices i ON p.invoiceId = i.id
-      WHERE p.deletedAt IS NULL AND i.deletedAt IS NULL AND UPPER(i.status) IN ('PAID', 'PARTIALLY_PAID', 'PARTIAL', 'PAYEE')${tf.sql}
-    `;
-    const params: unknown[] = [...tf.params];
-    {
-      const own = buildOwnershipFilter(role, userId, 'i.created_by'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
-      query += own.sql;
-      params.push(...own.params);
-    }
-    query += ' GROUP BY yearStr ORDER BY yearStr ASC';
-    return db.prepare(query).all(...params) as Array<{ yearStr: string; total: number }>;
-  },
-
-  getYearlyLedgerGrouped(activeTenantId?: string | null) {
-    const tf = buildTenantFilter(activeTenantId);
-    const query = `
-      SELECT strftime('%Y', date) as yearStr,
-             COALESCE(SUM(CASE WHEN type = 'IN' THEN amount ELSE 0 END), 0) as income,
-             COALESCE(SUM(CASE WHEN type = 'OUT' THEN amount ELSE 0 END), 0) as expense
-      FROM ledger_entries
-      WHERE deletedAt IS NULL${tf.sql}
-      GROUP BY yearStr
-      ORDER BY yearStr ASC
-    `;
-    return db.prepare(query).all(...tf.params) as Array<{ yearStr: string; income: number; expense: number }>;
-  },
-
-  getYearlyInvoicedGrouped(activeTenantId?: string | null) {
-    const tf = buildTenantFilter(activeTenantId);
-    const query = `
-      SELECT strftime('%Y', date) as yearStr, COALESCE(SUM(total), 0) as total
-      FROM invoices
-      WHERE deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE', 'DRAFT', 'BROUILLON')${tf.sql}
-      GROUP BY yearStr
-      ORDER BY yearStr ASC
-    `;
-    return db.prepare(query).all(...tf.params) as Array<{ yearStr: string; total: number }>;
-  },
-
   getForecastMetrics(
     userId: string,
     role: string,
@@ -800,7 +676,7 @@ export const MetricsRepository = {
 
     // Collection rate (%)
     const totalBilled = totalPaidRevenue + pendingRevenue;
-    const collectionRate = totalBilled > 0 ? Math.min(100, Math.round((totalPaidRevenue / totalBilled) * 100)) : 100;
+    const collectionRate = totalBilled > 0 ? Math.min(100, Math.round((totalPaidRevenue / totalBilled) * 100)) : null;
 
     // Quote conversion rate (%)
     let conversionQuery = `
@@ -824,7 +700,7 @@ export const MetricsRepository = {
     const conversionRow = db.prepare(conversionQuery).get(...conversionParams) as { convertedCount: number; totalQuotes: number } | undefined;
     const totalQuotes = conversionRow?.totalQuotes ?? 0;
     const convertedCount = conversionRow?.convertedCount ?? 0;
-    const quoteConversionRate = totalQuotes > 0 ? Math.min(100, Math.round((convertedCount / totalQuotes) * 100)) : 0;
+    const quoteConversionRate = totalQuotes > 0 ? Math.min(100, Math.round((convertedCount / totalQuotes) * 100)) : null;
 
     return {
       expectedInflows30d,

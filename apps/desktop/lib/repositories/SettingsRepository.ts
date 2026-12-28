@@ -1,3 +1,4 @@
+import { completeAccountNumber } from '@/lib/utils/company-identifiers';
 import db from '@/lib/db';
 
 export interface DbSettings {
@@ -155,7 +156,7 @@ export const SettingsRepository = {
       data.mentionsLegales || null,
       data.bankName || null,
       data.bankAgency || null,
-      data.accountNumber || null,
+      completeAccountNumber(data.accountNumber),
       data.swiftCode || null,
       data.iban || null,
       sessionTimeout,

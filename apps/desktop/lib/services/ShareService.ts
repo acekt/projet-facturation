@@ -1,6 +1,9 @@
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { amountInWordsFCFA } from "@/lib/utils/amount-in-words";
 import type { Quote, Invoice, CreditNote } from "@/lib/store";
+import { displayDocumentNumber } from "@/lib/utils/document-number";
+import { getInvoicePaymentSummary } from "@/lib/utils/invoice-payment";
+import { documentNetHT, documentTaxLines, type CurrentRates } from "@/lib/utils/tax-rate";
 
 export type ShareDocumentType =
   | "quote"
@@ -11,6 +14,21 @@ export type ShareDocumentType =
   | "avoir";
 
 export type ShareChannel = "whatsapp" | "email";
+
+export interface ShareContext {
+  /** Avoirs de l'entreprise : sans eux, le client recevait un « reste à payer » trop élevé. */
+  creditNotes?: CreditNote[];
+  rates?: CurrentRates | null;
+}
+
+/** Montants annoncés au client, les mêmes que sur le document joint. */
+function documentAmounts(document: Quote | Invoice | CreditNote, kind: string, context: ShareContext) {
+  return {
+    netHT: documentNetHT(document),
+    taxes: documentTaxLines(document, context.rates ?? {}),
+    payment: kind === "invoice" ? getInvoicePaymentSummary(document as Invoice, context.creditNotes) : null,
+  };
+}
 
 function resolveDocKind(type: ShareDocumentType): "quote" | "invoice" | "credit_note" {
   const t = (type || "").toLowerCase();
@@ -27,33 +45,48 @@ function escapeHtml(str: string): string {
     .replace(/"/g, "&quot;");
 }
 
+/** Plan de numérotation gabonais du 12 juillet 2019 : ancien préfixe → nouveau, sans le « 0 » national. */
+const GABON_PREFIXES_SINCE_2019: Record<string, string> = {
+  "01": "11",
+  "02": "62",
+  "04": "74",
+  "05": "65",
+  "06": "66",
+  "07": "77",
+};
+
 export class ShareService {
   /**
    * Normalise un numéro de téléphone pour WhatsApp.
-   * Rejette strictement toute adresse email (contenant '@') ou chaîne alphabétique.
+   * Rejette strictement toute adresse e-mail (contenant '@') ou chaîne alphabétique.
    * Retire les espaces, tirets, parenthèses et points.
-   * Ajoute le préfixe +241 si le numéro comporte 8 ou 9 chiffres (Gabon)
-   * et ne commence pas par un indicatif international.
+   * Ajoute le préfixe +241 si le numéro comporte 8 ou 9 chiffres (Gabon) et ne commence pas par un indicatif
+   * international, puis retire le « 0 » national : 077 12 34 56 devient +241 77 12 34 56.
    */
   public static normalizePhoneForWhatsApp(phone: string): string {
     if (!phone || typeof phone !== "string") return "";
     if (phone.includes("@") || /[a-zA-Z]/.test(phone)) return "";
 
     let cleaned = phone.replace(/[\s\-().]/g, "").trim();
-    if (!cleaned) return "";
+    if (cleaned.startsWith("00")) cleaned = "+" + cleaned.slice(2);
 
     // Vérifier qu'il ne reste que des chiffres (et éventuellement un '+' initial)
     if (!/^\+?\d+$/.test(cleaned)) return "";
 
-    if (!cleaned.startsWith("+") && !cleaned.startsWith("00")) {
-      if (cleaned.length === 8 || cleaned.length === 9) {
-        return "+241" + cleaned;
-      }
+    if (!cleaned.startsWith("+")) {
+      if (/^241\d{8,9}$/.test(cleaned)) cleaned = "+" + cleaned;
+      else if (cleaned.length === 8 || cleaned.length === 9) cleaned = "+241" + cleaned;
     }
 
-    if (cleaned.startsWith("00")) {
-      cleaned = "+" + cleaned.slice(2);
-    }
+    // Le « 0 » d'un numéro gabonais à 9 chiffres (077 12 34 56) ne se compose qu'à l'intérieur du pays.
+    // Gardé après +241, il donne un numéro que WhatsApp ne trouve pas.
+    cleaned = cleaned.replace(/^\+2410(\d{8})$/, "+241$1");
+
+    // Un numéro à 8 chiffres commençant par 0 date d'avant le 12 juillet 2019 : 06 52 39 10 s'écrit maintenant 066 52 39 10.
+    cleaned = cleaned.replace(/^\+241(0\d)(\d{6})$/, (whole, oldPrefix: string, rest: string) => {
+      const newPrefix = GABON_PREFIXES_SINCE_2019[oldPrefix];
+      return newPrefix ? `+241${newPrefix}${rest}` : whole;
+    });
 
     return cleaned;
   }
@@ -76,7 +109,7 @@ export class ShareService {
   }
 
   /**
-   * Génère l'objet d'email standard pour un document commercial.
+   * Génère l'objet d'e-mail standard pour un document commercial.
    */
   public static generateEmailSubject(
     document: Quote | Invoice | CreditNote,
@@ -86,10 +119,11 @@ export class ShareService {
     const kind = resolveDocKind(type);
     const docTypeLabel =
       kind === "quote" ? "Devis" : kind === "credit_note" ? "Avoir" : "Facture";
+    const number = displayDocumentNumber(document.number);
     const cleanCompany = (companyName || "").trim();
     return cleanCompany
-      ? `${docTypeLabel} N° ${document.number} — ${cleanCompany}`
-      : `${docTypeLabel} N° ${document.number}`;
+      ? `${docTypeLabel} N° ${number} — ${cleanCompany}`
+      : `${docTypeLabel} N° ${number}`;
   }
 
   /**
@@ -101,20 +135,22 @@ export class ShareService {
     document: Quote | Invoice | CreditNote,
     type: ShareDocumentType,
     companyName: string,
-    channel: ShareChannel = "whatsapp"
+    channel: ShareChannel = "whatsapp",
+    context: ShareContext = {}
   ): string {
     const kind = resolveDocKind(type);
     const isWhatsApp = channel === "whatsapp";
     const b = (text: string) => (isWhatsApp ? `*${text}*` : text);
     const it = (text: string) => (isWhatsApp ? `_${text}_` : text);
 
+    const number = displayDocumentNumber(document.number);
     let introLine = "";
     if (kind === "invoice") {
-      introLine = `Voici votre Facture N° ${document.number} émise par ${companyName}.`;
+      introLine = `Voici votre Facture N° ${number} émise par ${companyName}.`;
     } else if (kind === "quote") {
-      introLine = `Voici votre Devis N° ${document.number} émis par ${companyName}.`;
+      introLine = `Voici votre Devis N° ${number} émis par ${companyName}.`;
     } else {
-      introLine = `Voici votre Avoir N° ${document.number} émis par ${companyName}.`;
+      introLine = `Voici votre Avoir N° ${number} émis par ${companyName}.`;
     }
 
     let message = `Bonjour,\n\n${introLine}\n\n`;
@@ -127,38 +163,23 @@ export class ShareService {
       message += `${b("Date d'échéance :")} ${formatDate((document as Invoice).dueDate!)}\n`;
     }
 
-    const discount = Number((document as any).discount || 0);
-    const netHT = Math.max(0, (document.subtotal || 0) - discount);
+    const { netHT, taxes, payment } = documentAmounts(document, kind, context);
     message += `\n${b("Montant Net HT :")} ${formatCurrency(netHT)}\n`;
-
-    const cssAmt = Number(document.cssAmount || 0);
-    const tpsAmt = Number(document.tpsAmount || 0);
-    const tvaAmt = Number(document.tvaAmount || 0);
-
-    if (cssAmt > 0) {
-      message += `${b("CSS (1%) :")} ${formatCurrency(cssAmt)}\n`;
+    for (const tax of taxes) {
+      message += `${b(`${tax.label} :`)} ${formatCurrency(tax.amount)}\n`;
     }
-    if (tpsAmt > 0) {
-      message += `${b("TPS (9.5%) :")} ${formatCurrency(tpsAmt)}\n`;
-    }
-    if (tvaAmt > 0) {
-      message += `${b("TVA (18%) :")} ${formatCurrency(tvaAmt)}\n`;
-    }
-
     message += `${b("Montant Total TTC :")} ${formatCurrency(document.total)}\n`;
+    // Le montant en lettres est celui du total : placé après « Reste à payer », il semblait annoncer un autre reste.
+    message += `${it(amountInWordsFCFA(document.total))}\n`;
 
-    if (kind === "invoice") {
-      const inv = document as Invoice;
-      const totalPaid = (inv.payments || []).reduce(
-        (sum, p) => sum + ((p as any).deletedAt ? 0 : p.amount),
-        0
-      );
-      const remaining = Math.max(0, document.total - totalPaid);
-      message += `\n${b(`Reste à payer : ${formatCurrency(remaining)}`)}\n`;
+    if (payment) {
+      message += "\n";
+      if (payment.paid > 0) message += `${b("Total réglé :")} ${formatCurrency(payment.paid)}\n`;
+      if (payment.credited > 0) message += `${b("Avoirs déduits :")} ${formatCurrency(payment.credited)}\n`;
+      message += payment.remaining > 0 ? `${b(`Reste à payer : ${formatCurrency(payment.remaining)}`)}\n` : `${b("Facture soldée.")}\n`;
     }
 
-    message += `${it(amountInWordsFCFA(document.total))}\n\n`;
-    message += `Merci de votre confiance.\nCordialement, ${companyName}`;
+    message += `\nMerci de votre confiance.\nCordialement, ${companyName}`;
 
     return message;
   }
@@ -170,19 +191,17 @@ export class ShareService {
     document: Quote | Invoice | CreditNote,
     type: ShareDocumentType,
     companyName: string,
-    customMessage?: string
+    customMessage?: string,
+    context: ShareContext = {}
   ): string {
     const kind = resolveDocKind(type);
+    const number = displayDocumentNumber(document.number);
     const docTypeLabel =
       kind === "quote" ? "Devis" : kind === "credit_note" ? "Avoir" : "Facture";
     const plainBody =
-      customMessage || this.generateDocumentMessage(document, type, companyName, "email");
+      customMessage || this.generateDocumentMessage(document, type, companyName, "email", context);
 
-    const discount = Number((document as any).discount || 0);
-    const netHT = Math.max(0, (document.subtotal || 0) - discount);
-    const cssAmt = Number(document.cssAmount || 0);
-    const tpsAmt = Number(document.tpsAmount || 0);
-    const tvaAmt = Number(document.tvaAmount || 0);
+    const { netHT, taxes, payment } = documentAmounts(document, kind, context);
 
     // Filtrage des lignes de montants financiers bruts pour supprimer le doublon avec le tableau récapitulatif
     const isFinancialSummaryLine = (line: string): boolean => {
@@ -197,6 +216,8 @@ export class ShareService {
         clean.startsWith("total ttc") ||
         clean.startsWith("reste à payer") ||
         clean.startsWith("total réglé") ||
+        clean.startsWith("avoirs déduits") ||
+        clean.startsWith("facture soldée") ||
         clean.startsWith("acompte")
       );
     };
@@ -229,48 +250,21 @@ export class ShareService {
       )
       .join("");
 
-    let taxRowsHtml = "";
-    if (cssAmt > 0) {
-      taxRowsHtml += `
+    const row = (label: string, amount: string, amountStyle = "color: #0f172a;") => `
         <tr>
-          <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px;">CSS (1%)</td>
-          <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; color: #0f172a; font-size: 13px; font-weight: 600;">${escapeHtml(formatCurrency(cssAmt))}</td>
+          <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px;">${escapeHtml(label)}</td>
+          <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; ${amountStyle} font-size: 13px; font-weight: 600;">${escapeHtml(amount)}</td>
         </tr>`;
-    }
-    if (tpsAmt > 0) {
-      taxRowsHtml += `
-        <tr>
-          <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px;">TPS (9.5%)</td>
-          <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; color: #0f172a; font-size: 13px; font-weight: 600;">${escapeHtml(formatCurrency(tpsAmt))}</td>
-        </tr>`;
-    }
-    if (tvaAmt > 0) {
-      taxRowsHtml += `
-        <tr>
-          <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px;">TVA (18%)</td>
-          <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; color: #0f172a; font-size: 13px; font-weight: 600;">${escapeHtml(formatCurrency(tvaAmt))}</td>
-        </tr>`;
-    }
+    const taxRowsHtml = taxes.map((tax) => row(tax.label, formatCurrency(tax.amount))).join("");
 
     let paymentRowsHtml = "";
-    if (kind === "invoice") {
-      const inv = document as Invoice;
-      const totalPaid = (inv.payments || []).reduce(
-        (sum, p) => sum + ((p as any).deletedAt ? 0 : p.amount),
-        0
-      );
-      const remaining = Math.max(0, document.total - totalPaid);
-      if (totalPaid > 0) {
-        paymentRowsHtml += `
-          <tr>
-            <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px;">Total Réglé</td>
-            <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; color: #166534; font-size: 13px; font-weight: 600;">− ${escapeHtml(formatCurrency(totalPaid))}</td>
-          </tr>`;
-      }
+    if (payment) {
+      if (payment.paid > 0) paymentRowsHtml += row("Total réglé", `− ${formatCurrency(payment.paid)}`, "color: #166534;");
+      if (payment.credited > 0) paymentRowsHtml += row("Avoirs déduits", `− ${formatCurrency(payment.credited)}`, "color: #166534;");
       paymentRowsHtml += `
         <tr style="background: #f0fdf4;">
           <td style="padding: 10px 12px; color: #166534; font-size: 14px; font-weight: 700;">Reste à payer</td>
-          <td style="padding: 10px 12px; text-align: right; color: #166534; font-size: 14px; font-weight: 700;">${escapeHtml(formatCurrency(remaining))}</td>
+          <td style="padding: 10px 12px; text-align: right; color: #166534; font-size: 14px; font-weight: 700;">${escapeHtml(formatCurrency(payment.remaining))}</td>
         </tr>`;
     }
 
@@ -278,13 +272,13 @@ export class ShareService {
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <title>${escapeHtml(docTypeLabel)} N° ${escapeHtml(document.number)}</title>
+  <title>${escapeHtml(docTypeLabel)} N° ${escapeHtml(number)}</title>
 </head>
 <body style="margin: 0; padding: 24px; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;">
   <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
     <div style="background: #0f172a; color: #ffffff; padding: 20px 24px;">
       <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; font-weight: 600;">${escapeHtml(companyName)}</div>
-      <h1 style="margin: 6px 0 0 0; font-size: 18px; font-weight: 700;">${escapeHtml(docTypeLabel)} N° ${escapeHtml(document.number)}</h1>
+      <h1 style="margin: 6px 0 0 0; font-size: 18px; font-weight: 700;">${escapeHtml(docTypeLabel)} N° ${escapeHtml(number)}</h1>
     </div>
     <div style="padding: 24px;">
       ${paragraphsHtml}
@@ -305,7 +299,7 @@ export class ShareService {
       </table>
 
       <p style="margin: 18px 0 0 0; font-size: 12px; color: #64748b;">
-        📎 Le document officiel au format PDF A4 est joint à cet email.
+        📎 Le document officiel au format PDF A4 est joint à cet e-mail.
       </p>
     </div>
   </div>

@@ -54,6 +54,8 @@ export function getErrorMessage(err: unknown, fallback: string = 'Une erreur ina
 const TECHNICAL_MESSAGES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^unauthorized\b/i, "Session expirée ou droits insuffisants : reconnectez-vous."],
   [/^forbidden\b/i, "Action refusée : vos droits ne permettent pas cette opération."],
+  [/^quote already converted\b/i, "Ce devis a déjà été converti en facture."],
+  [/^cannot convert a deleted quote\b/i, "Ce devis a été supprimé : il ne peut plus être converti."],
   [/\bnot found\b/i, "Élément introuvable : il a peut-être été supprimé entre-temps."],
 ];
 
@@ -65,6 +67,35 @@ export function toUserMessage(error: string | null | undefined, fallback: string
   }
   if (/^failed to\b/i.test(message)) return fallback;
   return message;
+}
+
+/**
+ * Message d'un échec d'action, avec le détail de validation s'il existe (ADR-0106). « Données invalides » seul
+ * n'aide personne : le premier champ refusé est affiché à la place.
+ */
+export function describeActionError(response: { error?: string | null; details?: unknown } | null | undefined, fallback: string): string {
+  const details = response?.details;
+  if (details && typeof details === 'object') {
+    for (const messages of Object.values(details as Record<string, unknown>)) {
+      const first = Array.isArray(messages) ? messages[0] : messages;
+      if (typeof first === 'string' && first.trim()) return first;
+    }
+  }
+  return toUserMessage(response?.error, fallback);
+}
+
+/** Messages du serveur par champ (doublon, valeur refusée) : le formulaire les affiche sous le champ concerné. */
+export type FieldErrors = Record<string, string>;
+
+export function fieldErrorsOf(response: { details?: unknown } | null | undefined): FieldErrors {
+  const details = response?.details;
+  const errors: FieldErrors = {};
+  if (!details || typeof details !== 'object') return errors;
+  for (const [field, messages] of Object.entries(details as Record<string, unknown>)) {
+    const first = Array.isArray(messages) ? messages[0] : messages;
+    if (typeof first === 'string' && first.trim()) errors[field] = first;
+  }
+  return errors;
 }
 
 /**

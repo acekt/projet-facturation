@@ -4,17 +4,31 @@ import * as React from "react";
 import { motion } from "framer-motion";
 import { ArrowLeft } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card";
-import { DatePicker } from "@workspace/ui/components/date-picker";
 import { Button } from "@workspace/ui/components/button";
-import { Input } from "@workspace/ui/components/input";
-import { Label } from "@workspace/ui/components/label";
 import { Textarea } from "@workspace/ui/components/textarea";
-import { useStore, type DraftItem, type Invoice, type Client } from "@/lib/store";
+import { useStore, type DraftItem, type Invoice, type Client, type Service } from "@/lib/store";
 import { toast } from "sonner";
 import { FullScreenDocumentViewer } from "@/components/fullscreen-document-viewer";
 import { CreationSuccessModal } from "@/components/features/common/CreationSuccessModal";
-import { computeTotals, computeItemTotal } from "@/lib/math-logic";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { UnsavedChangesDialog } from "@/components/features/common/UnsavedChangesDialog";
+import { computeTotals } from "@/lib/math-logic";
+import { formatCurrency, formatDate, getLocalTodayIso } from "@/lib/utils";
+import { focusFirstInvalid } from "@/components/features/common/FieldRow";
+import { describeActionError } from "@/lib/utils/action-error";
+import {
+  defaultTaxFlags,
+  documentDraftErrors,
+  editorTaxRates,
+  emptyDraftItem,
+  hasDraftErrors,
+  patchDraftItem,
+  stockShortages,
+  storedTaxFlags,
+  toDraftClient,
+  toDraftItems,
+} from "@/lib/utils/document-draft";
+import { toIsoDay } from "@/lib/utils/iso-date";
+import { resolveDueDate } from "@/lib/utils/payment-terms";
 import { getInvoiceById, createInvoice, updateInvoice, getInvoices, getProvisionalInvoiceNumber } from "@/app/actions/invoice.actions";
 import { DocumentCommercialHeader } from "@/components/editor/DocumentCommercialHeader";
 import { EditorItemsTable } from "@/components/editor/EditorItemsTable";
@@ -43,15 +57,6 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
   const isNew = !editingId;
   const initMentionsRef = React.useRef(settings.mentionsLegales);
 
-  const normalizeDateValue = (value?: string | null, fallback = "") => {
-    if (!value) return fallback;
-    const trimmed = String(value).trim();
-    const isoPrefix = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
-    if (isoPrefix) return isoPrefix[1];
-    const parsed = new Date(trimmed);
-    return Number.isNaN(parsed.getTime()) ? fallback : parsed.toISOString().split("T")[0];
-  };
-
   const [existingInvoiceStatus, setExistingInvoiceStatus] = React.useState<string | null>(() => {
     if (!editingId) return null;
     return useStore.getState().invoices.find((inv) => inv.id === editingId)?.status || null;
@@ -61,37 +66,17 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
   const isImmutableFinalized = Boolean(editingId && !isDraftRecord);
 
   const [localDraft, setLocalDraft] = React.useState(() => {
-    const today = new Date();
-    const todayStr = today.toISOString().split("T")[0];
+    const todayStr = getLocalTodayIso();
 
     if (editingId) {
       const storeState = useStore.getState();
       const existingInvoice = storeState.invoices.find((inv) => inv.id === editingId);
       if (existingInvoice) {
-        const matchedClient = storeState.clients.find((c) => c.id === existingInvoice.clientId);
-        const prefilledItems: DraftItem[] =
-          existingInvoice.items && existingInvoice.items.length > 0
-            ? existingInvoice.items.map((item) => ({
-              id: item.id || crypto.randomUUID(),
-              serviceId: item.serviceId ?? undefined,
-              description: item.description || "",
-              quantity: Number(item.quantity) || 1,
-              unitPrice: Math.round(Number(item.unitPrice) || 0),
-              total: Math.round(Number(item.total) || 0),
-            }))
-            : [{ id: "1", description: "", quantity: 1, unitPrice: 0, total: 0 }];
-
         return {
-          selectedClient: matchedClient || {
-            id: existingInvoice.clientId,
-            name: existingInvoice.clientName,
-            email: existingInvoice.clientEmail,
-            phone: "",
-            address: "",
-          },
-          items: prefilledItems,
-          invoiceDate: normalizeDateValue(existingInvoice.date, todayStr),
-          dueDate: normalizeDateValue(existingInvoice.dueDate, ""),
+          selectedClient: toDraftClient(storeState.clients, existingInvoice) as Client | null,
+          items: toDraftItems(existingInvoice.items),
+          invoiceDate: toIsoDay(existingInvoice.date, todayStr),
+          dueDate: toIsoDay(existingInvoice.dueDate),
           discount: Math.round(Number(existingInvoice.discount) || 0),
           notes: existingInvoice.notes || "",
           subject: existingInvoice.subject || "",
@@ -101,7 +86,7 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
 
     return {
       selectedClient: null as Client | null,
-      items: [{ id: "1", description: "", quantity: 1, unitPrice: 0, total: 0 }] as DraftItem[],
+      items: [emptyDraftItem()],
       invoiceDate: todayStr,
       dueDate: "",
       discount: 0,
@@ -119,48 +104,49 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
   const subject = localDraft.subject;
 
   const hasUserEditedRef = React.useRef(false);
+  // Saisie non enregistrée, en création comme en modification d'un brouillon (ADR-0106).
+  const [isDirty, setIsDirty] = React.useState(false);
+  const markEdited = () => {
+    hasUserEditedRef.current = true;
+    setIsDirty(true);
+  };
 
   const setSelectedClient = (client: Client | null) => {
-    hasUserEditedRef.current = true;
+    markEdited();
     setLocalDraft((prev) => ({ ...prev, selectedClient: client }));
   };
   const setDiscount = (val: number) => {
-    hasUserEditedRef.current = true;
+    markEdited();
     setLocalDraft((prev) => ({ ...prev, discount: val }));
   };
   const setNotes = (val: string) => {
-    hasUserEditedRef.current = true;
+    markEdited();
     setLocalDraft((prev) => ({ ...prev, notes: val }));
   };
   const setSubject = (val: string) => {
-    hasUserEditedRef.current = true;
+    markEdited();
     setLocalDraft((prev) => ({ ...prev, subject: val }));
   };
   const setInvoiceDate = (val: string) => {
-    hasUserEditedRef.current = true;
+    markEdited();
     setLocalDraft((prev) => ({ ...prev, invoiceDate: val }));
   };
   const setDueDate = (val: string) => {
-    hasUserEditedRef.current = true;
+    markEdited();
     setLocalDraft((prev) => ({ ...prev, dueDate: val }));
   };
   const setItems = (newItems: DraftItem[] | ((prev: DraftItem[]) => DraftItem[])) => {
-    hasUserEditedRef.current = true;
+    markEdited();
     setLocalDraft((prev) => ({
       ...prev,
       items: typeof newItems === "function" ? newItems(prev.items) : newItems,
     }));
   };
 
-  const isDirty = React.useMemo(() => {
-    if (!isNew) return false;
-    return !!(selectedClient || items.some((it) => it.description || it.unitPrice > 0));
-  }, [isNew, selectedClient, items]);
-
-  const { guardNavigation } = useUnsavedChangesGuard({ isDirty });
+  const unsavedGuard = useUnsavedChangesGuard({ isDirty });
 
   const handleBackSafe = () => {
-    guardNavigation(() => onBackRef.current());
+    unsavedGuard.guardNavigation(() => onBackRef.current());
   };
 
   // Mission 09, lot 3 : « Enregistrer Brouillon » crée un vrai brouillon sur le serveur (référence provisoire BRO-…,
@@ -168,41 +154,35 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
   // à la réouverture de l'éditeur.
 
   // ADR-0102 : le « N° prévisionnel » vient du serveur, qui applique le même calcul que l'émission (numéros
-  // déjà pris sautés, factures supprimées comprises). Le calcul local ci-dessous ne sert qu'en attendant la réponse.
-  const [serverNextNumber, setServerNextNumber] = React.useState<string | null>(null);
+  // déjà pris sautés, factures supprimées comprises).
+  // Une date qui serait refusée à l'émission (future, antérieure à la dernière facture, année close) est signalée sous
+  // le champ dès maintenant, y compris à la reprise d'un ancien brouillon. La réponse ne vaut que pour sa date.
+  const [numbering, setNumbering] = React.useState<{ date: string; number: string | null; error: string | null } | null>(null);
   React.useEffect(() => {
-    if (editingId) return;
+    if (isImmutableFinalized) return;
     let cancelled = false;
-    getProvisionalInvoiceNumber(invoiceDate || null)
-      .then((res) => { if (!cancelled) setServerNextNumber(res?.success && res.data ? res.data : null); })
-      .catch(() => { if (!cancelled) setServerNextNumber(null); });
+    const date = invoiceDate || "";
+    getProvisionalInvoiceNumber(date || null, editingId || null)
+      .then((res) => {
+        if (cancelled) return;
+        setNumbering({
+          date,
+          number: res?.success && res.data ? res.data : null,
+          error: res?.success ? null : describeActionError(res, "Le numéro de la facture n'a pas pu être calculé."),
+        });
+      })
+      .catch(() => { if (!cancelled) setNumbering(null); });
     return () => { cancelled = true; };
-  }, [editingId, invoiceDate, invoices.length]);
+  }, [editingId, isImmutableFinalized, invoiceDate, invoices.length]);
+  const currentNumbering = !isImmutableFinalized && numbering?.date === (invoiceDate || "") ? numbering : null;
+  const serverNextNumber = currentNumbering?.number ?? null;
+  const numberingError = currentNumbering?.error ?? null;
 
-  const nextInvoiceNumber = React.useMemo(() => {
-    if (editingId) {
-      const existing = invoices.find((inv) => inv.id === editingId);
-      if (existing?.number) return existing.number;
-    }
-    if (!editingId && serverNextNumber) return serverNextNumber;
-    const year = (invoiceDate && /^\d{4}/.test(invoiceDate))
-      ? invoiceDate.slice(0, 4)
-      : String(new Date().getFullYear());
-    const prefix = (settings.invoicePrefix || "FAC-").replace(/-$/, "");
-    const code = settings.companyCode || "GM";
-    let maxSeq = 0;
-    for (const inv of invoices) {
-      if (!inv.number) continue;
-      if (inv.number.endsWith(`/${year}`) || (inv.date && inv.date.startsWith(year))) {
-        const m = inv.number.match(/(\d{3,})\//);
-        if (m) {
-          const seq = parseInt(m[1], 10);
-          if (!Number.isNaN(seq) && seq > maxSeq) maxSeq = seq;
-        }
-      }
-    }
-    return `${prefix}-${String(maxSeq + 1).padStart(3, "0")}/${code}/${year}`;
-  }, [editingId, serverNextNumber, invoices, invoiceDate, settings.invoicePrefix, settings.companyCode]);
+  // Seul le serveur connaît le prochain numéro : le calcul local ignorait les factures supprimées et annonçait un
+  // numéro jamais attribué.
+  const documentNumber = editingId
+    ? invoices.find((inv) => inv.id === editingId)?.number || null
+    : serverNextNumber;
 
   const [previewOpen, setPreviewOpen] = React.useState(false);
   const [successModalData, setSuccessModalData] = React.useState<any>(null);
@@ -210,29 +190,27 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const submitLockRef = React.useRef(false);
 
-  const initialTaxFlags = React.useMemo(() => {
-    if (editingId) {
-      const cachedInvoice = useStore.getState().invoices.find((inv) => inv.id === editingId);
-      if (cachedInvoice && cachedInvoice.subtotal > 0) {
-        return {
-          css: (cachedInvoice.cssAmount ?? 0) > 0,
-          tps: (cachedInvoice.tpsAmount ?? 0) > 0,
-          tva: (cachedInvoice.tvaAmount ?? 0) > 0,
-        };
-      }
-    }
-    return { css: true, tps: false, tva: true };
-  }, [editingId]);
+  const [initialTaxFlags] = React.useState(() =>
+    storedTaxFlags(
+      editingId ? useStore.getState().invoices.find((inv) => inv.id === editingId) : null,
+      useStore.getState().settings
+    )
+  );
 
   const [applyCss, setApplyCss] = React.useState<boolean>(initialTaxFlags.css);
   const [applyTps, setApplyTps] = React.useState<boolean>(initialTaxFlags.tps);
   const [applyTva, setApplyTva] = React.useState<boolean>(initialTaxFlags.tva);
+  const applyTaxFlags = React.useCallback((flags: { css: boolean; tps: boolean; tva: boolean }) => {
+    setApplyCss(flags.css);
+    setApplyTps(flags.tps);
+    setApplyTva(flags.tva);
+  }, []);
 
   React.useEffect(() => {
     const blankDraft = {
       selectedClient: null,
-      items: [{ id: "1", description: "", quantity: 1, unitPrice: 0, total: 0 }],
-      invoiceDate: new Date().toISOString().split("T")[0],
+      items: [emptyDraftItem()],
+      invoiceDate: getLocalTodayIso(),
       dueDate: "",
       discount: 0,
       notes: initMentionsRef.current || "",
@@ -253,20 +231,10 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
               rccm: prefill.selectedClient.rccm || undefined,
             }
           : null,
-        items:
-          prefill.items.length > 0
-            ? prefill.items.map((it) => ({
-                id: it.id || crypto.randomUUID(),
-                serviceId: it.serviceId,
-                description: it.description,
-                quantity: Number(it.quantity) || 1,
-                unitPrice: Math.round(Number(it.unitPrice) || 0),
-                total: Math.round(Number(it.total) || 0),
-              }))
-            : blankDraft.items,
+        items: toDraftItems(prefill.items),
         subject: prefill.subject || blankDraft.subject,
-        notes: prefill.notes || blankDraft.notes,
       });
+      setIsDirty(true);
     };
 
     const win = typeof window !== "undefined" ? (window as CopilotInvoiceWindow) : null;
@@ -283,35 +251,20 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
       } else {
         setLocalDraft(blankDraft);
       }
-      setApplyCss(true);
-      setApplyTps(false);
-      setApplyTva(true);
+      applyTaxFlags(defaultTaxFlags(useStore.getState().settings));
       setSuccessModalData(null);
       setShowSuccessModal(false);
       setPreviewOpen(false);
     }
 
-    const onCopilotPrefill = (event: Event) => {
-      const detail = (event as CustomEvent<CopilotDraftPrefill>).detail;
-      if (isNew && detail && detail.kind === "invoice") {
-        applyCopilotPrefill(detail);
-      }
-    };
-    if (win) {
-      win.addEventListener("facturier:copilot-prefill", onCopilotPrefill);
-    }
-
     return () => {
       if (clearPrefillTimer) clearTimeout(clearPrefillTimer);
-      if (win) {
-        win.removeEventListener("facturier:copilot-prefill", onCopilotPrefill);
-      }
       if (isNew) {
         clearInvoiceDraft();
         setLocalDraft(blankDraft);
       }
     };
-  }, [isNew, editingId, clearInvoiceDraft]);
+  }, [isNew, editingId, clearInvoiceDraft, applyTaxFlags]);
 
   const onBackRef = React.useRef(onBack);
   onBackRef.current = onBack;
@@ -328,11 +281,7 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
     const cachedInvoice = useStore.getState().invoices.find((inv) => inv.id === editingId);
     if (cachedInvoice && !hasUserEditedRef.current) {
       setExistingInvoiceStatus(cachedInvoice.status || null);
-      if (cachedInvoice.subtotal > 0) {
-        setApplyCss((cachedInvoice.cssAmount ?? 0) > 0);
-        setApplyTps((cachedInvoice.tpsAmount ?? 0) > 0);
-        setApplyTva((cachedInvoice.tvaAmount ?? 0) > 0);
-      }
+      applyTaxFlags(storedTaxFlags(cachedInvoice, useStore.getState().settings));
     }
 
     if (loadedInvoiceIdRef.current === editingId) return;
@@ -342,7 +291,7 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
         const response = await getInvoiceById(editingId);
         if (!isMounted) return;
         if (!response.success || !response.data) {
-          toast.error(response.error || "Facture introuvable ou supprimée");
+          toast.error(describeActionError(response, "Cette facture est introuvable ou a été supprimée."));
           onBackRef.current();
           return;
         }
@@ -352,42 +301,19 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
         setExistingInvoiceStatus(data.status || null);
         if (hasUserEditedRef.current) return;
 
-        const storeClients = useStore.getState().clients;
-        const normalizedItems: DraftItem[] =
-          data.items && data.items.length > 0
-            ? data.items.map((item) => ({
-              id: item.id || crypto.randomUUID(),
-              serviceId: item.serviceId ?? undefined,
-              description: item.description || "",
-              quantity: Number(item.quantity) || 1,
-              unitPrice: Math.round(Number(item.unitPrice) || 0),
-              total: Math.round(Number(item.total) || 0),
-            }))
-            : [{ id: "1", description: "", quantity: 1, unitPrice: 0, total: 0 }];
-
         setLocalDraft({
-          selectedClient: storeClients.find((c) => c.id === data.clientId) || {
-            id: data.clientId,
-            name: data.clientName,
-            email: data.clientEmail,
-            phone: "",
-            address: "",
-          },
-          items: normalizedItems,
-          invoiceDate: normalizeDateValue(data.date, ""),
-          dueDate: normalizeDateValue(data.dueDate, ""),
+          selectedClient: toDraftClient(useStore.getState().clients, data),
+          items: toDraftItems(data.items),
+          invoiceDate: toIsoDay(data.date),
+          dueDate: toIsoDay(data.dueDate),
           discount: Math.round(Number(data.discount) || 0),
           notes: data.notes || "",
           subject: data.subject || "",
         });
-        if (data.subtotal > 0) {
-          setApplyCss((data.cssAmount ?? 0) > 0);
-          setApplyTps((data.tpsAmount ?? 0) > 0);
-          setApplyTva((data.tvaAmount ?? 0) > 0);
-        }
+        applyTaxFlags(storedTaxFlags(data, useStore.getState().settings));
       } catch {
         if (isMounted && !useStore.getState().invoices.some((inv) => inv.id === editingId)) {
-          toast.error("Impossible de charger la facture — vérifiez la connexion au serveur");
+          toast.error("La facture n'a pas pu être chargée.");
           onBackRef.current();
         }
       }
@@ -398,7 +324,7 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
     return () => {
       isMounted = false;
     };
-  }, [editingId]);
+  }, [editingId, applyTaxFlags]);
 
   React.useEffect(() => {
     if (!editingId) return;
@@ -421,121 +347,66 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
   }, [editingId, clients]);
 
   const updateItem = (itemId: string, field: keyof DraftItem, value: string | number) => {
-    setItems((prev) =>
-      prev.map((item) => {
-        if (item.id === itemId) {
-          const updated = { ...item, [field]: value };
-          if (field === "quantity" || field === "unitPrice") {
-            if (field === "quantity") updated.quantity = Math.max(0.01, Number(updated.quantity) || 1);
-            if (field === "unitPrice") updated.unitPrice = Math.round(Number(updated.unitPrice) || 0);
-            if (Number(updated.unitPrice) < 0) updated.unitPrice = 0;
-            updated.total = computeItemTotal(Number(updated.quantity), Number(updated.unitPrice));
-          }
-
-          if (field === "description" && typeof value === "string") {
-            const matchedService = services.find(
-              (s) => s.name.toLowerCase() === value.toLowerCase()
-            );
-            if (matchedService) {
-              updated.serviceId = matchedService.id;
-              updated.unitPrice = matchedService.unitPrice;
-              updated.total = computeItemTotal(Number(updated.quantity), updated.unitPrice);
-            }
-          }
-
-          return updated;
-        }
-        return item;
-      })
-    );
+    setItems((prev) => prev.map((item) => (item.id === itemId ? patchDraftItem(item, field, value, services) : item)));
   };
 
-  const addItem = () => {
+  const addItem = (service?: Service) => {
+    // Une ligne qu'on vient d'ajouter n'est pas encore une erreur.
+    setShowErrors(false);
     setItems((prev) => [
       ...prev,
-      {
-        id: String(Date.now()),
-        description: "",
-        quantity: 1,
-        unitPrice: 0,
-        total: 0,
-      },
+      service
+        ? toDraftItems([
+            { serviceId: service.id, description: service.name, quantity: 1, unitPrice: service.unitPrice, total: service.unitPrice },
+          ])[0]
+        : emptyDraftItem(),
     ]);
   };
 
   const removeItem = (id: string) => {
-    if (items.length > 1) {
-      setItems((prev) => prev.filter((item) => item.id !== id));
-    }
+    setItems((prev) => (prev.length > 1 ? prev.filter((item) => item.id !== id) : prev));
   };
+
+  const taxRates = editorTaxRates(settings);
+  const effectiveDueDate = resolveDueDate(invoiceDate, dueDate, settings.mentionsLegales);
 
   const { subtotal, netHT, cssAmount, taxBase, tpsAmount, tvaAmount, total } = computeTotals(
     items.map((item) => ({ quantity: Number(item.quantity) || 0, unitPrice: Number(item.unitPrice) || 0 })),
     discount,
     {
-      tvaRate: settings.tvaRate || 18,
-      tpsRate: settings.tpsRate || 9.5,
-      cssRate: settings.cssRate || 1,
+      ...taxRates,
       applyCss,
       applyTps,
       applyTva,
     }
   );
 
+  // Après un enregistrement refusé, chaque problème s'affiche à l'endroit concerné et disparaît une fois corrigé.
+  const [showErrors, setShowErrors] = React.useState(false);
+  const formRef = React.useRef<HTMLDivElement>(null);
+  const errors = documentDraftErrors(
+    "facture",
+    { client: selectedClient, date: invoiceDate || "", secondaryDate: dueDate || "", items, discount, subtotal },
+    services
+  );
+  const shown = showErrors ? errors : null;
+
   const handleSave = async (status: Invoice["status"] = "UNPAID") => {
     if (isSubmitting || submitLockRef.current) return;
 
-    if (!selectedClient) {
-      toast.error("Veuillez sélectionner un client");
+    if (hasDraftErrors(errors) || !selectedClient) {
+      setShowErrors(true);
+      focusFirstInvalid(formRef.current);
       return;
     }
 
-    if (selectedClient.status === 'inactive' || selectedClient.status === 'Inactif' || (selectedClient as any).isActive === false) {
-      toast.error("Ce client est actuellement inactif. Veuillez le réactiver dans la fiche Clients avant d'émettre un document.");
+    const isDraft = ["draft", "DRAFT", "BROUILLON"].includes(String(status));
+    const shortage = isDraft ? undefined : stockShortages(items, services)[0];
+    if (shortage) {
+      toast.error(
+        `Stock insuffisant pour « ${shortage.name} » : ${shortage.requested} demandé(s), ${shortage.available} en stock. Enregistrez un brouillon ou réapprovisionnez l'article.`
+      );
       return;
-    }
-
-    if (items.some((item) => !item.description || item.quantity <= 0 || item.unitPrice < 0)) {
-      toast.error("Veuillez remplir correctement tous les articles");
-      return;
-    }
-
-    // Contrôle d'unicité stricte des services sur le document
-    const seenServices = new Set<string>();
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      const lineNum = i + 1;
-      const key = it.serviceId ? String(it.serviceId).trim() : (it.description ? it.description.trim().toLowerCase() : "");
-      if (key) {
-        if (seenServices.has(key)) {
-          toast.error(`Un même service ne peut pas être ajouté plusieurs fois sur le document (Ligne ${lineNum}). Veuillez regrouper la quantité sur une seule ligne.`);
-          return;
-        }
-        seenServices.add(key);
-      }
-    }
-
-    const isDraft = status === "draft" || (status as string) === "BROUILLON" || (status as string) === "DRAFT";
-    if (!isDraft) {
-      const qtyByService = new Map<string, number>();
-      for (const item of items) {
-        const service = services.find(
-          (s) =>
-            (item.serviceId && s.id === item.serviceId) ||
-            (item.description && s.name.toLowerCase() === item.description.trim().toLowerCase())
-        );
-        if (service && Boolean(service.trackStock) === true) {
-          qtyByService.set(service.id, (qtyByService.get(service.id) || 0) + Number(item.quantity || 0));
-        }
-      }
-      for (const [svcId, reqQty] of qtyByService.entries()) {
-        const s = services.find((x) => x.id === svcId);
-        const curStock = Number(s?.stockQuantity ?? 0);
-        if (reqQty > curStock) {
-          toast.error(`Stock insuffisant pour « ${s?.name || "cet article"} » : quantité demandée (${reqQty}) > stock disponible (${curStock}). Validation impossible.`);
-          return;
-        }
-      }
     }
 
     submitLockRef.current = true;
@@ -550,7 +421,7 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
         clientName: selectedClient.name,
         clientEmail: selectedClient.email && selectedClient.email.trim() !== "" ? selectedClient.email.trim() : null,
         date: invoiceDate,
-        dueDate: dueDate && dueDate.trim() !== "" ? dueDate.trim() : undefined,
+        dueDate: effectiveDueDate,
         items: items.map((it) => ({
           ...it,
           serviceId: it.serviceId || null,
@@ -567,11 +438,12 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
       const response = editingId
         ? await updateInvoice(editingId, payload as any)
         : await createInvoice(payload as any);
-      if (!response?.success) throw new Error(response?.error || "Failed to save invoice");
+      if (!response?.success) throw new Error(describeActionError(response, "La facture n'a pas pu être enregistrée."));
+      setIsDirty(false);
 
       const createdSnapshot = {
         id: response.data?.id || editingId || crypto.randomUUID(),
-        number: response.data?.number || nextInvoiceNumber,
+        number: response.data?.number || documentNumber || "",
         clientId: selectedClient.id,
         clientName: selectedClient.name,
         clientEmail: selectedClient.email || null,
@@ -585,7 +457,7 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
           rccm: selectedClient.rccm || "",
         },
         date: invoiceDate,
-        dueDate: dueDate && dueDate.trim() !== "" ? dueDate.trim() : invoiceDate,
+        dueDate: effectiveDueDate,
         subject: subject || "",
         items: items.map((it) => {
           const q = Number(it.quantity) || 1;
@@ -613,8 +485,10 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
       };
 
       const newInvoices = await getInvoices();
+      let savedInvoice: Invoice | undefined;
       if (newInvoices.success && newInvoices.data) {
         setInvoices(newInvoices.data);
+        savedInvoice = newInvoices.data.find((inv) => inv.id === createdSnapshot.id);
       }
       void useStore.getState().refreshStockData(true);
       useStore.getState().invalidateLedgerCache();
@@ -623,24 +497,26 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
       if (isDraft) {
         toast.success(
           editingId
-            ? "Brouillon de facture mis à jour avec succès"
+            ? "Brouillon mis à jour."
             : `Brouillon enregistré (${createdSnapshot.number}). Il recevra son numéro définitif à l'émission.`
         );
         onBackRef.current();
       } else {
-        setSuccessModalData(createdSnapshot);
+        // Le document tel qu'enregistré par le serveur fait foi ; la saisie ne sert qu'à compléter la fiche client.
+        setSuccessModalData(savedInvoice ? { ...createdSnapshot, ...savedInvoice, client: createdSnapshot.client } : createdSnapshot);
         setShowSuccessModal(true);
       }
     } catch (error) {
       console.error("[InvoiceEditor] handleSave error:", error);
-      const msg = error instanceof Error ? error.message : "Erreur lors de l'enregistrement de la facture";
-      toast.error(msg);
+      toast.error(error instanceof Error ? error.message : "La facture n'a pas pu être enregistrée.");
     } finally {
       setIsSubmitting(false);
       submitLockRef.current = false;
     }
   };
 
+
+  const isLocked = isSubmitting || isImmutableFinalized;
 
   useKeyboardShortcuts({
     onSave: () => {
@@ -649,6 +525,7 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
       }
     },
     onEscape: handleBackSafe,
+    enabled: !previewOpen && !showSuccessModal && !isSubmitting,
   });
 
   return (
@@ -665,30 +542,30 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
               <h1 className="text-2xl font-bold text-foreground tracking-tight">
                 {editingId
                   ? isImmutableFinalized
-                    ? "Facture Validée (Lecture seule)"
-                    : "Modifier le Brouillon de Facture"
-                  : "Nouvelle Facture"}
+                    ? "Facture émise (lecture seule)"
+                    : "Modifier le brouillon de facture"
+                  : "Nouvelle facture"}
               </h1>
               <span className="px-2.5 py-0.5 rounded-md bg-primary/10 border border-primary/20 text-primary font-mono text-xs font-bold">
-                {editingId ? `N° ${nextInvoiceNumber}` : `N° prévisionnel : ${nextInvoiceNumber}`}
+                {editingId ? `N° ${documentNumber ?? "…"}` : `N° prévisionnel : ${documentNumber ?? (numberingError ? "indisponible" : "…")}`}
               </span>
             </div>
-            <p className="text-muted-foreground mt-1">
+            <p className="text-sm text-muted-foreground mt-1">
               {editingId
                 ? isImmutableFinalized
-                  ? "Une facture validée est immuable conformément à la réglementation OHADA."
-                  : "Modifiez les lignes ou informations du brouillon avant sa validation officielle."
-                : "Créez une facture commerciale (sans devis associé)"}
+                  ? "Une facture émise ne peut plus être modifiée (réglementation OHADA). Pour la corriger, créez un avoir."
+                  : "Complétez le brouillon, puis émettez la facture."
+                : "Facture sans devis associé"}
             </p>
           </div>
         </div>
       </div>
 
       {/* Zone Corps Défilable */}
-      <div className="flex-1 overflow-y-auto min-h-0 pt-4 pr-4 pb-8 space-y-6">
+      <div ref={formRef} className="flex-1 overflow-y-auto min-h-0 pt-4 pr-4 pb-8 space-y-6">
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+          <div className="xl:col-span-2 space-y-6">
             <DocumentCommercialHeader
               type="facture"
               client={selectedClient}
@@ -699,31 +576,39 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
               secondaryDate={dueDate || ""}
               onSecondaryDateChange={setDueDate}
               secondaryDateLabel="Date d'échéance"
+              secondaryDateHint={dueDate ? undefined : `Par défaut : ${formatDate(effectiveDueDate)}`}
               subject={subject || ""}
               onSubjectChange={setSubject}
-              disabled={isSubmitting}
+              disabled={isLocked}
+              clientError={shown?.client}
+              dateError={shown?.date ?? numberingError}
+              secondaryDateError={shown?.secondaryDate}
             />
 
             <EditorItemsTable
               items={items}
+              problems={shown?.lines}
               services={services}
               onUpdateItem={updateItem}
               onAddItem={addItem}
               onRemoveItem={removeItem}
-              isSubmitting={isSubmitting}
+              isSubmitting={isLocked}
+              documentType="facture"
             />
 
-            <Card className="bg-card border-border">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-foreground font-semibold text-base">Notes et Conditions</CardTitle>
+            <Card className="bg-card border-border gap-4">
+              <CardHeader>
+                <CardTitle className="text-foreground font-semibold text-base">Notes et conditions</CardTitle>
               </CardHeader>
               <CardContent>
                 <Textarea
+                  aria-label="Notes et conditions"
+                  maxLength={5000}
                   value={notes || ""}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Indiquez les conditions de règlement, coordonnées bancaires ou toute mention complémentaire..."
                   className="min-h-[90px] resize-y bg-secondary/30 border-border text-sm focus:ring-1"
-                  disabled={isSubmitting}
+                  disabled={isLocked}
                 />
               </CardContent>
             </Card>
@@ -740,22 +625,21 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
               tpsAmount={tpsAmount}
               tvaAmount={tvaAmount}
               total={total}
-              cssRate={settings.cssRate || 1}
-              tpsRate={settings.tpsRate || 9.5}
-              tvaRate={settings.tvaRate || 18}
+              {...taxRates}
               applyCss={applyCss}
-              onApplyCssChange={setApplyCss}
+              onApplyCssChange={(checked) => { markEdited(); setApplyCss(checked); }}
               applyTps={applyTps}
-              onApplyTpsChange={setApplyTps}
+              onApplyTpsChange={(checked) => { markEdited(); setApplyTps(checked); }}
               applyTva={applyTva}
-              onApplyTvaChange={setApplyTva}
-              isSubmitting={isSubmitting || isImmutableFinalized}
+              onApplyTvaChange={(checked) => { markEdited(); setApplyTva(checked); }}
+              isSubmitting={isLocked}
+              isSaving={isSubmitting}
               canPreview={!!selectedClient}
               onPreview={() => setPreviewOpen(true)}
               onSave={() => handleSave("UNPAID")}
-              saveLabel={isNew ? "Générer la Facture (Ctrl+S)" : "Valider la Facture (Ctrl+S)"}
+              saveLabel={isImmutableFinalized ? "Facture émise (lecture seule)" : "Émettre la facture (Ctrl+S)"}
               onSaveDraft={!isImmutableFinalized ? () => handleSave("draft") : undefined}
-              saveDraftLabel={isNew ? "Enregistrer Brouillon" : "Enregistrer les modifications (Brouillon)"}
+              saveDraftLabel="Enregistrer le brouillon"
             />
           </div>
         </div>
@@ -764,19 +648,19 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
       {previewOpen && selectedClient && (
         <FullScreenDocumentViewer
           type="facture"
-          title={successModalData ? `Facture ${successModalData.number}` : `Aperçu - Facture ${nextInvoiceNumber}`}
+          title={successModalData ? `Facture ${successModalData.number}` : `Aperçu de la facture ${documentNumber ?? ""}`.trim()}
           onClose={() => {
             setPreviewOpen(false);
             if (successModalData) onBackRef.current();
           }}
           data={successModalData ? (successModalData as any) : {
             id: editingId || "draft",
-            number: nextInvoiceNumber,
+            number: documentNumber ?? "à attribuer",
             clientId: selectedClient.id,
             clientName: selectedClient.name,
             clientEmail: selectedClient.email,
             date: invoiceDate,
-            dueDate: dueDate || invoiceDate,
+            dueDate: effectiveDueDate,
             subject,
             items: items as DraftItem[],
             subtotal,
@@ -800,14 +684,14 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
           setShowSuccessModal(open);
           if (!open) onBackRef.current();
         }}
-        title="Facture enregistrée avec succès"
-        subtitle={`La facture officielle ${successModalData?.number || ""} a été enregistrée avec succès.`}
+        title="Facture émise"
+        subtitle={`La facture ${successModalData?.number || ""} est enregistrée. Vous pouvez l'imprimer ou l'envoyer au client.`}
         details={[
           { label: "Numéro de facture", value: <span className="font-mono font-bold text-foreground">{successModalData?.number || "—"}</span> },
-          { label: "Client destinataire", value: successModalData?.clientName || selectedClient?.name || "—" },
+          { label: "Client", value: successModalData?.clientName || selectedClient?.name || "—" },
           { label: "Date d'émission", value: formatDate(successModalData?.date || invoiceDate) },
           { label: "Date d'échéance", value: formatDate(successModalData?.dueDate || dueDate) },
-          { label: "Montant Total TTC", value: formatCurrency(successModalData?.total || total), isAmount: true },
+          { label: "Total TTC", value: formatCurrency(successModalData?.total || total), isAmount: true },
         ]}
         onClose={() => {
           setShowSuccessModal(false);
@@ -817,8 +701,10 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
           setShowSuccessModal(false);
           setPreviewOpen(true);
         }}
-        previewLabel="Aperçu Facture"
+        previewLabel="Aperçu de la facture"
       />
+
+      <UnsavedChangesDialog {...unsavedGuard} subject={isNew ? "cette facture" : "ce brouillon"} />
     </motion.div>
   );
 }

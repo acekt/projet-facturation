@@ -1,50 +1,26 @@
 "use client";
 
 import * as React from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@workspace/ui/components/alert-dialog";
+import { ConfirmDialog } from "@/components/features/common/ConfirmDialog";
 
 interface InvoiceDeleteDialogProps {
   invoiceId: string | null;
   onOpenChange: (open: boolean) => void;
-  onConfirm: (id: string) => Promise<void>;
-  isDeleting: boolean;
+  /** Retourne `false` si le serveur a refusé : la fenêtre reste ouverte. */
+  onConfirm: (id: string) => Promise<boolean>;
 }
 
-export function InvoiceDeleteDialog({
-  invoiceId,
-  onOpenChange,
-  onConfirm,
-  isDeleting,
-}: InvoiceDeleteDialogProps) {
+/** Seul un brouillon se supprime ; une facture émise s'annule par avoir. */
+export function InvoiceDeleteDialog({ invoiceId, onOpenChange, onConfirm }: InvoiceDeleteDialogProps) {
   return (
-    <AlertDialog open={invoiceId !== null} onOpenChange={(open) => !open && !isDeleting && onOpenChange(false)}>
-      <AlertDialogContent className="bg-card border-border">
-        <AlertDialogHeader>
-          <AlertDialogTitle className="text-foreground">Confirmer la suppression</AlertDialogTitle>
-          <AlertDialogDescription>
-            Êtes-vous sûr de vouloir supprimer cette facture ? Cette action appliquera un Soft Delete pour conserver la traçabilité fiscale.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={isDeleting}>Annuler</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={() => invoiceId && onConfirm(invoiceId)}
-            disabled={isDeleting}
-            className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
-          >
-            {isDeleting ? "Suppression..." : "Supprimer"}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={invoiceId !== null}
+      onOpenChange={onOpenChange}
+      title="Supprimer ce brouillon ?"
+      description="Le brouillon sera retiré de vos factures. Aucun numéro de facture n'est perdu."
+      confirmLabel="Supprimer"
+      pendingLabel="Suppression…"
+      onConfirm={() => (invoiceId ? onConfirm(invoiceId) : true)}
+    />
   );
 }

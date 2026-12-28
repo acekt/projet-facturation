@@ -5,6 +5,7 @@ import { logAudit } from '@/lib/api/audit';
 import { resolveActiveTenantId } from '@/lib/api/tenant';
 import { StockRepository, MANUAL_STOCK_MOVEMENT_TYPES } from '@/lib/repositories/StockRepository';
 import { Permissions } from '@/lib/permissions';
+import { getErrorMessage } from '@/lib/utils/action-error';
 
 export async function getStockCatalog() {
   const session = await getSession();
@@ -15,8 +16,8 @@ export async function getStockCatalog() {
   try {
     const data = StockRepository.getStockCatalog(session.userId, session.tenantId);
     return { success: true, data };
-  } catch (error: any) {
-    return { success: false, error: error.message };
+  } catch (error: unknown) {
+    return { success: false, error: getErrorMessage(error, 'Le stock est momentanément indisponible.') };
   }
 }
 
@@ -29,8 +30,8 @@ export async function getStockMovements(serviceId: string) {
   try {
     const data = StockRepository.getStockMovements(serviceId, session.userId, session.tenantId);
     return { success: true, data };
-  } catch (error: any) {
-    return { success: false, error: error.message };
+  } catch (error: unknown) {
+    return { success: false, error: getErrorMessage(error, 'Le stock est momentanément indisponible.') };
   }
 }
 
@@ -43,8 +44,8 @@ export async function getLowStockAlerts() {
   try {
     const data = StockRepository.getLowStockAlerts(session.userId, session.tenantId);
     return { success: true, data };
-  } catch (error: any) {
-    return { success: false, error: error.message };
+  } catch (error: unknown) {
+    return { success: false, error: getErrorMessage(error, 'Le stock est momentanément indisponible.') };
   }
 }
 
@@ -85,7 +86,7 @@ export async function recordStockMovement(data: { serviceId: string; type: 'INVE
       activeTenantId
     );
     return { success: true, data: result };
-  } catch (error: any) {
-    return { success: false, error: error.message };
+  } catch (error: unknown) {
+    return { success: false, error: getErrorMessage(error, 'Le stock est momentanément indisponible.') };
   }
 }

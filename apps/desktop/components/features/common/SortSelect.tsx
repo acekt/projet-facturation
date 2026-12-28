@@ -10,6 +10,9 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select";
 import { cn } from "@/lib/utils";
+import { FILTER_VALUE_CLASS } from "@/components/features/common/ListPanel";
+import { compareText } from "@/lib/utils/text";
+import { useActivityYears } from "@/lib/hooks/useActivityYears";
 
 export type UniversalSortOption =
   | "recent"
@@ -18,13 +21,7 @@ export type UniversalSortOption =
   | "amount_asc"
   | "alpha_asc";
 
-export const DOCUMENT_YEAR_OPTIONS = [
-  { value: "all", label: "Toutes les années (2023–2026)" },
-  { value: "2026", label: "Année 2026" },
-  { value: "2025", label: "Année 2025" },
-  { value: "2024", label: "Année 2024" },
-  { value: "2023", label: "Année 2023" },
-] as const;
+const ALL_SORT_OPTIONS: readonly UniversalSortOption[] = ["recent", "oldest", "amount_desc", "amount_asc", "alpha_asc"];
 
 /** Sorts documents (invoices, quotes, credit notes) according to the active SortSelect option. */
 export function sortDocumentsByOption<
@@ -34,7 +31,7 @@ export function sortDocumentsByOption<
     if (sortBy === "amount_desc") return (b.total || 0) - (a.total || 0);
     if (sortBy === "amount_asc") return (a.total || 0) - (b.total || 0);
     if (sortBy === "alpha_asc") {
-      return (a.clientName || "").localeCompare(b.clientName || "", "fr", { sensitivity: "base" });
+      return compareText(a.clientName, b.clientName);
     }
     const tA = new Date(a.date || a.createdAt || 0).getTime();
     const tB = new Date(b.date || b.createdAt || 0).getTime();
@@ -46,6 +43,8 @@ export interface SortSelectProps {
   value: string;
   onValueChange: (value: any) => void;
   type?: "currency" | "quantity" | "standard";
+  /** Tris réellement pris en charge par la page (par défaut : tous). Ne jamais proposer un tri sans effet. */
+  options?: readonly UniversalSortOption[];
   className?: string;
 }
 
@@ -53,6 +52,7 @@ export function SortSelect({
   value,
   onValueChange,
   type = "currency",
+  options = ALL_SORT_OPTIONS,
   className,
 }: SortSelectProps) {
   const highLabel =
@@ -69,25 +69,34 @@ export function SortSelect({
       ? "Valeur croissante"
       : "Montant croissant";
 
+  const labels: Record<UniversalSortOption, string> = {
+    recent: "Plus récents d'abord",
+    oldest: "Plus anciens d'abord",
+    amount_desc: highLabel,
+    amount_asc: lowLabel,
+    alpha_asc: "Alphabétique (A-Z)",
+  };
+
   return (
     <Select value={value} onValueChange={onValueChange}>
       <SelectTrigger
+        aria-label="Trier la liste"
         className={cn(
-          "w-full sm:w-[210px] h-10 rounded-xl text-xs bg-card border-border shadow-xs",
+          "w-[185px] h-10 rounded-xl text-xs font-medium bg-card border-border shrink-0",
           className
         )}
       >
-        <div className="flex items-center gap-2 truncate">
+        <div className={FILTER_VALUE_CLASS}>
           <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
           <SelectValue placeholder="Trier par..." />
         </div>
       </SelectTrigger>
       <SelectContent className="bg-card border-border">
-        <SelectItem value="recent">Plus récents d&apos;abord</SelectItem>
-        <SelectItem value="oldest">Plus anciens d&apos;abord</SelectItem>
-        <SelectItem value="amount_desc">{highLabel}</SelectItem>
-        <SelectItem value="amount_asc">{lowLabel}</SelectItem>
-        <SelectItem value="alpha_asc">Alphabétique (A-Z)</SelectItem>
+        {options.map((opt) => (
+          <SelectItem key={opt} value={opt} className="text-xs">
+            {labels[opt]}
+          </SelectItem>
+        ))}
       </SelectContent>
     </Select>
   );
@@ -99,25 +108,30 @@ export interface YearSelectProps {
   className?: string;
 }
 
+/** Filtre par année : les années viennent des documents de l'entreprise (aucune année écrite en dur). */
 export function YearSelect({ value, onValueChange, className }: YearSelectProps) {
+  const years = useActivityYears();
+  // Une année choisie qui n'a plus aucun document reste dans la liste, sinon le champ s'afficherait vide.
+  const options = value !== "all" && !years.includes(value) ? [value, ...years] : years;
   return (
     <Select value={value} onValueChange={onValueChange}>
       <SelectTrigger
         aria-label="Filtrer par année"
         className={cn(
-          "w-full sm:w-[250px] h-10 rounded-xl bg-card border-border text-xs font-semibold shrink-0",
+          "w-[178px] h-10 rounded-xl bg-card border-border text-xs font-medium shrink-0",
           className
         )}
       >
-        <div className="flex items-center gap-2 truncate">
+        <div className={FILTER_VALUE_CLASS}>
           <Calendar className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
           <SelectValue placeholder="Année" />
         </div>
       </SelectTrigger>
       <SelectContent className="bg-card border-border">
-        {DOCUMENT_YEAR_OPTIONS.map((opt) => (
-          <SelectItem key={opt.value} value={opt.value} className="text-xs font-medium">
-            {opt.label}
+        <SelectItem value="all" className="text-xs">Toutes les années</SelectItem>
+        {options.map((year) => (
+          <SelectItem key={year} value={year} className="text-xs">
+            {`Année ${year}`}
           </SelectItem>
         ))}
       </SelectContent>

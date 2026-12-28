@@ -83,7 +83,7 @@ test('U-06 règlement partiel par un user sur sa facture : statut et écriture a
   const options = await page.getByRole('option').allInnerTexts();
   await page.getByRole('option').filter({ hasNotText: /Solde complet/ }).first().click();
   await page.locator('#payment-amount').fill('30000');
-  await page.getByRole('button', { name: /Valider l'encaissement/ }).click();
+  await page.getByRole('button', { name: /Enregistrer le règlement/ }).click();
   save('U-06-options-type-reglement', options);
   await page.waitForTimeout(3_000);
   const messages = await page.locator('[data-sonner-toast]').allInnerTexts();

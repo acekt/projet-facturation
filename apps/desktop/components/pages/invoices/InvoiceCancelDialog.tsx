@@ -1,18 +1,9 @@
 "use client";
 
 import * as React from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@workspace/ui/components/alert-dialog";
 import { Label } from "@workspace/ui/components/label";
 import { Switch } from "@workspace/ui/components/switch";
+import { ConfirmDialog } from "@/components/features/common/ConfirmDialog";
 import { useStore, type Invoice } from "@/lib/store";
 
 interface InvoiceCancelDialogProps {
@@ -20,8 +11,7 @@ interface InvoiceCancelDialogProps {
   onOpenChange: (open: boolean) => void;
   deleteAssociatedQuote: boolean;
   onDeleteAssociatedQuoteChange: (val: boolean) => void;
-  onConfirm: () => Promise<void>;
-  isCancelling: boolean;
+  onConfirm: () => Promise<boolean>;
 }
 
 export function InvoiceCancelDialog({
@@ -30,54 +20,36 @@ export function InvoiceCancelDialog({
   deleteAssociatedQuote,
   onDeleteAssociatedQuoteChange,
   onConfirm,
-  isCancelling,
 }: InvoiceCancelDialogProps) {
   // Mission 09, lot 2 (décision du 2026-11-24) : l'annulation rouvre le devis d'origine ; on l'annonce clairement.
   const quoteNumber = useStore((s) => (invoice?.quoteId ? s.quotes.find((q) => q.id === invoice.quoteId)?.number : undefined));
+  const quoteLabel = quoteNumber ? `Le devis ${quoteNumber}` : "Le devis d'origine";
   return (
-    <AlertDialog open={invoice !== null} onOpenChange={(open) => !open && !isCancelling && onOpenChange(false)}>
-      <AlertDialogContent className="bg-card border-border">
-        <AlertDialogHeader>
-          <AlertDialogTitle className="text-foreground">
-            Annuler la facture {invoice?.number}
-          </AlertDialogTitle>
-          <AlertDialogDescription className="space-y-4">
-            <span>
-              Cette action va générer un avoir pour annuler comptablement cette facture.
-            </span>
-            {invoice?.quoteId && (
-              <span className="block text-sm text-foreground" role="note">
-                {deleteAssociatedQuote
-                  ? `Le devis ${quoteNumber ?? "d'origine"} sera supprimé.`
-                  : `Le devis ${quoteNumber ?? "d'origine"} redeviendra « En attente » et pourra être converti à nouveau (par exemple pour émettre une facture corrigée).`}
-              </span>
-            )}
-            {invoice?.quoteId && (
-              <div className="flex items-center justify-between p-3 rounded-lg bg-secondary/50 border border-border mt-3">
-                <div className="space-y-0.5 text-left">
-                  <Label className="text-sm font-medium">Supprimer également le devis associé</Label>
-                  <p className="text-[10px] text-muted-foreground">Le devis lié sera également marqué comme supprimé</p>
-                </div>
-                <Switch
-                  checked={deleteAssociatedQuote}
-                  onCheckedChange={onDeleteAssociatedQuoteChange}
-                  disabled={isCancelling}
-                />
-              </div>
-            )}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={isCancelling}>Retour</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={onConfirm}
-            disabled={isCancelling}
-            className="bg-orange-600 hover:bg-orange-700 text-white"
-          >
-            {isCancelling ? "Annulation..." : "Confirmer l'annulation"}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={invoice !== null}
+      onOpenChange={onOpenChange}
+      title={`Annuler la facture ${invoice?.number ?? ""} ?`}
+      description="Un avoir du même montant sera émis pour annuler cette facture en comptabilité. Cette action est définitive."
+      cancelLabel="Garder la facture"
+      confirmLabel="Annuler la facture"
+      pendingLabel="Annulation…"
+      onConfirm={onConfirm}
+    >
+      {invoice?.quoteId && (
+        <div className="space-y-3">
+          <p className="text-sm text-foreground" role="note">
+            {deleteAssociatedQuote
+              ? `${quoteLabel} sera supprimé.`
+              : `${quoteLabel} redeviendra « En attente » et pourra être converti à nouveau (par exemple pour émettre une facture corrigée).`}
+          </p>
+          <div className="flex items-center justify-between gap-4 p-3 rounded-lg bg-secondary/50 border border-border">
+            <Label htmlFor="cancel-delete-quote" className="text-sm font-medium cursor-pointer">
+              Supprimer aussi le devis d&apos;origine
+            </Label>
+            <Switch id="cancel-delete-quote" checked={deleteAssociatedQuote} onCheckedChange={onDeleteAssociatedQuoteChange} />
+          </div>
+        </div>
+      )}
+    </ConfirmDialog>
   );
 }

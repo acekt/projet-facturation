@@ -70,6 +70,12 @@ contextBridge.exposeInMainWorld('electron', {
   getVersion: () => ipcRenderer.invoke('app:get-version'),
 
   /**
+   * Redémarre l'application (arrêt propre puis relance) : utilisé après une restauration de sauvegarde.
+   * @returns {Promise<{ success: boolean }>}
+   */
+  relaunch: () => ipcRenderer.invoke('app:relaunch'),
+
+  /**
    * Récupère le chemin du dossier userData (pour debug dans l'UI Paramètres).
    * @returns {Promise<string>} — ex: "C:\\Users\\User\\AppData\\Roaming\\Facturier"
    */

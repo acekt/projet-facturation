@@ -6,7 +6,9 @@ import { motion } from "framer-motion"
 import { Activity, PieChart as PieIcon, BarChart2, TrendingUp } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@workspace/ui/components/card"
 import { formatCurrency } from "@/lib/utils"
+import { formatCompactAmount } from "@/lib/utils/dashboard-period"
 import { useAnimatedNumber } from "@/lib/hooks/useAnimatedNumber"
+import { SegmentedControl } from "@/components/features/common/SegmentedControl"
 import type { CashflowPoint, ForecastMetrics, PaymentMethodDistribution } from "@/lib/types/api"
 import {
   AreaChart,
@@ -34,6 +36,11 @@ export const METHOD_COLORS: Record<string, string> = {
 
 const DEFAULT_PIE_COLORS = ["#f59e0b", "#8b5cf6", "#1d4ed8", "#0d9488", "#e11d48"]
 
+const CHART_MODES = [
+  { value: "cashflow", label: "Encaissé et dépensé" },
+  { value: "revenue", label: "Facturé" },
+] as const
+
 interface DashboardRevenueChartProps {
   cashflowSeries?: CashflowPoint[]
   revenueData: Array<{ label: string; value: number; date?: string; revenue?: number }>
@@ -41,7 +48,6 @@ interface DashboardRevenueChartProps {
   paymentMethods?: PaymentMethodDistribution[]
   totalRevenue: number
   forecastMetrics?: ForecastMetrics
-  formatYAxis: (val: number) => string
   period?: string
   customStartDate?: string
   customEndDate?: string
@@ -61,7 +67,7 @@ function AnimatedLegendItem({
     <div className="inline-flex items-center gap-1.5 text-[10px] font-bold text-foreground/90 whitespace-nowrap">
       <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
       <span>{name}</span>
-      <span className="text-muted-foreground font-mono tabular-nums">({animatedPct}%)</span>
+      <span className="text-muted-foreground tabular-nums">({animatedPct} %)</span>
     </div>
   )
 }
@@ -69,21 +75,24 @@ function AnimatedLegendItem({
 function AnimatedMetricRate({
   label,
   value,
+  emptyHint,
   barColorClass,
   textColorClass,
 }: {
   label: string
-  value: number
+  /** null : rien à mesurer sur la période. On affiche « — » et la raison, pas 0 % ni 100 %. */
+  value: number | null
+  emptyHint: string
   barColorClass: string
   textColorClass: string
 }) {
-  const animatedValue = useAnimatedNumber(value)
+  const animatedValue = useAnimatedNumber(value ?? 0)
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between text-xs">
         <span className="text-muted-foreground font-medium">{label}</span>
         <span className={`font-bold tabular-nums ${textColorClass}`}>
-          {animatedValue}%
+          {value === null ? <span className="font-medium text-muted-foreground" title={emptyHint}>—</span> : `${animatedValue} %`}
         </span>
       </div>
       <div className="w-full bg-secondary/80 rounded-full h-2 overflow-hidden">
@@ -103,7 +112,6 @@ export function DashboardRevenueChart({
   paymentMethods,
   totalRevenue,
   forecastMetrics,
-  formatYAxis,
   period = "month",
   customStartDate = "",
   customEndDate = "",
@@ -183,82 +191,44 @@ export function DashboardRevenueChart({
         <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2">
           <div>
             <CardTitle className="text-md font-semibold text-foreground flex items-center gap-2">
-              <Activity className="w-4 h-4 text-blue-600" />
-              Évolution Commerciale &amp; Flux de Trésorerie
+              <Activity className="w-4 h-4 text-primary" />
+              Évolution de l&apos;activité
             </CardTitle>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
-              <CardDescription className="text-[10px] uppercase font-medium tracking-widest">
+              <CardDescription className="text-xs">
                 {chartMode === "cashflow"
-                  ? "Comparatif Recettes / Encaissements vs Dépenses / Sorties (XAF)"
-                  : "Revenus Facturés Émis sur la Période (XAF)"}
+                  ? "Entrées et sorties de trésorerie (FCFA)"
+                  : "Montant des factures émises (FCFA)"}
               </CardDescription>
               {chartMode === "cashflow" ? (
                 <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                    Encaissements (Recettes)
+                    Encaissements
                   </span>
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
                     <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-                    Décaissements (Dépenses)
+                    Dépenses
                   </span>
                 </div>
               ) : (
-                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
                   <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
-                  Revenus Facturés
+                  Factures émises
                 </span>
               )}
             </div>
           </div>
 
-          {/* Segmented Control Fluide avec indicateur glissant (Framer Motion layoutId) */}
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-secondary/60 p-1 rounded-lg border border-border shrink-0 relative">
-            <button
-              type="button"
-              onClick={() => setChartMode("cashflow")}
-              className={`relative text-xs h-7 px-3 rounded-md transition-colors cursor-pointer select-none ${
-                chartMode === "cashflow"
-                  ? "text-white font-semibold"
-                  : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-medium"
-              }`}
-            >
-              {chartMode === "cashflow" && (
-                <motion.span
-                  layoutId="activeChartModeIndicator"
-                  className="absolute inset-0 bg-blue-600 rounded-md shadow-sm"
-                  transition={{ type: "spring", stiffness: 450, damping: 35 }}
-                />
-              )}
-              <span className="relative z-10">Flux Encaissés vs Dépenses</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setChartMode("revenue")}
-              className={`relative text-xs h-7 px-3 rounded-md transition-colors cursor-pointer select-none ${
-                chartMode === "revenue"
-                  ? "text-white font-semibold"
-                  : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-medium"
-              }`}
-            >
-              {chartMode === "revenue" && (
-                <motion.span
-                  layoutId="activeChartModeIndicator"
-                  className="absolute inset-0 bg-blue-600 rounded-md shadow-sm"
-                  transition={{ type: "spring", stiffness: 450, damping: 35 }}
-                />
-              )}
-              <span className="relative z-10">Revenus Facturés</span>
-            </button>
-          </div>
+          <SegmentedControl label="Données du graphique" options={CHART_MODES} value={chartMode} onChange={setChartMode} className="shrink-0" />
         </CardHeader>
 
         <CardContent className="h-[340px] pt-2 pb-4 overflow-hidden">
           {!hasCashflowData ? (
             <div className="flex flex-col items-center justify-center h-full border border-dashed rounded-lg text-muted-foreground text-center p-6">
-              <BarChart2 className="w-10 h-10 text-muted-foreground/30 mb-2" />
-              <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground/60">
-                Aucun mouvement financier enregistré sur cette période.
+              <BarChart2 className="w-8 h-8 text-muted-foreground/40 mb-2" aria-hidden="true" />
+              <p className="text-sm">
+                {chartMode === "cashflow" ? "Aucune entrée ni sortie sur la période" : "Aucune facture émise sur la période"}
               </p>
             </div>
           ) : (
@@ -305,7 +275,7 @@ export function DashboardRevenueChart({
                     axisLine={false}
                     tickLine={false}
                     tick={{ fontSize: 10, fontWeight: 700 }}
-                    tickFormatter={formatYAxis}
+                    tickFormatter={formatCompactAmount}
                   />
 
                   <Tooltip
@@ -320,20 +290,20 @@ export function DashboardRevenueChart({
                           const net = inc - exp
                           return (
                             <div className="bg-popover text-popover-foreground border border-border shadow-lg rounded-lg p-3 text-xs space-y-1.5 min-w-[190px]">
-                              <p className="font-bold text-[11px] text-muted-foreground uppercase tracking-wider">{label}</p>
+                              <p className="font-semibold text-xs text-muted-foreground">{label}</p>
                               <div className="flex items-center justify-between text-emerald-600 font-semibold gap-3">
                                 <span className="flex items-center gap-1.5">
                                   <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
-                                  Recettes :
+                                  Encaissements :
                                 </span>
-                                <span className="tabular-nums font-mono">{formatCurrency(inc)}</span>
+                                <span className="tabular-nums">{formatCurrency(inc)}</span>
                               </div>
                               <div className="flex items-center justify-between text-rose-500 font-semibold gap-3">
                                 <span className="flex items-center gap-1.5">
                                   <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />
                                   Dépenses :
                                 </span>
-                                <span className="tabular-nums font-mono">{formatCurrency(exp)}</span>
+                                <span className="tabular-nums">{formatCurrency(exp)}</span>
                               </div>
                               <div className="border-t border-border pt-1.5 flex items-center justify-between font-bold">
                                 <span className="text-muted-foreground">Solde net :</span>
@@ -347,10 +317,10 @@ export function DashboardRevenueChart({
                         const rev = payload[0]?.value ?? 0
                         return (
                           <div className="bg-popover text-popover-foreground border border-border shadow-lg rounded-lg p-3 text-xs space-y-1 min-w-[170px]">
-                            <p className="font-bold text-[11px] text-muted-foreground uppercase tracking-wider">{label}</p>
+                            <p className="font-semibold text-xs text-muted-foreground">{label}</p>
                             <div className="flex items-center justify-between text-blue-600 font-semibold gap-3">
-                              <span>Revenu Facturé :</span>
-                              <span className="tabular-nums font-mono">{formatCurrency(rev)}</span>
+                              <span>Facturé :</span>
+                              <span className="tabular-nums">{formatCurrency(rev)}</span>
                             </div>
                           </div>
                         )
@@ -363,7 +333,7 @@ export function DashboardRevenueChart({
                     <Area
                       type="monotone"
                       dataKey="income"
-                      name="Recettes / Encaissements"
+                      name="Encaissements"
                       stroke="#10b981"
                       strokeWidth={2.5}
                       fillOpacity={1}
@@ -379,7 +349,7 @@ export function DashboardRevenueChart({
                     <Area
                       type="monotone"
                       dataKey="expense"
-                      name="Dépenses / Sorties"
+                      name="Dépenses"
                       stroke="#e11d48"
                       strokeWidth={2.5}
                       fillOpacity={1}
@@ -395,7 +365,7 @@ export function DashboardRevenueChart({
                     <Area
                       type="monotone"
                       dataKey="value"
-                      name="Revenus Facturés"
+                      name="Factures émises"
                       stroke="#2563eb"
                       strokeWidth={2.5}
                       fillOpacity={1}
@@ -420,11 +390,11 @@ export function DashboardRevenueChart({
           <div className="flex items-center justify-between">
             <CardTitle className="text-md font-semibold text-foreground flex items-center gap-2">
               <PieIcon className="w-4 h-4 text-primary opacity-80" />
-              Modes de Paiement
+              Modes de paiement
             </CardTitle>
           </div>
-          <CardDescription className="text-[10px] uppercase font-medium tracking-widest mt-0.5">
-            Répartition des encaissements en %
+          <CardDescription className="text-xs">
+            Répartition des encaissements
           </CardDescription>
         </CardHeader>
 
@@ -471,8 +441,8 @@ export function DashboardRevenueChart({
                               />
                               {item.name || item.method}
                             </p>
-                            <p className="font-mono font-semibold text-muted-foreground tabular-nums">
-                              {formatCurrency(amount)} <span className="text-foreground font-bold">({pct}%)</span>
+                            <p className="font-semibold text-muted-foreground tabular-nums">
+                              {formatCurrency(amount)} <span className="text-foreground font-bold">({pct} %)</span>
                             </p>
                           </div>
                         )
@@ -483,7 +453,7 @@ export function DashboardRevenueChart({
                 </PieChart>
               </ResponsiveContainer>
             ) : (
-              <p className="text-xs text-muted-foreground italic">Aucun paiement enregistré</p>
+              <p className="text-sm text-muted-foreground">Aucun paiement sur la période</p>
             )}
           </div>
 
@@ -507,26 +477,28 @@ export function DashboardRevenueChart({
           {/* Bloc Visuel : Prévisions & Ratios Clés avec barres animées */}
           <div className="pt-2 border-t border-border/80 space-y-2 pb-1">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                <TrendingUp className="w-3.5 h-3.5 text-blue-600" />
-                Prévisions &amp; Ratios Clés
+              <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                <TrendingUp className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                Ratios clés
               </span>
             </div>
 
             {/* Taux de recouvrement */}
             <AnimatedMetricRate
               label="Taux de recouvrement"
-              value={Math.round(Number(forecastMetrics?.collectionRate ?? 0))}
+              value={forecastMetrics?.collectionRate == null ? null : Math.round(Number(forecastMetrics.collectionRate))}
+              emptyHint="Rien n'a été facturé ni encaissé sur la période"
               barColorClass="bg-emerald-500"
               textColorClass="text-emerald-600"
             />
 
             {/* Taux de conversion Devis */}
             <AnimatedMetricRate
-              label="Taux de conversion Devis"
-              value={Math.round(Number(forecastMetrics?.quoteConversionRate ?? 0))}
-              barColorClass="bg-blue-600"
-              textColorClass="text-blue-600"
+              label="Taux de conversion des devis"
+              value={forecastMetrics?.quoteConversionRate == null ? null : Math.round(Number(forecastMetrics.quoteConversionRate))}
+              emptyHint="Aucun devis émis sur la période"
+              barColorClass="bg-primary"
+              textColorClass="text-primary"
             />
           </div>
         </CardContent>

@@ -2,198 +2,95 @@
 
 import * as React from 'react';
 import { AnimatePresence } from 'framer-motion';
-import {
-  Building2,
-  UserCheck,
-  CheckCircle2,
-  Percent,
-  Landmark,
-  Shield,
-} from 'lucide-react';
+import { Building2, Landmark, Percent, Shield, UserCheck } from 'lucide-react';
+import { ThemeToggle } from '@/components/theme-toggle';
 import { cn } from '@/lib/utils';
-import { useSetupWizard } from './hooks/useSetupWizard';
+import { fieldTab, useSetupWizard, type CompanyTab } from './hooks/useSetupWizard';
 import { SetupLeftPanel } from './components/SetupLeftPanel';
 import { StepCompany } from './components/StepCompany';
 import { StepAdmin } from './components/StepAdmin';
 
+const STEPS = [
+  { id: 1 as const, label: 'Entreprise', icon: Building2 },
+  { id: 2 as const, label: 'Administrateur', icon: UserCheck },
+];
+
+const TABS: Array<{ id: CompanyTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'identity', label: 'Identité', icon: Building2 },
+  { id: 'billing', label: 'Facturation', icon: Percent },
+  { id: 'bank', label: 'Banque', icon: Landmark },
+  { id: 'security', label: 'Sécurité', icon: Shield },
+];
+
 export default function SetupClient() {
   const wizard = useSetupWizard();
-  const {
-    step,
-    setStep,
-    companyName,
-    globalProgress,
-    companyTab,
-    setCompanyTab,
-    identityProgress,
-    bankProgress,
-  } = wizard;
+  const { step, setStep, loading, goToAdmin, companyTab, setCompanyTab, errors } = wizard;
+
+  const tabHasError = (tab: CompanyTab) => Object.keys(errors).some((field) => fieldTab(field) === tab);
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-background text-foreground transition-colors duration-300">
+    <div className="h-screen w-screen overflow-hidden flex bg-background text-foreground">
       <div className="w-full h-full flex flex-col md:flex-row">
-        {/* Colonne Gauche : Dotation, Progression & Confiance */}
         <SetupLeftPanel wizard={wizard} />
 
-        {/* Colonne Droite : Formulaire d'onboarding avec Header & Footer fixes et Scroll isolé */}
-        <div className="flex-1 h-full min-h-0 flex flex-col overflow-hidden bg-background">
-          {/* Header d'étapes supérieur FIXE EN HAUT (Zéro coupure au scroll) */}
-          <header className="shrink-0 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs pt-5 pb-3 border-b border-slate-100 dark:border-slate-800 px-6 sm:px-8 lg:px-10">
-            <div className="max-w-xl mx-auto w-full space-y-2.5">
-              {/* Header d'étapes ergonomique */}
-              <div className="flex items-center justify-between text-xs font-bold text-muted-foreground">
-                <div className="flex items-center gap-2">
-                  <span className="flex items-center justify-center w-5 h-5 rounded-full bg-primary/10 text-primary text-[11px] font-extrabold">
-                    {step}
-                  </span>
-                  <span className="text-foreground uppercase tracking-wider text-[11px]">
-                    {step === 1 ? 'Étape 1 : Votre Entreprise' : 'Étape 2 : Administrateur'}
-                  </span>
-                </div>
-                <span className="font-mono text-[11px] text-primary">{globalProgress}% complété</span>
+        <div className="flex-1 h-full min-h-0 min-w-0 flex flex-col overflow-hidden bg-background">
+          <header className="shrink-0 z-20 pt-5 pb-3 border-b border-border px-6 sm:px-8 lg:px-10">
+            <div className="max-w-xl mx-auto w-full space-y-3">
+              <div className="flex items-center gap-2">
+                <ol aria-label="Étapes de l'installation" className="grid grid-cols-2 gap-2 flex-1">
+                  {STEPS.map(({ id, label, icon: Icon }) => (
+                    <li key={id} className="contents">
+                      <button
+                        type="button"
+                        aria-current={step === id ? 'step' : undefined}
+                        disabled={loading}
+                        onClick={() => (id === 1 ? setStep(1) : goToAdmin())}
+                        className={cn(
+                          'flex items-center gap-2 p-2.5 rounded-xl text-left text-sm font-medium border transition-colors cursor-pointer outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default',
+                          step === id
+                            ? 'border-primary bg-primary/5 text-foreground'
+                            : 'border-border bg-secondary/30 text-muted-foreground hover:bg-secondary/60'
+                        )}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">
+                          {id}. {label}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+                <ThemeToggle />
               </div>
 
-              {/* Barre de progression globale */}
-              <div className="w-full h-1.5 bg-secondary rounded-full overflow-hidden shadow-inner">
-                <div
-                  className="h-full bg-gradient-to-r from-primary to-emerald-500 rounded-full transition-all duration-500 ease-out"
-                  style={{ width: `${globalProgress}%` }}
-                />
-              </div>
-
-              {/* Indicateurs de jalons */}
-              <div className="grid grid-cols-2 gap-2 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => setStep(1)}
-                  className={cn(
-                    'flex items-center gap-2 p-2 rounded-xl text-left border transition-all cursor-pointer',
-                    step === 1
-                      ? 'border-primary bg-primary/5 shadow-xs'
-                      : 'border-border/60 bg-secondary/30 hover:bg-secondary/60 opacity-80'
-                  )}
-                >
-                  <div
-                    className={cn(
-                      'w-6 h-6 rounded-lg flex items-center justify-center shrink-0 font-bold text-xs',
-                      step === 1 ? 'bg-primary text-primary-foreground' : 'bg-emerald-500/20 text-emerald-600'
-                    )}
-                  >
-                    {step === 2 ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Building2 className="w-3.5 h-3.5" />}
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[11px] font-bold block truncate text-foreground leading-tight">
-                      1. Entreprise
-                    </span>
-                    <span className="text-[9px] text-muted-foreground truncate block">
-                      {companyName.trim() || 'Identité & Taux'}
-                    </span>
-                  </div>
-                </button>
-
-                <div
-                  className={cn(
-                    'flex items-center gap-2 p-2 rounded-xl text-left border transition-all',
-                    step === 2
-                      ? 'border-primary bg-primary/5 shadow-xs'
-                      : 'border-border/60 bg-secondary/30 opacity-60'
-                  )}
-                >
-                  <div
-                    className={cn(
-                      'w-6 h-6 rounded-lg flex items-center justify-center shrink-0 font-bold text-xs',
-                      step === 2 ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
-                    )}
-                  >
-                    <UserCheck className="w-3.5 h-3.5" />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[11px] font-bold block truncate text-foreground leading-tight">
-                      2. Accès Maître
-                    </span>
-                    <span className="text-[9px] text-muted-foreground truncate block">Compte Administrateur</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Barre de sous-onglets Identité | Facturation | Banque | Sécurité quand step === 1 */}
               {step === 1 && (
-                <div className="grid grid-cols-4 bg-secondary/80 p-1 rounded-xl text-xs font-semibold pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setCompanyTab('identity')}
-                    className={cn(
-                      'flex items-center justify-center gap-1.5 py-1 px-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer',
-                      companyTab === 'identity'
-                        ? 'bg-background text-foreground shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    <Building2 className="w-3.5 h-3.5" />
-                    <span>Identité</span>
-                    <span
+                <div role="group" aria-label="Informations de l'entreprise" className="grid grid-cols-4 bg-secondary p-1 rounded-xl">
+                  {TABS.map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={companyTab === id}
+                      onClick={() => setCompanyTab(id)}
                       className={cn(
-                        'w-2 h-2 rounded-full shrink-0 transition-colors',
-                        identityProgress >= 60 ? 'bg-emerald-500' : 'bg-amber-500'
+                        'relative flex items-center justify-center gap-1.5 py-1.5 px-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer min-w-0 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                        companyTab === id ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
                       )}
-                    />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setCompanyTab('billing')}
-                    className={cn(
-                      'flex items-center justify-center gap-1.5 py-1 px-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer',
-                      companyTab === 'billing'
-                        ? 'bg-background text-foreground shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    <Percent className="w-3.5 h-3.5" />
-                    <span>Facturation</span>
-                    <span className="text-[9px] font-semibold px-1 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                      100%
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setCompanyTab('bank')}
-                    className={cn(
-                      'flex items-center justify-center gap-1.5 py-1 px-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer',
-                      companyTab === 'bank'
-                        ? 'bg-background text-foreground shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    <Landmark className="w-3.5 h-3.5" />
-                    <span>Banque</span>
-                    <span className="text-[9px] font-normal text-muted-foreground">
-                      {bankProgress > 0 ? 'Prêt' : 'Opt.'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setCompanyTab('security')}
-                    className={cn(
-                      'flex items-center justify-center gap-1.5 py-1 px-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer',
-                      companyTab === 'security'
-                        ? 'bg-background text-foreground shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    <Shield className="w-3.5 h-3.5" />
-                    <span>Sécurité</span>
-                    <span className="text-[9px] font-normal text-muted-foreground">Auto</span>
-                  </button>
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{label}</span>
+                      {tabHasError(id) && (
+                        <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-destructive">
+                          <span className="sr-only">Erreur à corriger</span>
+                        </span>
+                      )}
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
           </header>
 
-          {/* Corps défilant du formulaire */}
-          <main className="flex-1 min-h-0 overflow-y-auto px-6 sm:px-8 lg:px-10 py-5">
+          <main className="flex-1 min-h-0 overflow-y-auto scroll-pt-10 scroll-pb-32 px-6 sm:px-8 lg:px-10 pt-5">
             <div className="max-w-xl mx-auto w-full">
               <AnimatePresence mode="wait">
                 {step === 1 ? (
@@ -204,11 +101,6 @@ export default function SetupClient() {
               </AnimatePresence>
             </div>
           </main>
-
-          {/* Footer fixe en bas */}
-          <footer className="shrink-0 z-20 bg-background/95 backdrop-blur-xs px-6 sm:px-8 lg:px-10 py-2.5 border-t border-border/40 text-center text-[10px] text-muted-foreground font-medium">
-            Facturier v1.0 • Solution de gestion commerciale et de facturation
-          </footer>
         </div>
       </div>
     </div>

@@ -7,9 +7,13 @@ import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
 import { MetricsRepository } from '@/lib/repositories/MetricsRepository';
 import { Permissions } from '@/lib/permissions';
 import { computeTotals, computeItemTotal } from '@/lib/math-logic';
-import { formatCurrency, formatDate } from '@/lib/utils';
+import { formatCurrency, formatDate, getLocalTodayIso } from '@/lib/utils';
+import { stripTechnicalSuffix } from '@/lib/utils/document-number';
+import { isKeptAsCredit } from '@/lib/utils/credit-note-status';
+import { getStockThreshold } from '@/lib/utils/stock-item';
 import type { ActionResponse } from '@/lib/types/api';
 import { getErrorMessage } from '@/lib/utils/action-error';
+import { defaultTaxFlags } from '@/lib/utils/document-draft';
 import { getServerEnv } from '@/lib/env';
 import { redactSecrets } from '@/lib/utils/redact-secrets';
 
@@ -30,6 +34,12 @@ export interface CopilotDraftItem {
   total: number;
 }
 
+/** Taxes appliquées par défaut dans l'éditeur (régime de l'entreprise) : le montant annoncé est celui du brouillon. */
+function copilotTaxFlags(settings: { tvaRate?: number; cssRate?: number; tpsRate?: number }) {
+  const flags = defaultTaxFlags(settings);
+  return { applyCss: flags.css, applyTps: flags.tps, applyTva: flags.tva };
+}
+
 export interface CopilotDraftPrefill {
   kind: 'quote' | 'invoice';
   selectedClient: {
@@ -43,7 +53,6 @@ export interface CopilotDraftPrefill {
   } | null;
   items: CopilotDraftItem[];
   subject: string;
-  notes: string;
 }
 
 export interface CopilotActionButton {
@@ -112,11 +121,6 @@ function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function cleanDocNumber(num?: string | null): string {
-  if (!num) return '';
-  return String(num).replace(/-[0-9A-Fa-f]{4}$/i, '');
-}
-
 function getShortServiceName(name?: string | null, stockItemName?: string | null): string {
   if (stockItemName && stockItemName.trim()) return stockItemName.trim();
   return (name || 'Article').trim();
@@ -181,13 +185,13 @@ function getCompanySettings(_tenantId: string | null): {
       .prepare('SELECT companyName, tvaRate, cssRate, tpsRate FROM settings WHERE id = 1 LIMIT 1')
       .get() as { companyName?: string | null; tvaRate?: number | null; cssRate?: number | null; tpsRate?: number | null } | undefined;
     return {
-      companyName: row?.companyName?.trim() || 'Global Maintenance',
+      companyName: row?.companyName?.trim() || 'Votre entreprise',
       tvaRate: Number(row?.tvaRate ?? 18),
       cssRate: Number(row?.cssRate ?? 1),
       tpsRate: Number(row?.tpsRate ?? 9.5),
     };
   } catch {
-    return { companyName: 'Global Maintenance', tvaRate: 18, cssRate: 1, tpsRate: 9.5 };
+    return { companyName: 'Votre entreprise', tvaRate: 18, cssRate: 1, tpsRate: 9.5 };
   }
 }
 
@@ -235,6 +239,52 @@ export async function getCopilotStatusAction(): Promise<
   }
 }
 
+/**
+ * Factures en retard, plus gros reste à payer d'abord : la même règle que le filtre « En retard » de la page Factures.
+ * Le nombre annoncé dans les suggestions vient d'ici (ADR-0106) ; son ancien calcul comptait aussi les brouillons et
+ * les factures soldées par un avoir.
+ */
+function listOverdueInvoices(tenantId: string | null) {
+  const tfI = buildTenantFilter(tenantId, 'i');
+  const today = getLocalTodayIso();
+  const rows = db
+    .prepare(
+      `SELECT
+         i.id, i.number, i.clientId, COALESCE(i.clientName, 'Client inconnu') as clientName,
+         i.date, i.dueDate, i.total, i.status,
+         COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoiceId = i.id AND p.deletedAt IS NULL), 0) as paidAmount,
+         COALESCE((SELECT SUM(cn.total) FROM credit_notes cn WHERE cn.invoiceId = i.id AND COALESCE(cn.deletedAt, '') = ''), 0) as creditedAmount
+       FROM invoices i
+       WHERE i.deletedAt IS NULL
+         AND UPPER(i.status) IN ('UNPAID', 'PARTIALLY_PAID', 'PARTIAL', 'OVERDUE', 'PENDING', 'SENT', 'OPEN')
+         AND ((i.dueDate IS NOT NULL AND substr(i.dueDate, 1, 10) < ?) OR UPPER(i.status) = 'OVERDUE')
+         ${tfI.sql}
+       ORDER BY i.dueDate ASC`
+    )
+    .all(today, ...tfI.params) as Array<{
+    id: string;
+    number: string;
+    clientId: string;
+    clientName: string;
+    date: string;
+    dueDate: string | null;
+    total: number;
+    status: string;
+    paidAmount: number;
+    creditedAmount: number;
+  }>;
+
+  return rows
+    .map((r) => ({
+      number: stripTechnicalSuffix(r.number),
+      clientName: r.clientName,
+      dueDate: r.dueDate ? formatDate(r.dueDate) : 'Échue',
+      remainingFCFA: Math.max(0, Math.round(r.total - r.paidAmount - r.creditedAmount)),
+    }))
+    .filter((r) => r.remainingFCFA > 0)
+    .sort((a, b) => b.remainingFCFA - a.remainingFCFA);
+}
+
 export interface CopilotSuggestionsData {
   companyName: string;
   suggestions: string[];
@@ -259,19 +309,14 @@ export async function getCopilotContextSuggestionsAction(
     const companyName = settingsRow?.companyName?.trim() || 'votre entreprise';
 
     // 2. Factures en retard (échéance dépassée)
-    const overdueRow = db
-      .prepare(
-        `SELECT COUNT(*) as count FROM invoices WHERE deletedAt IS NULL AND status != 'PAID' AND status != 'CANCELLED' AND dueDate < date('now')${tf.sql}`
-      )
-      .get(...tf.params) as { count: number } | undefined;
-    const overdueCount = Number(overdueRow?.count || 0);
+    const overdueCount = listOverdueInvoices(ctx.tenantId).length;
 
     // 3. Articles en alerte stock
     let stockAlertCount = 0;
     try {
       const stockRow = db
         .prepare(
-          `SELECT COUNT(*) as count FROM services WHERE deletedAt IS NULL AND trackStock = 1 AND stockQuantity <= minStockAlert${tf.sql}`
+          `SELECT COUNT(*) as count FROM services WHERE deletedAt IS NULL AND trackStock = 1 AND stockQuantity <= COALESCE(minStockAlert, 5)${tf.sql}`
         )
         .get(...tf.params) as { count: number } | undefined;
       stockAlertCount = Number(stockRow?.count || 0);
@@ -282,7 +327,7 @@ export async function getCopilotContextSuggestionsAction(
     // 4. Premier client actif de la base
     const clientRow = db
       .prepare(
-        `SELECT name FROM clients WHERE deletedAt IS NULL${tf.sql} ORDER BY name ASC LIMIT 1`
+        `SELECT name FROM clients WHERE deletedAt IS NULL AND LOWER(COALESCE(status, 'active')) NOT IN ('inactive', 'inactif')${tf.sql} ORDER BY name ASC LIMIT 1`
       )
       .get(...tf.params) as { name: string } | undefined;
     const firstClientName = clientRow?.name?.trim();
@@ -382,9 +427,10 @@ function extractRagContextAndArtifacts(
   const tfU = buildTenantFilter(ctx.tenantId, 'u');
 
   // 1. Métriques financières & trésorerie globales
-  const monthRevenue = MetricsRepository.getTotalRevenue(ctx.userId, ctx.role, "p.date >= date('now', 'start of month')", ctx.tenantId);
+  const monthStart = `${getLocalTodayIso().slice(0, 7)}-01`; // mois en cours à l'heure du Gabon, comme le tableau de bord
+  const monthRevenue = MetricsRepository.getTotalRevenue(ctx.userId, ctx.role, `p.date >= '${monthStart}'`, ctx.tenantId);
   const globalRevenue = MetricsRepository.getTotalRevenue(ctx.userId, ctx.role, '1=1', ctx.tenantId);
-  const monthLedger = MetricsRepository.getLedgerSummary(ctx.userId, ctx.role, "date >= date('now', 'start of month')", ctx.tenantId);
+  const monthLedger = MetricsRepository.getLedgerSummary(ctx.userId, ctx.role, `date >= '${monthStart}'`, ctx.tenantId);
   const globalLedger = MetricsRepository.getLedgerSummary(ctx.userId, ctx.role, '1=1', ctx.tenantId);
   const pendingRevenue = MetricsRepository.getPendingRevenue(ctx.userId, ctx.role, '1=1', ctx.tenantId, true);
   const overdueRevenue = MetricsRepository.getOverdueRevenue(ctx.userId, ctx.role, ctx.tenantId);
@@ -399,42 +445,7 @@ function extractRagContextAndArtifacts(
   );
 
   // 2. Factures en retard (détails complets)
-  const overdueRowsRaw = db
-    .prepare(
-      `SELECT
-         i.id, i.number, i.clientId, COALESCE(i.clientName, 'Client inconnu') as clientName,
-         i.date, i.dueDate, i.total, i.status,
-         COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoiceId = i.id AND p.deletedAt IS NULL), 0) as paidAmount,
-         COALESCE((SELECT SUM(cn.total) FROM credit_notes cn WHERE cn.invoiceId = i.id AND COALESCE(cn.deletedAt, '') = ''), 0) as creditedAmount
-       FROM invoices i
-       WHERE i.deletedAt IS NULL
-         AND UPPER(i.status) IN ('UNPAID', 'PARTIALLY_PAID', 'PARTIAL', 'OVERDUE', 'PENDING', 'SENT', 'OPEN')
-         AND ((i.dueDate IS NOT NULL AND date(i.dueDate) < date('now')) OR UPPER(i.status) = 'OVERDUE')
-         ${tfI.sql}
-       ORDER BY i.dueDate ASC`
-    )
-    .all(...tfI.params) as Array<{
-    id: string;
-    number: string;
-    clientId: string;
-    clientName: string;
-    date: string;
-    dueDate: string | null;
-    total: number;
-    status: string;
-    paidAmount: number;
-    creditedAmount: number;
-  }>;
-
-  const overdueInvoices = overdueRowsRaw
-    .map((r) => ({
-      number: cleanDocNumber(r.number),
-      clientName: r.clientName,
-      dueDate: r.dueDate ? formatDate(r.dueDate) : 'Échue',
-      remainingFCFA: Math.max(0, Math.round(r.total - r.paidAmount - r.creditedAmount)),
-    }))
-    .filter((r) => r.remainingFCFA > 0)
-    .sort((a, b) => b.remainingFCFA - a.remainingFCFA);
+  const overdueInvoices = listOverdueInvoices(ctx.tenantId);
 
   const totalOverdueExact = overdueInvoices.reduce((s, r) => s + r.remainingFCFA, 0);
 
@@ -457,17 +468,43 @@ function extractRagContextAndArtifacts(
     reason?: string | null;
   }>;
 
-  const openCreditNotes = allCreditNotes
+  // Même règle que la page Avoirs et les alertes (ADR-0106) : seul le trop-perçu réel est à rembourser. Le Copilot
+  // additionnait tous les avoirs ouverts, même ceux d'une facture jamais payée.
+  const invoiceMoney = new Map(
+    (
+      db
+        .prepare(
+          `SELECT i.id, i.total,
+                  (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.invoiceId = i.id AND p.deletedAt IS NULL) as paid,
+                  (SELECT COALESCE(SUM(c.total), 0) FROM credit_notes c WHERE c.invoiceId = i.id AND c.deletedAt IS NULL
+                     AND LOWER(COALESCE(c.status, '')) NOT IN ('cancelled', 'annule')) as credited
+           FROM invoices i
+           WHERE i.deletedAt IS NULL AND i.id IN (SELECT invoiceId FROM credit_notes WHERE deletedAt IS NULL)${tfI.sql}`
+        )
+        .all(...tfI.params) as Array<{ id: string; total: number; paid: number; credited: number }>
+    ).map((row) => [row.id, row])
+  );
+  const overpaidOpenNotes = allCreditNotes
     .filter((n) => ['open', 'pending', 'en_attente', 'a_rembourser'].includes((n.status || '').toLowerCase()))
-    .map((n) => ({
-      number: cleanDocNumber(n.number),
-      clientName: n.clientName,
-      date: formatDate(n.date),
-      amountFCFA: Math.round(Number(n.total || 0)),
-      reason: n.reason || '',
-    }));
+    .map((n) => {
+      const money = invoiceMoney.get(n.invoiceId);
+      const overpaid = money ? Math.max(0, Math.round(money.paid + money.credited - money.total)) : 0;
+      return {
+        keptAsCredit: isKeptAsCredit(n.reason),
+        number: stripTechnicalSuffix(n.number),
+        clientName: n.clientName,
+        date: formatDate(n.date),
+        amountFCFA: Math.min(Math.round(Number(n.total || 0)), overpaid),
+        reason: n.reason || '',
+      };
+    })
+    .filter((n) => n.amountFCFA > 0);
+  const withoutFlag = ({ keptAsCredit: _kept, ...note }: (typeof overpaidOpenNotes)[number]) => note;
+  const openCreditNotes = overpaidOpenNotes.filter((n) => !n.keptAsCredit).map(withoutFlag);
+  const clientCredits = overpaidOpenNotes.filter((n) => n.keptAsCredit).map(withoutFlag);
 
   const openCreditNotesTotal = openCreditNotes.reduce((s, n) => s + n.amountFCFA, 0);
+  const clientCreditsTotal = clientCredits.reduce((s, n) => s + n.amountFCFA, 0);
   const settledCreditNotesCount = allCreditNotes.filter((n) =>
     ['applied', 'refunded'].includes((n.status || '').toLowerCase())
   ).length;
@@ -492,7 +529,7 @@ function extractRagContextAndArtifacts(
 
   const outOfStock = trackedStock.filter((s) => Number(s.stockQuantity ?? 0) <= 0);
   const lowStock = trackedStock.filter(
-    (s) => Number(s.stockQuantity ?? 0) > 0 && Number(s.stockQuantity ?? 0) <= Number(s.minStockAlert ?? 0)
+    (s) => Number(s.stockQuantity ?? 0) > 0 && Number(s.stockQuantity ?? 0) <= getStockThreshold(s)
   );
   const stockValuation = trackedStock.reduce(
     (s, it) => s + Math.max(0, Number(it.stockQuantity || 0)) * Math.round(Number(it.unitPrice || 0)),
@@ -573,6 +610,8 @@ function extractRagContextAndArtifacts(
       totalEmis: allCreditNotes.length,
       enAttenteARembourser: openCreditNotes,
       montantTotalARembourserFCFA: openCreditNotesTotal,
+      creditsClientsAValoir: clientCredits,
+      montantTotalCreditsClientsFCFA: clientCreditsTotal,
       avoirsImputesOuSoldes: settledCreditNotesCount,
     },
     stocks: {
@@ -656,37 +695,14 @@ function extractRagContextAndArtifacts(
       }
     }
 
-    if (matchedItems.length === 0 && services.length > 0) {
-      services.slice(0, 2).forEach((svc, idx) => {
-        const unitPrice = Math.round(Number(svc.unitPrice || 0));
-        matchedItems.push({
-          id: `copilot-item-${idx + 1}`,
-          serviceId: svc.id,
-          description: svc.name,
-          quantity: 1,
-          unitPrice,
-          total: computeItemTotal(1, unitPrice),
-        });
-      });
-    }
-
-    if (matchedItems.length === 0) {
-      matchedItems.push({
-        id: 'copilot-item-1',
-        description: 'Prestation de service',
-        quantity: 1,
-        unitPrice: 100000,
-        total: 100000,
-      });
-    }
-
-    const totals = computeTotals(matchedItems, 0, companySettings, { applyCss: true, applyTps: false, applyTva: true });
+    // Aucun article reconnu : le brouillon s'ouvre avec une ligne vide. Les deux premiers articles du catalogue, ou une
+    // prestation inventée à 100 000 F, étaient ajoutés d'office : un document faux pouvait être émis (ADR-0106).
+    const totals = computeTotals(matchedItems, 0, companySettings, copilotTaxFlags(companySettings));
     const prefillDraft: CopilotDraftPrefill = {
       kind: isInvoice ? 'invoice' : 'quote',
       selectedClient: matchedClient,
       items: matchedItems,
-      subject: isInvoice ? `Facturation ${matchedClient?.name || 'client'}` : `Offre commerciale ${matchedClient?.name || ''}`.trim(),
-      notes: 'Brouillon préparé par Facturier Copilot.',
+      subject: matchedClient ? `${isInvoice ? 'Facturation' : 'Offre commerciale'} ${matchedClient.name}` : '',
     };
 
     return {
@@ -702,8 +718,9 @@ function extractRagContextAndArtifacts(
         },
         kpiCards: [
           { label: 'Client identifié', value: matchedClient?.name || 'À sélectionner', tone: matchedClient ? 'blue' : 'amber' },
+          { label: 'Articles reconnus', value: matchedItems.length > 0 ? String(matchedItems.length) : 'À ajouter', tone: matchedItems.length > 0 ? 'blue' : 'amber' },
           { label: 'Sous-total HT', value: formatCurrency(totals.netHT), tone: 'blue' },
-          { label: 'Taxes (TVA + CSS)', value: formatCurrency(totals.tvaAmount + totals.cssAmount), tone: 'amber' },
+          { label: 'Taxes', value: formatCurrency(totals.cssAmount + totals.tpsAmount + totals.tvaAmount), tone: 'amber' },
           { label: 'Total TTC', value: formatCurrency(totals.total), tone: 'emerald' },
         ],
         actionButtons: [
@@ -739,7 +756,7 @@ function extractRagContextAndArtifacts(
         : db.prepare(`SELECT * FROM invoices WHERE deletedAt IS NULL AND UPPER(status) NOT IN ('CANCELLED', 'ANNULEE')${tf.sql} ORDER BY ${orderClause} LIMIT 1`).get(...tf.params)) as any;
 
       if (inv) {
-        const displayNum = cleanDocNumber(inv.number);
+        const displayNum = stripTechnicalSuffix(inv.number);
         const paidRow = db.prepare('SELECT COALESCE(SUM(amount), 0) as paid FROM payments WHERE invoiceId = ? AND deletedAt IS NULL').get(inv.id) as { paid: number };
         const cnRow = db.prepare("SELECT COALESCE(SUM(total), 0) as credited FROM credit_notes WHERE invoiceId = ? AND COALESCE(deletedAt, '') = ''").get(inv.id) as { credited: number };
         const remaining = Math.max(0, Math.round(inv.total - (paidRow?.paid ?? 0) - (cnRow?.credited ?? 0)));
@@ -801,9 +818,10 @@ function extractRagContextAndArtifacts(
       .prepare(
         `SELECT COUNT(*) as c, COALESCE(ROUND(SUM(total), 0), 0) as total
          FROM quotes WHERE deletedAt IS NULL AND (clientId = ? OR LOWER(clientName) = LOWER(?))
-           AND UPPER(status) NOT IN ('CONVERTI', 'REFUSE', 'EXPIRE', 'EXPIRED', 'REJECTED', 'INVOICED', 'CANCELLED')${tf.sql}`
+           AND UPPER(status) NOT IN ('CONVERTI', 'REFUSE', 'EXPIRE', 'EXPIRED', 'REJECTED', 'INVOICED', 'CANCELLED')
+           AND (COALESCE(validUntil, '') = '' OR substr(validUntil, 1, 10) >= ?)${tf.sql}`
       )
-      .get(matchedClient.id, matchedClient.name, ...tf.params) as { c: number; total: number } | undefined;
+      .get(matchedClient.id, matchedClient.name, getLocalTodayIso(), ...tf.params) as { c: number; total: number } | undefined;
 
     return {
       globalSnapshot,
@@ -818,7 +836,7 @@ function extractRagContextAndArtifacts(
           resteAPayerFCFA: totalRemaining,
           devisEnCours: qRow,
           factures: clientInvoices.slice(0, 6).map((i) => ({
-            numero: cleanDocNumber(i.number),
+            numero: stripTechnicalSuffix(i.number),
             date: formatDate(i.date),
             totalFCFA: Math.round(i.total),
             resteFCFA: Math.max(0, Math.round(i.total - i.paidAmount - i.creditedAmount)),
@@ -848,10 +866,10 @@ function extractRagContextAndArtifacts(
         intentSummary: "Explication du rôle des notes d'avoir et détail des avoirs ouverts.",
         focusedData: { notesAvoir: globalSnapshot.notesAvoir },
         kpiCards: [
-          { label: 'Total Avoirs émis', value: `${allCreditNotes.length}`, tone: 'blue' },
-          { label: 'À rembourser (Ouverts)', value: `${openCreditNotes.length}`, tone: openCreditNotes.length > 0 ? 'rose' : 'emerald' },
+          { label: 'Avoirs émis', value: `${allCreditNotes.length}`, tone: 'blue' },
+          { label: 'À rembourser', value: `${openCreditNotes.length}`, tone: openCreditNotes.length > 0 ? 'rose' : 'emerald' },
           { label: 'Montant à rembourser', value: formatCurrency(openCreditNotesTotal), tone: openCreditNotesTotal > 0 ? 'amber' : 'emerald' },
-          { label: 'Avoirs liquidés / imputés', value: `${settledCreditNotesCount}`, tone: 'emerald' },
+          { label: `Crédits clients (${clientCredits.length})`, value: formatCurrency(clientCreditsTotal), tone: 'blue' },
         ],
         actionButtons: [
           openCreditNotes.length > 0
@@ -869,7 +887,7 @@ function extractRagContextAndArtifacts(
       .prepare(`SELECT number, clientName, subtotal, discount, cssAmount, taxBase, tvaAmount, total FROM invoices WHERE deletedAt IS NULL AND subtotal > 0${tf.sql} ORDER BY date DESC LIMIT 1`)
       .get(...tf.params) as any;
     const refHt = sampleInv ? Math.round(sampleInv.subtotal - (sampleInv.discount || 0)) : 1_000_000;
-    const simTotals = computeTotals([{ quantity: 1, unitPrice: refHt }], 0, companySettings, { applyCss: true, applyTps: false, applyTva: true });
+    const simTotals = computeTotals([{ quantity: 1, unitPrice: refHt }], 0, companySettings, copilotTaxFlags(companySettings));
 
     return {
       globalSnapshot,
@@ -886,7 +904,7 @@ function extractRagContextAndArtifacts(
         actionButtons: [
           { label: 'Paramètres fiscaux', targetTab: 'settings' },
           { label: 'Ouvrir les Avoirs', targetTab: 'credit-notes' },
-          { label: "Journal d'audit", targetTab: 'audit-logs' },
+          { label: "Journal d'audit", targetTab: 'audit' },
         ],
       },
     };
@@ -1194,14 +1212,14 @@ async function callCloudLlm(
           if (!isLastModel) continue;
           return {
             errorCode: 'LLM_ERROR',
-            errorMessage: `Modèle Gemini Cloud introuvable (HTTP 404 sur ${candidateModels.join(', ')}). Veuillez vérifier votre configuration d'accès.`,
+            errorMessage: `Le service d'IA ne propose plus le modèle demandé (HTTP 404 : ${candidateModels.join(', ')}). Contactez le support.`,
           };
         }
 
         if (res.status === 401 || res.status === 403) {
           return {
             errorCode: 'API_KEY_REQUIRED',
-            errorMessage: "Clé API Gemini invalide ou expirée. Veuillez vérifier la variable GEMINI_API_KEY dans votre fichier .env.local.",
+            errorMessage: "Le service d'IA refuse la clé de cet ordinateur (invalide ou expirée). Contactez le support pour la renouveler. (GEMINI_API_KEY)",
           };
         }
 
@@ -1223,7 +1241,7 @@ async function callCloudLlm(
         if (!res.ok) {
           return {
             errorCode: 'LLM_ERROR',
-            errorMessage: `Le serveur Gemini Cloud a répondu avec l'erreur HTTP ${res.status}.`,
+            errorMessage: `Le service d'IA a répondu par une erreur (HTTP ${res.status}). Réessayez dans quelques instants.`,
           };
         }
 
@@ -1234,7 +1252,7 @@ async function callCloudLlm(
         if (!text) {
           return {
             errorCode: 'LLM_ERROR',
-            errorMessage: "Le modèle Gemini Cloud n'a retourné aucun contenu exploitable.",
+            errorMessage: "Le service d'IA n'a pas donné de réponse. Reformulez votre question.",
           };
         }
         return { text };
@@ -1270,14 +1288,14 @@ async function callCloudLlm(
     if (res.status === 401 || res.status === 403) {
       return {
         errorCode: 'API_KEY_REQUIRED',
-        errorMessage: "Clé API OpenAI invalide ou expirée. Veuillez vérifier la variable OPENAI_API_KEY dans votre fichier .env.local.",
+        errorMessage: "Le service d'IA refuse la clé de cet ordinateur (invalide ou expirée). Contactez le support pour la renouveler. (OPENAI_API_KEY)",
       };
     }
     if (RETRYABLE_STATUS.has(res.status)) return unavailable('OpenAI', res.status);
     if (!res.ok) {
       return {
         errorCode: 'LLM_ERROR',
-        errorMessage: `Le serveur OpenAI Cloud a répondu avec l'erreur HTTP ${res.status}.`,
+        errorMessage: `Le service d'IA a répondu par une erreur (HTTP ${res.status}). Réessayez dans quelques instants.`,
       };
     }
 
@@ -1288,7 +1306,7 @@ async function callCloudLlm(
     if (!text) {
       return {
         errorCode: 'LLM_ERROR',
-        errorMessage: "Le modèle OpenAI Cloud n'a retourné aucun contenu exploitable.",
+        errorMessage: "Le service d'IA n'a pas donné de réponse. Reformulez votre question.",
       };
     }
     return { text };
@@ -1340,7 +1358,7 @@ export async function askFacturierCopilotAction(
           id: crypto.randomUUID(),
           errorCode: 'API_KEY_REQUIRED',
           answerMarkdown:
-            "Service IA non configuré sur l'environnement serveur (`GEMINI_API_KEY` manquant dans le fichier `.env.local`). Veuillez renseigner votre clé dans les variables d'environnement serveur.",
+            "Le Copilot n'est pas activé sur cet ordinateur : la clé du service d'IA n'est pas installée. Contactez le support pour l'activer ; le reste de l'application fonctionne normalement. (GEMINI_API_KEY)",
           executedTool: undefined,
           executionTimeMs: Math.max(1, Math.round(performance.now() - startMs)),
         },

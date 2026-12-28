@@ -1,16 +1,31 @@
 "use client";
 
 import * as React from "react";
-import { toUserMessage } from "@/lib/utils/action-error";
+import { describeActionError, toUserMessage } from "@/lib/utils/action-error";
+import { focusFirstInvalid } from "@/components/features/common/FieldRow";
 import { motion } from "framer-motion";
-import { useStore, type DraftItem, type Quote, type Client } from "@/lib/store";
+import { useStore, type DraftItem, type Quote, type Client, type Service } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
 import { toast } from "sonner";
 import { FullScreenDocumentViewer } from "@/components/fullscreen-document-viewer";
 import { CreationSuccessModal } from "@/components/features/common/CreationSuccessModal";
-import { computeTotals, computeItemTotal } from "@/lib/math-logic";
-import { formatCurrency, formatDate } from "@/lib/utils";
-import { getQuoteById, createQuote, updateQuote, getQuotes } from "@/app/actions/quote.actions";
+import { computeTotals } from "@/lib/math-logic";
+import { formatCurrency, formatDate, getLocalTodayIso } from "@/lib/utils";
+import {
+  defaultTaxFlags,
+  documentDraftErrors,
+  editorTaxRates,
+  emptyDraftItem,
+  hasDraftErrors,
+  patchDraftItem,
+  stockShortages,
+  storedTaxFlags,
+  toDraftClient,
+  toDraftItems,
+} from "@/lib/utils/document-draft";
+import { addDaysIso, DEFAULT_DOCUMENT_DELAY_DAYS, toIsoDay } from "@/lib/utils/iso-date";
+import { UnsavedChangesDialog } from "@/components/features/common/UnsavedChangesDialog";
+import { getQuoteById, createQuote, updateQuote, getQuotes, getProvisionalQuoteNumber } from "@/app/actions/quote.actions";
 import { QuoteEditorHeader } from "@/components/editor/QuoteEditorHeader";
 import { DocumentCommercialHeader } from "@/components/editor/DocumentCommercialHeader";
 import { QuoteNotesCard } from "@/components/editor/QuoteNotesCard";
@@ -44,53 +59,21 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
 
   const isNew = !editingId;
 
-  const normalizeDateValue = (value?: string | null, fallback = "") => {
-    if (!value) return fallback;
-    const trimmed = String(value).trim();
-    const isoPrefix = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
-    if (isoPrefix) return isoPrefix[1];
-    const parsed = new Date(trimmed);
-    return Number.isNaN(parsed.getTime()) ? fallback : parsed.toISOString().split("T")[0];
-  };
-
   const [localDraft, setLocalDraft] = React.useState(() => {
-    const today = new Date();
-    const todayStr = today.toISOString().split("T")[0];
-    const next30 = new Date(today);
-    next30.setDate(today.getDate() + 30);
-    const next30Str = next30.toISOString().split("T")[0];
+    const todayStr = getLocalTodayIso();
 
     if (editingId) {
       const storeState = useStore.getState();
       const existingQuote = storeState.quotes.find((q) => q.id === editingId);
       if (existingQuote) {
-        const matchedClient = storeState.clients.find((c) => c.id === existingQuote.clientId);
-        const prefilledItems: DraftItem[] =
-          existingQuote.items && existingQuote.items.length > 0
-            ? existingQuote.items.map((item) => ({
-              id: item.id || crypto.randomUUID(),
-              serviceId: item.serviceId ?? undefined,
-              description: item.description || "",
-              quantity: Number(item.quantity) || 1,
-              unitPrice: Math.round(Number(item.unitPrice) || 0),
-              total: Math.round(Number(item.total) || 0),
-            }))
-            : [{ id: "1", description: "", quantity: 1, unitPrice: 0, total: 0 }];
-
         return {
-          selectedClient: matchedClient || {
-            id: existingQuote.clientId,
-            name: existingQuote.clientName,
-            email: existingQuote.clientEmail || null,
-            phone: "",
-            address: "",
-          },
-          items: prefilledItems,
-          quoteDate: normalizeDateValue(existingQuote.date, todayStr),
+          selectedClient: toDraftClient(storeState.clients, existingQuote) as Client | null,
+          items: toDraftItems(existingQuote.items),
+          quoteDate: toIsoDay(existingQuote.date, todayStr),
           discount: Math.round(Number(existingQuote.discount) || 0),
           notes: existingQuote.notes || "",
           subject: existingQuote.subject || "",
-          validUntil: normalizeDateValue(existingQuote.validUntil, ""),
+          validUntil: toIsoDay(existingQuote.validUntil),
           status: (existingQuote.status || "EN_ATTENTE") as Quote["status"],
         };
       }
@@ -98,42 +81,44 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
 
     return {
       selectedClient: null as Client | null,
-      items: [{ id: "1", description: "", quantity: 1, unitPrice: 0, total: 0 }] as DraftItem[],
+      items: [emptyDraftItem()],
       quoteDate: todayStr,
       discount: 0,
       notes: settings.mentionsLegales || "",
       subject: "",
-      validUntil: next30Str,
+      validUntil: addDaysIso(todayStr, DEFAULT_DOCUMENT_DELAY_DAYS),
       status: "EN_ATTENTE" as Quote["status"],
     };
   });
 
   const { selectedClient, items, quoteDate, discount, notes, subject, validUntil, status } = localDraft;
+  const isConverted = status === "CONVERTI";
 
   const hasUserEditedRef = React.useRef(false);
-
-  const updateDraft = React.useCallback(<K extends keyof typeof localDraft>(field: K, val: (typeof localDraft)[K]) => {
+  // Saisie non enregistrée, en création comme en modification (ADR-0106).
+  const [isDirty, setIsDirty] = React.useState(false);
+  const markEdited = React.useCallback(() => {
     hasUserEditedRef.current = true;
-    setLocalDraft((prev) => ({ ...prev, [field]: val }));
+    setIsDirty(true);
   }, []);
 
+  const updateDraft = React.useCallback(<K extends keyof typeof localDraft>(field: K, val: (typeof localDraft)[K]) => {
+    markEdited();
+    setLocalDraft((prev) => ({ ...prev, [field]: val }));
+  }, [markEdited]);
+
   const setItems = React.useCallback((newItems: DraftItem[] | ((prev: DraftItem[]) => DraftItem[])) => {
-    hasUserEditedRef.current = true;
+    markEdited();
     setLocalDraft((prev) => ({
       ...prev,
       items: typeof newItems === "function" ? newItems(prev.items) : newItems,
     }));
-  }, []);
+  }, [markEdited]);
 
-  const isDirty = React.useMemo(() => {
-    if (!isNew) return false;
-    return !!(selectedClient || items.some((it) => it.description || it.unitPrice > 0));
-  }, [isNew, selectedClient, items]);
-
-  const { guardNavigation } = useUnsavedChangesGuard({ isDirty });
+  const unsavedGuard = useUnsavedChangesGuard({ isDirty });
 
   const handleBackSafe = () => {
-    guardNavigation(onBack);
+    unsavedGuard.guardNavigation(onBack);
   };
 
   // Mission 09, lot 5 : « Enregistrer Brouillon » crée un vrai brouillon de devis sur le serveur (statut « draft »).
@@ -141,67 +126,49 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
 
   const initialMentionsLegales = React.useRef(settings.mentionsLegales);
 
-  const nextQuoteNumber = React.useMemo(() => {
-    if (editingId) {
-      const existing = quotes.find((q) => q.id === editingId);
-      if (existing?.number) return existing.number;
-    }
-    const year = (quoteDate && /^\d{4}/.test(quoteDate))
-      ? quoteDate.slice(0, 4)
-      : String(new Date().getFullYear());
-    const prefix = (settings.quotePrefix || "DEV-").replace(/-$/, "");
-    const code = settings.companyCode || "GM";
-    let maxSeq = 0;
-    for (const q of quotes) {
-      if (!q.number) continue;
-      if (q.number.endsWith(`/${year}`) || (q.date && q.date.startsWith(year))) {
-        const m = q.number.match(/(\d{3,})\//);
-        if (m) {
-          const seq = parseInt(m[1], 10);
-          if (!Number.isNaN(seq) && seq > maxSeq) maxSeq = seq;
-        }
-      }
-    }
-    return `${prefix}-${String(maxSeq + 1).padStart(3, "0")}/${code}/${year}`;
-  }, [editingId, quotes, quoteDate, settings.quotePrefix, settings.companyCode]);
+  // Numéro prévisionnel donné par le serveur (même calcul qu'à l'enregistrement : devis supprimés compris, année en
+  // cours). Le calcul local annonçait un numéro déjà pris quand un devis avait été supprimé.
+  const [serverNextNumber, setServerNextNumber] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (editingId) return;
+    let cancelled = false;
+    getProvisionalQuoteNumber()
+      .then((res) => { if (!cancelled) setServerNextNumber(res?.success && res.data ? res.data : null); })
+      .catch(() => { if (!cancelled) setServerNextNumber(null); });
+    return () => { cancelled = true; };
+  }, [editingId, quotes.length]);
+
+  const documentNumber = editingId ? quotes.find((q) => q.id === editingId)?.number || null : serverNextNumber;
 
   const [previewOpen, setPreviewOpen] = React.useState(false);
   const [successModalData, setSuccessModalData] = React.useState<any>(null);
   const [showSuccessModal, setShowSuccessModal] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const submitLockRef = React.useRef(false);
-  const getInitialTaxFlags = () => {
-    if (editingId) {
-      const cachedQuote = useStore.getState().quotes.find((q) => q.id === editingId);
-      if (cachedQuote && cachedQuote.subtotal > 0) {
-        return {
-          css: (cachedQuote.cssAmount ?? 0) > 0,
-          tps: (cachedQuote.tpsAmount ?? 0) > 0,
-          tva: (cachedQuote.tvaAmount ?? 0) > 0,
-        };
-      }
-    }
-    return { css: true, tps: false, tva: true };
-  };
-
-  const initialTaxFlags = React.useMemo(getInitialTaxFlags, [editingId]);
+  const [initialTaxFlags] = React.useState(() =>
+    storedTaxFlags(
+      editingId ? useStore.getState().quotes.find((q) => q.id === editingId) : null,
+      useStore.getState().settings
+    )
+  );
   const [applyCss, setApplyCss] = React.useState<boolean>(initialTaxFlags.css);
   const [applyTps, setApplyTps] = React.useState<boolean>(initialTaxFlags.tps);
   const [applyTva, setApplyTva] = React.useState<boolean>(initialTaxFlags.tva);
+  const applyTaxFlags = React.useCallback((flags: { css: boolean; tps: boolean; tva: boolean }) => {
+    setApplyCss(flags.css);
+    setApplyTps(flags.tps);
+    setApplyTva(flags.tva);
+  }, []);
 
   React.useEffect(() => {
     const blankDraft = {
       selectedClient: null,
-      items: [{ id: "1", description: "", quantity: 1, unitPrice: 0, total: 0 }],
-      quoteDate: new Date().toISOString().split("T")[0],
+      items: [emptyDraftItem()],
+      quoteDate: getLocalTodayIso(),
       discount: 0,
       notes: initialMentionsLegales.current || "",
       subject: "",
-      validUntil: (() => {
-        const d = new Date();
-        d.setDate(d.getDate() + 30);
-        return d.toISOString().split("T")[0];
-      })(),
+      validUntil: addDaysIso(getLocalTodayIso(), DEFAULT_DOCUMENT_DELAY_DAYS),
       status: "EN_ATTENTE" as Quote["status"],
     };
 
@@ -219,20 +186,10 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
               rccm: prefill.selectedClient.rccm || undefined,
             }
           : null,
-        items:
-          prefill.items.length > 0
-            ? prefill.items.map((it) => ({
-                id: it.id || crypto.randomUUID(),
-                serviceId: it.serviceId,
-                description: it.description,
-                quantity: Number(it.quantity) || 1,
-                unitPrice: Math.round(Number(it.unitPrice) || 0),
-                total: Math.round(Number(it.total) || 0),
-              }))
-            : blankDraft.items,
+        items: toDraftItems(prefill.items),
         subject: prefill.subject || blankDraft.subject,
-        notes: prefill.notes || blankDraft.notes,
       });
+      setIsDirty(true);
     };
 
     const win = typeof window !== "undefined" ? (window as CopilotQuoteWindow) : null;
@@ -249,35 +206,20 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
       } else {
         setLocalDraft(blankDraft);
       }
-      setApplyCss(true);
-      setApplyTps(false);
-      setApplyTva(true);
+      applyTaxFlags(defaultTaxFlags(useStore.getState().settings));
       setSuccessModalData(null);
       setShowSuccessModal(false);
       setPreviewOpen(false);
     }
 
-    const onCopilotPrefill = (event: Event) => {
-      const detail = (event as CustomEvent<CopilotDraftPrefill>).detail;
-      if (isNew && detail && detail.kind === "quote") {
-        applyCopilotPrefill(detail);
-      }
-    };
-    if (win) {
-      win.addEventListener("facturier:copilot-prefill", onCopilotPrefill);
-    }
-
     return () => {
       if (clearPrefillTimer) clearTimeout(clearPrefillTimer);
-      if (win) {
-        win.removeEventListener("facturier:copilot-prefill", onCopilotPrefill);
-      }
       if (isNew) {
         clearQuoteDraft();
         setLocalDraft(blankDraft);
       }
     };
-  }, [isNew, editingId, clearQuoteDraft]);
+  }, [isNew, editingId, clearQuoteDraft, applyTaxFlags]);
 
   const onBackRef = React.useRef(onBack);
   onBackRef.current = onBack;
@@ -293,10 +235,8 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
     let isMounted = true;
     // Hydrate tax toggles immediately from cached store quote if already available
     const cachedQuote = useStore.getState().quotes.find((q) => q.id === editingId);
-    if (cachedQuote && cachedQuote.subtotal > 0 && !hasUserEditedRef.current) {
-      setApplyCss((cachedQuote.cssAmount ?? 0) > 0);
-      setApplyTps((cachedQuote.tpsAmount ?? 0) > 0);
-      setApplyTva((cachedQuote.tvaAmount ?? 0) > 0);
+    if (cachedQuote && !hasUserEditedRef.current) {
+      applyTaxFlags(storedTaxFlags(cachedQuote, useStore.getState().settings));
     }
 
     if (loadedQuoteIdRef.current === editingId) return;
@@ -306,7 +246,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
         const response = await getQuoteById(editingId);
         if (!isMounted) return;
         if (!response.success || !response.data) {
-          toast.error(response.error || "Devis introuvable ou supprimé");
+          toast.error(toUserMessage(response.error, "Ce devis est introuvable ou a été supprimé."));
           onBackRef.current();
           return;
         }
@@ -315,43 +255,20 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
         if (hasUserEditedRef.current) return;
 
         const data = response.data;
-        const storeClients = useStore.getState().clients;
-        const normalizedItems: DraftItem[] =
-          data.items && data.items.length > 0
-            ? data.items.map((item) => ({
-              id: item.id || crypto.randomUUID(),
-              serviceId: item.serviceId ?? undefined,
-              description: item.description || "",
-              quantity: Number(item.quantity) || 1,
-              unitPrice: Math.round(Number(item.unitPrice) || 0),
-              total: Math.round(Number(item.total) || 0),
-            }))
-            : [{ id: "1", description: "", quantity: 1, unitPrice: 0, total: 0 }];
-
         setLocalDraft({
-          selectedClient: storeClients.find((c) => c.id === data.clientId) || {
-            id: data.clientId,
-            name: data.clientName,
-            email: data.clientEmail || null,
-            phone: "",
-            address: "",
-          },
-          items: normalizedItems,
-          quoteDate: normalizeDateValue(data.date, ""),
-          validUntil: normalizeDateValue(data.validUntil, ""),
+          selectedClient: toDraftClient(useStore.getState().clients, data),
+          items: toDraftItems(data.items),
+          quoteDate: toIsoDay(data.date),
+          validUntil: toIsoDay(data.validUntil),
           subject: data.subject || "",
           discount: Math.round(Number(data.discount) || 0),
           notes: data.notes || "",
           status: data.status,
         });
-        if (data.subtotal > 0) {
-          setApplyCss((data.cssAmount ?? 0) > 0);
-          setApplyTps((data.tpsAmount ?? 0) > 0);
-          setApplyTva((data.tvaAmount ?? 0) > 0);
-        }
+        applyTaxFlags(storedTaxFlags(data, useStore.getState().settings));
       } catch {
         if (isMounted && !useStore.getState().quotes.some((q) => q.id === editingId)) {
-          toast.error("Impossible de charger le devis — vérifiez la connexion locale");
+          toast.error("Le devis n'a pas pu être chargé.");
           onBackRef.current();
         }
       }
@@ -362,7 +279,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
     return () => {
       isMounted = false;
     };
-  }, [editingId]);
+  }, [editingId, applyTaxFlags]);
 
   React.useEffect(() => {
     if (!editingId) return;
@@ -385,140 +302,64 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
   }, [editingId, clients]);
 
   const updateItem = (itemId: string, field: keyof DraftItem, value: string | number) => {
-    setItems((prev) =>
-      prev.map((item) => {
-        if (item.id === itemId) {
-          const updated = { ...item, [field]: value };
-          if (field === "quantity" || field === "unitPrice") {
-            if (field === "quantity") updated.quantity = Math.max(0.01, Number(updated.quantity) || 1);
-            if (field === "unitPrice") updated.unitPrice = Math.round(Number(updated.unitPrice) || 0);
-            if (Number(updated.unitPrice) < 0) updated.unitPrice = 0;
-            updated.total = computeItemTotal(Number(updated.quantity), Number(updated.unitPrice));
-          }
-
-          if (field === "description" && typeof value === "string") {
-            const matchedService = services.find(
-              (s) => s.name.toLowerCase() === value.toLowerCase()
-            );
-            if (matchedService) {
-              updated.serviceId = matchedService.id;
-              updated.unitPrice = matchedService.unitPrice;
-              updated.total = computeItemTotal(Number(updated.quantity), updated.unitPrice);
-            }
-          }
-
-          return updated;
-        }
-        return item;
-      })
-    );
+    setItems((prev) => prev.map((item) => (item.id === itemId ? patchDraftItem(item, field, value, services) : item)));
   };
 
-  const addItem = () => {
+  const addItem = (service?: Service) => {
+    // Une ligne qu'on vient d'ajouter n'est pas encore une erreur.
+    setShowErrors(false);
     setItems((prev) => [
       ...prev,
-      {
-        id: String(Date.now()),
-        description: "",
-        quantity: 1,
-        unitPrice: 0,
-        total: 0,
-      },
+      service
+        ? toDraftItems([
+            { serviceId: service.id, description: service.name, quantity: 1, unitPrice: service.unitPrice, total: service.unitPrice },
+          ])[0]
+        : emptyDraftItem(),
     ]);
   };
 
   const removeItem = (id: string) => {
-    if (items.length > 1) {
-      setItems((prev) => prev.filter((item) => item.id !== id));
-    }
+    setItems((prev) => (prev.length > 1 ? prev.filter((item) => item.id !== id) : prev));
   };
+
+  const taxRates = editorTaxRates(settings);
 
   const { subtotal, netHT, cssAmount, taxBase, tpsAmount, tvaAmount, total } = computeTotals(
     items.map((item) => ({ quantity: Number(item.quantity) || 0, unitPrice: Number(item.unitPrice) || 0 })),
     discount,
     {
-      tvaRate: settings.tvaRate || 18,
-      tpsRate: settings.tpsRate || 9.5,
-      cssRate: settings.cssRate || 1,
+      ...taxRates,
       applyCss,
       applyTps,
       applyTva,
     }
   );
 
+  // Après un enregistrement refusé, chaque problème s'affiche à l'endroit concerné et disparaît une fois corrigé.
+  const [showErrors, setShowErrors] = React.useState(false);
+  const formRef = React.useRef<HTMLDivElement>(null);
+  const errors = documentDraftErrors(
+    "devis",
+    { client: selectedClient, date: quoteDate || "", secondaryDate: validUntil || "", items, discount, subtotal },
+    services
+  );
+  const shown = showErrors ? errors : null;
+
   const handleSave = async (targetStatus: Quote["status"] = "EN_ATTENTE") => {
     if (isSubmitting || submitLockRef.current) return;
 
-    if (!selectedClient) {
-      toast.error("Veuillez sélectionner un client");
+    if (isConverted) {
+      toast.error("Ce devis est déjà converti en facture : il ne peut plus être modifié.");
       return;
     }
 
-    if (
-      selectedClient.status === "inactive" ||
-      selectedClient.status === "Inactif" ||
-      (selectedClient as any).isActive === false
-    ) {
-      toast.error(
-        "Ce client est actuellement inactif. Veuillez le réactiver dans la fiche Clients avant d'émettre un document."
-      );
+    if (hasDraftErrors(errors) || !selectedClient) {
+      setShowErrors(true);
+      focusFirstInvalid(formRef.current);
       return;
     }
 
-    if (!quoteDate || !quoteDate.trim()) {
-      toast.error("La date d'émission est requise");
-      return;
-    }
-
-    if (
-      items.length === 0 ||
-      items.some(
-        (item) => !item.description?.trim() || Number(item.quantity) <= 0 || Number(item.unitPrice) < 0
-      )
-    ) {
-      toast.error("Veuillez renseigner correctement toutes les lignes (description, quantité > 0 et prix unitaire >= 0)");
-      return;
-    }
-
-    if (status === "CONVERTI") {
-      toast.error("Ce devis a été converti en facture. L'édition est verrouillée.");
-      return;
-    }
-
-    // Contrôle d'unicité stricte des prestations sur le devis
-    const seenServices = new Set<string>();
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      const lineNum = i + 1;
-      const key = it.serviceId ? String(it.serviceId).trim() : (it.description ? it.description.trim().toLowerCase() : "");
-      if (key) {
-        if (seenServices.has(key)) {
-          toast.error(`Un même service ne peut pas être ajouté plusieurs fois sur le devis (Ligne ${lineNum}). Veuillez regrouper la quantité sur une seule ligne.`);
-          return;
-        }
-        seenServices.add(key);
-      }
-    }
-
-    const stockWarnings: string[] = [];
-    for (const item of items) {
-      const matched = services.find(
-        (s) =>
-          (item.serviceId && s.id === item.serviceId) ||
-          (item.description && s.name.toLowerCase() === item.description.trim().toLowerCase())
-      );
-      if (matched && Boolean(matched.trackStock)) {
-        const avail = Number(matched.stockQuantity ?? 0);
-        if (Number(item.quantity) > avail) {
-          stockWarnings.push(`${matched.name} (demandé: ${item.quantity}, dispo: ${avail})`);
-        }
-      }
-    }
-    if (stockWarnings.length > 0) {
-      toast.warning(
-        `Avertissement de stock : ${stockWarnings.join(", ")}. Le devis est enregistré mais nécessitera un réapprovisionnement avant conversion en facture.`
-      );
-    }
+    const shortages = stockShortages(items, services);
 
     submitLockRef.current = true;
     setIsSubmitting(true);
@@ -549,11 +390,18 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
         ? await updateQuote(editingId, payload)
         : await createQuote(payload);
 
-      if (!response.success) throw new Error(toUserMessage(response.error, "L'enregistrement du devis a échoué."));
+      if (!response.success) throw new Error(describeActionError(response, "Le devis n'a pas pu être enregistré."));
+      setIsDirty(false);
+      // Après l'enregistrement seulement : l'avertissement s'affichait aussi quand le devis était refusé.
+      if (shortages.length > 0 && String(targetStatus).toLowerCase() !== "draft") {
+        toast.warning(
+          `Stock insuffisant : ${shortages.map((s) => `${s.name} (${s.requested} demandé(s), ${s.available} en stock)`).join(", ")}. Réapprovisionnez avant de convertir le devis en facture.`
+        );
+      }
 
       const createdSnapshot = {
         id: response.data?.id || editingId || crypto.randomUUID(),
-        number: (response.data as any)?.number || nextQuoteNumber,
+        number: (response.data as any)?.number || documentNumber || "",
         clientId: selectedClient.id,
         clientName: selectedClient.name,
         clientEmail: selectedClient.email || null,
@@ -589,28 +437,31 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
         cssAmount: Number.isFinite(cssAmount) ? cssAmount : 0,
         total: Number.isFinite(total) ? total : 0,
         notes: notes || "",
-        status: "draft" as Quote["status"],
+        status: "EN_ATTENTE" as Quote["status"],
         createdAt: new Date().toISOString(),
       };
 
       const newQuotes = await getQuotes();
+      let savedQuote: Quote | undefined;
       if (newQuotes.success && newQuotes.data) {
         setQuotes(newQuotes.data);
+        savedQuote = newQuotes.data.find((q) => q.id === createdSnapshot.id);
       }
       clearQuoteDraft();
       if (String(targetStatus).toLowerCase() === "draft") {
-        toast.success(`Brouillon de devis enregistré (${createdSnapshot.number}). Générez-le pour pouvoir l'envoyer ou le convertir.`);
+        toast.success(`Brouillon enregistré (${createdSnapshot.number}). Enregistrez-le comme devis pour pouvoir l'envoyer ou le convertir.`);
         onBackRef.current();
       } else if (!editingId) {
-        setSuccessModalData(createdSnapshot);
+        // Le document tel qu'enregistré par le serveur fait foi ; la saisie ne sert qu'à compléter la fiche client.
+        setSuccessModalData(savedQuote ? { ...createdSnapshot, ...savedQuote, client: createdSnapshot.client } : createdSnapshot);
         setShowSuccessModal(true);
       } else {
-        toast.success("Devis mis à jour avec succès");
+        toast.success("Devis mis à jour.");
         onBackRef.current();
       }
     } catch (error) {
       console.error("[QuoteEditor] handleSave error:", error);
-      toast.error(error instanceof Error ? error.message : "Erreur lors de l'enregistrement du devis");
+      toast.error(error instanceof Error ? error.message : "Le devis n'a pas pu être enregistré.");
     } finally {
       setIsSubmitting(false);
       submitLockRef.current = false;
@@ -618,10 +469,14 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
   };
 
 
-  // Raccourci ergonomique Ctrl+S / Cmd+S
+  const isLocked = isSubmitting || isConverted;
+
   useKeyboardShortcuts({
-    onSave: () => handleSave("EN_ATTENTE"),
+    onSave: () => {
+      if (!isConverted) void handleSave("EN_ATTENTE");
+    },
     onEscape: handleBackSafe,
+    enabled: !previewOpen && !showSuccessModal && !isSubmitting,
   });
 
   return (
@@ -631,15 +486,15 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
         <QuoteEditorHeader
           editingId={editingId}
           status={status}
-          docNumber={nextQuoteNumber}
+          docNumber={documentNumber ?? "…"}
           onBackSafe={handleBackSafe}
         />
       </div>
 
       {/* Zone Corps Défilable */}
-      <div className="flex-1 overflow-y-auto min-h-0 pt-4 pr-4 pb-8 space-y-6">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
+      <div ref={formRef} className="flex-1 overflow-y-auto min-h-0 pt-4 pr-4 pb-8 space-y-6">
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+          <div className="xl:col-span-2 space-y-6">
             <DocumentCommercialHeader
               type="devis"
               client={selectedClient}
@@ -650,24 +505,30 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
               secondaryDate={validUntil || ""}
               onSecondaryDateChange={(d) => updateDraft("validUntil", d)}
               secondaryDateLabel="Date de validité"
+              secondaryDateHint={validUntil ? undefined : "Sans date, le devis n'expire pas"}
               subject={subject || ""}
               onSubjectChange={(s) => updateDraft("subject", s)}
-              disabled={status === "CONVERTI"}
+              disabled={isLocked}
+              clientError={shown?.client}
+              dateError={shown?.date}
+              secondaryDateError={shown?.secondaryDate}
             />
 
             <EditorItemsTable
               items={items}
+              problems={shown?.lines}
               services={services}
               onUpdateItem={updateItem}
               onAddItem={addItem}
               onRemoveItem={removeItem}
-              isSubmitting={isSubmitting || status === "CONVERTI"}
+              isSubmitting={isLocked}
+              documentType="devis"
             />
 
             <QuoteNotesCard
               notes={notes || ""}
               onChange={(val) => updateDraft("notes", val)}
-              disabled={status === "CONVERTI" || isSubmitting}
+              disabled={isLocked}
             />
           </div>
 
@@ -682,20 +543,20 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
               tpsAmount={tpsAmount}
               tvaAmount={tvaAmount}
               total={total}
-              cssRate={settings.cssRate || 1}
-              tpsRate={settings.tpsRate || 9.5}
-              tvaRate={settings.tvaRate || 18}
+              {...taxRates}
               applyCss={applyCss}
-              onApplyCssChange={setApplyCss}
+              onApplyCssChange={(checked) => { markEdited(); setApplyCss(checked); }}
               applyTps={applyTps}
-              onApplyTpsChange={setApplyTps}
+              onApplyTpsChange={(checked) => { markEdited(); setApplyTps(checked); }}
               applyTva={applyTva}
-              onApplyTvaChange={setApplyTva}
-              isSubmitting={isSubmitting || status === "CONVERTI"}
+              onApplyTvaChange={(checked) => { markEdited(); setApplyTva(checked); }}
+              isSubmitting={isLocked}
+              isSaving={isSubmitting}
               canPreview={!!selectedClient}
               onPreview={() => setPreviewOpen(true)}
               onSave={() => handleSave("EN_ATTENTE")}
-              saveLabel={status === "CONVERTI" ? "Devis Converti (Lecture seule)" : "Enregistrer le Devis (Ctrl+S)"}
+              saveKind="save"
+              saveLabel={isConverted ? "Devis converti (lecture seule)" : "Enregistrer le devis (Ctrl+S)"}
               onSaveDraft={isNew || String(status).toLowerCase() === "draft" ? () => handleSave("draft" as Quote["status"]) : undefined}
             />
           </div>
@@ -705,14 +566,14 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
       {previewOpen && selectedClient && (
         <FullScreenDocumentViewer
           type="devis"
-          title={successModalData ? `Devis ${successModalData.number}` : `Aperçu - Devis ${nextQuoteNumber}`}
+          title={successModalData ? `Devis ${successModalData.number}` : `Aperçu du devis ${documentNumber ?? ""}`.trim()}
           onClose={() => {
             setPreviewOpen(false);
             if (successModalData) onBack();
           }}
           data={successModalData ? (successModalData as any) : {
             id: editingId || "draft",
-            number: nextQuoteNumber,
+            number: documentNumber ?? "à attribuer",
             clientId: selectedClient.id,
             clientName: selectedClient.name,
             clientEmail: selectedClient.email,
@@ -728,7 +589,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
             cssAmount,
             total,
             notes,
-            status: "draft",
+            status: isNew ? "draft" : status,
             createdAt: new Date().toISOString(),
           } as unknown as Quote}
         />
@@ -740,14 +601,14 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
           setShowSuccessModal(open);
           if (!open) onBack();
         }}
-        title="Devis enregistré avec succès"
-        subtitle={`La proposition commerciale ${successModalData?.number || ""} a été créée avec succès.`}
+        title="Devis enregistré"
+        subtitle={`Le devis ${successModalData?.number || ""} est prêt à être envoyé au client.`}
         details={[
           { label: "Numéro de devis", value: <span className="font-mono font-bold text-foreground">{successModalData?.number || "—"}</span> },
-          { label: "Client destinataire", value: successModalData?.clientName || selectedClient?.name || "—" },
+          { label: "Client", value: successModalData?.clientName || selectedClient?.name || "—" },
           { label: "Date d'émission", value: formatDate(successModalData?.date || quoteDate) },
-          { label: "Validité de l'offre", value: formatDate(successModalData?.validUntil || validUntil) },
-          { label: "Total Estimé TTC", value: formatCurrency(successModalData?.total || total), isAmount: true },
+          { label: "Valable jusqu'au", value: formatDate(successModalData ? successModalData.validUntil : validUntil) },
+          { label: "Total TTC", value: formatCurrency(successModalData?.total || total), isAmount: true },
         ]}
         onClose={() => {
           setShowSuccessModal(false);
@@ -757,8 +618,10 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
           setShowSuccessModal(false);
           setPreviewOpen(true);
         }}
-        previewLabel="Aperçu Devis"
+        previewLabel="Aperçu du devis"
       />
+
+      <UnsavedChangesDialog {...unsavedGuard} subject="ce devis" />
     </motion.div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { getLocalTodayIso } from "@/lib/utils";
 import { StateCreator } from "zustand";
 import { Quote, QuoteDraft } from "../types";
 
@@ -20,7 +21,7 @@ export const createQuotesSlice: StateCreator<QuotesSlice, [], [], QuotesSlice> =
   quoteDraft: {
     selectedClient: null,
     items: [{ id: "1", description: "", quantity: 1, unitPrice: 0, total: 0 }],
-    quoteDate: new Date().toISOString().split("T")[0],
+    quoteDate: getLocalTodayIso(),
     discount: 0,
     notes: "",
     subject: "",
@@ -54,7 +55,7 @@ export const createQuotesSlice: StateCreator<QuotesSlice, [], [], QuotesSlice> =
       quoteDraft: {
         selectedClient: null,
         items: [{ id: "1", description: "", quantity: 1, unitPrice: 0, total: 0 }],
-        quoteDate: new Date().toISOString().split("T")[0],
+        quoteDate: getLocalTodayIso(),
         discount: 0,
         notes: "",
         subject: "",

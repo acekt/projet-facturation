@@ -67,22 +67,22 @@ test.describe('Invoices QA (Création, Calculs, Affichage)', () => {
     await clientDialog.getByText('QA Client', { exact: true }).click();
 
     // Ajouter 2 articles
-    await page.getByText('Sélectionner un service...').first().click();
+    await page.getByRole('combobox', { name: 'Sélectionner une prestation' }).first().click();
     await page.getByRole('option', { name: 'Article 1' }).click();
-    await page.locator('input[type="number"]').nth(0).fill('1');
+    await page.getByLabel('Quantité, ligne 1').fill('1');
 
     await page.getByRole('button', { name: 'Ajouter une ligne' }).click();
 
-    await page.getByText('Sélectionner un service...').click();
+    await page.getByRole('combobox', { name: 'Sélectionner une prestation' }).last().click();
     await page.getByRole('option', { name: 'Article 2' }).click();
-    await page.locator('input[type="number"]').nth(2).fill('2');
+    await page.getByLabel('Quantité, ligne 2').fill('2');
 
     // Screenshot après saisie
     await page.screenshot({ path: 'tests/artifacts/screenshots/invoices-form-filled.png', fullPage: true });
 
     // 4. Sauvegarde
-    await page.getByRole('button', { name: /générer la facture/i }).click();
-    await expect(page.getByText(/facture enregistrée avec succès/i)).toBeVisible({ timeout: 10000 });
+    await page.getByRole('button', { name: /émettre la facture/i }).click();
+    await expect(page.getByText('Facture émise', { exact: true })).toBeVisible({ timeout: 10000 });
 
     // 5. Validation visuelle de la liste
     await expect(page.getByText('QA Client')).toBeVisible();

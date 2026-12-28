@@ -1,38 +1,32 @@
 "use client";
 
 import * as React from "react";
-import { Plus, DownloadCloud, Filter } from "lucide-react";
+import { Plus, DownloadCloud } from "lucide-react";
 import { Button } from "@workspace/ui/components/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select";
-import { cn, formatCurrency } from "@/lib/utils";
-import { isPendingQuote } from "@/lib/utils/counters";
+import { formatCurrency } from "@/lib/utils";
+import { matchesQuoteStatus, QUOTE_STATUS_FILTERS } from "@/lib/utils/document-status";
+import { matchesSearch } from "@/lib/utils/text";
+import { displayDocumentNumber } from "@/lib/utils/document-number";
+import { downloadDocumentPdf } from "@/lib/utils/document-pdf";
 import { useStore, type Quote, type Invoice } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
-import { getErrorMessage } from "@/lib/utils/action-error";
 import { toast } from "sonner";
-import { exportQuotesToExcel } from "@/lib/services/ExportService";
 import { getQuotes, deleteQuote, convertQuoteToInvoice, updateQuoteStatus } from "@/app/actions/quote.actions";
 import { toUserMessage } from "@/lib/utils/action-error";
 import { getInvoices } from "@/app/actions/invoice.actions";
 import { FullScreenDocumentViewer } from "@/components/fullscreen-document-viewer";
 import { CreationSuccessModal } from "@/components/features/common/CreationSuccessModal";
-import { Pagination } from "@workspace/ui/components/pagination-custom";
 import { PageHeader } from "@/components/features/common/PageHeader";
 import { SortSelect, YearSelect, sortDocumentsByOption } from "@/components/features/common/SortSelect";
-import { SearchBar } from "@workspace/ui/components/search-bar";
+import { FilterSelect, ListPanel, ListToolbar } from "@/components/features/common/ListPanel";
+import { ConfirmDialog } from "@/components/features/common/ConfirmDialog";
 import { QuoteDeleteDialog } from "./quotes/QuoteDeleteDialog";
 import { QuoteDetailsDialog } from "./quotes/QuoteDetailsDialog";
 import { QuoteViews } from "./quotes/QuoteViews";
 import { DataExportModal } from "@/components/features/export/DataExportModal";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useCommandFilter } from "@/lib/command-navigation";
-import { Permissions } from "@/lib/permissions";
+import { Permissions, isDocumentOwner } from "@/lib/permissions";
 
 interface QuotesPageProps {
   onCreateQuote: (id?: string) => void;
@@ -62,19 +56,27 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
   const [searchQuery, setSearchQuery] = React.useState("");
   const debouncedSearch = useDebouncedValue(searchQuery, 200);
   const [currentPage, setCurrentPage] = React.useState(1);
-  const currentFormat = viewFormat.quotes || "table";
   const itemsPerPage = 9;
 
   const [selectedQuote, setSelectedQuote] = React.useState<Quote | null>(null);
   const [quoteForDetails, setQuoteForDetails] = React.useState<Quote | null>(null);
   const [quoteToDeleteId, setQuoteToDeleteId] = React.useState<string | null>(null);
   const [isDownloading, setIsDownloading] = React.useState<string | null>(null);
-  const [isDeleting, setIsDeleting] = React.useState(false);
+  const [quoteToRefuse, setQuoteToRefuse] = React.useState<Quote | null>(null);
+  const [quoteToConvert, setQuoteToConvert] = React.useState<Quote | null>(null);
+  const convertLockRef = React.useRef(false);
   const [isExportModalOpen, setIsExportModalOpen] = React.useState(false);
   const [statusFilter, setStatusFilter] = React.useState<string>("all");
   const [yearFilter, setYearFilter] = React.useState<string>("all");
   const [sortBy, setSortBy] = React.useState<string>("recent");
-  useCommandFilter("quotes", setSearchQuery, setStatusFilter);
+
+  const resetFilters = React.useCallback(() => {
+    setSearchQuery("");
+    setStatusFilter("all");
+    setYearFilter("all");
+  }, []);
+  useCommandFilter("quotes", { setSearchQuery, setStatusFilter, resetFilters });
+  const isFiltered = searchQuery.trim() !== "" || statusFilter !== "all" || yearFilter !== "all";
   const [convertedInvoiceModalData, setConvertedInvoiceModalData] = React.useState<{
     invoice: Invoice;
     quoteNumber: string;
@@ -84,56 +86,29 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
   const yearFilteredQuotes = React.useMemo(() => {
     return quotes.filter((q) => {
       if (q.deletedAt) return false;
-      if (yearFilter === "all") return true;
-      return (q.date && q.date.startsWith(yearFilter)) || (q.number && q.number.endsWith(`/${yearFilter}`));
+      return yearFilter === "all" || String(q.date || "").startsWith(yearFilter);
     });
   }, [quotes, yearFilter]);
 
-  const quoteCounts = React.useMemo(() => {
-    let draft = 0, pending = 0, converted = 0, refusedExpired = 0;
-    const todayStr = new Date().toISOString().split("T")[0];
-    for (const q of yearFilteredQuotes) {
-      const st = (q.status as string || "").toUpperCase();
-      const isExpired = Boolean(q.validUntil && st !== "CONVERTI" && st !== "DRAFT" && st !== "BROUILLON" && q.validUntil < todayStr);
-      if (st === "DRAFT" || st === "BROUILLON") draft++;
-      else if (st === "CONVERTI") converted++;
-      else if (st === "REFUSE" || st === "EXPIRE" || st === "EXPIRED" || isExpired) refusedExpired++;
-      else if (isPendingQuote(q, todayStr)) pending++;
-    }
-    return { draft, pending, converted, refusedExpired };
-  }, [yearFilteredQuotes]);
+  // ADR-0106 : le filtre, son compteur, le badge et l'export lisent le même statut effectif.
+  const statusOptions = React.useMemo(
+    () =>
+      QUOTE_STATUS_FILTERS.map((option) => ({
+        ...option,
+        count: yearFilteredQuotes.filter((q) => matchesQuoteStatus(q, option.value)).length,
+      })),
+    [yearFilteredQuotes]
+  );
+  const activeStatus = statusOptions.some((o) => o.value === statusFilter) ? statusFilter : "all";
 
   const filteredQuotes = React.useMemo(() => {
-    const q = debouncedSearch.toLowerCase();
-    const todayStr = new Date().toISOString().split("T")[0];
-    const matching = yearFilteredQuotes.filter((quote) => {
-      const matchesSearch =
-        (quote.number || "").toLowerCase().includes(q) ||
-        (quote.clientName || "").toLowerCase().includes(q) ||
-        (quote.subject || "").toLowerCase().includes(q);
-
-      if (!matchesSearch) return false;
-      if (statusFilter === "all") return true;
-
-      const st = (quote.status as string || "").toUpperCase();
-      const isExpired = Boolean(quote.validUntil && st !== "CONVERTI" && st !== "DRAFT" && st !== "BROUILLON" && quote.validUntil < todayStr);
-
-      if (statusFilter === "draft") {
-        return st === "DRAFT" || st === "BROUILLON";
-      }
-      if (statusFilter === "pending") {
-        return isPendingQuote(quote, todayStr);
-      }
-      if (statusFilter === "CONVERTI") {
-        return st === "CONVERTI";
-      }
-      if (statusFilter === "refused_expired") {
-        return isExpired || st === "REFUSE" || st === "EXPIRE" || st === "EXPIRED";
-      }
-      return quote.status === statusFilter;
-    });
+    const matching = yearFilteredQuotes.filter(
+      (quote) =>
+        matchesSearch(debouncedSearch, quote.number, quote.clientName, quote.subject, quote.clientEmail) &&
+        matchesQuoteStatus(quote, activeStatus)
+    );
     return sortDocumentsByOption(matching, sortBy);
-  }, [yearFilteredQuotes, debouncedSearch, statusFilter, sortBy]);
+  }, [yearFilteredQuotes, debouncedSearch, activeStatus, sortBy]);
 
   const totalPages = Math.ceil(filteredQuotes.length / itemsPerPage) || 1;
   const safePage = Math.min(currentPage, Math.max(1, totalPages));
@@ -150,28 +125,25 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
 
   React.useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, statusFilter, yearFilter]);
+  }, [debouncedSearch, statusFilter, yearFilter, sortBy]);
 
-  const handleDelete = async (id: string) => {
-    if (isDeleting) return;
-    setIsDeleting(true);
+  const handleDelete = async (id: string): Promise<boolean> => {
     try {
       const response = await deleteQuote(id);
       if (!response.success) {
         // Mission 09 (C9) : le message du serveur est affiché, codes techniques traduits.
         toast.error(toUserMessage(response.error, "La suppression du devis a échoué."));
-        return;
+        return false;
       }
       toast.success("Devis supprimé");
-      setQuoteToDeleteId(null);
       const updatedQuotes = await getQuotes();
       if (updatedQuotes.success && updatedQuotes.data) {
         setQuotes(updatedQuotes.data);
       }
+      return true;
     } catch {
-      toast.error("Erreur lors de la suppression");
-    } finally {
-      setIsDeleting(false);
+      toast.error("La suppression du devis a échoué.");
+      return false;
     }
   };
 
@@ -181,49 +153,54 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
       return;
     }
 
-    const toastId = toast.loading("Génération du PDF...");
+    setIsDownloading(quote.id);
     try {
-      setIsDownloading(quote.id);
-      const { pdf } = await import("@react-pdf/renderer");
-      const { PDFDocument } = await import("@/components/pdf-document");
-      const blob = await pdf(
-        <PDFDocument document={quote} type="devis" settings={settings} />
-      ).toBlob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `DEVIS_${quote.number}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      toast.success("Téléchargement démarré", { id: toastId });
-    } catch (error) {
-      console.error("PDF Error:", error);
-      toast.error("Erreur lors de la génération du PDF", { id: toastId });
+      await downloadDocumentPdf({ type: "devis", document: quote, settings });
     } finally {
       setIsDownloading(null);
     }
   };
 
   // Mission 09, lot 2 : un devis peut être marqué envoyé ou refusé (transition contrôlée et tracée par le serveur).
-  const handleChangeQuoteStatus = async (quoteId: string, status: "ENVOYE" | "REFUSE") => {
-    const response = await updateQuoteStatus(quoteId, status);
-    if (!response.success) {
-      toast.error(toUserMessage(response.error, "Le changement de statut du devis a échoué."));
-      return;
+  const applyQuoteStatus = async (quoteId: string, status: "ENVOYE" | "REFUSE"): Promise<boolean> => {
+    try {
+      const response = await updateQuoteStatus(quoteId, status);
+      if (!response.success) {
+        toast.error(toUserMessage(response.error, "Le changement de statut du devis a échoué."));
+        return false;
+      }
+      toast.success(status === "ENVOYE" ? "Devis marqué comme envoyé" : "Devis marqué comme refusé");
+      const updated = await getQuotes();
+      if (updated.success && updated.data) setQuotes(updated.data);
+      return true;
+    } catch {
+      toast.error("Le changement de statut du devis a échoué.");
+      return false;
     }
-    toast.success(status === "ENVOYE" ? "Devis marqué comme envoyé." : "Devis marqué comme refusé.");
-    const updated = await getQuotes();
-    if (updated.success && updated.data) setQuotes(updated.data);
   };
-  const handleConvertToInvoice = async (quoteId: string) => {
+
+  // « Refusé » est définitif : on le confirme. « Envoyé » ne bloque rien, il s'applique tout de suite.
+  const handleChangeQuoteStatus = (quoteId: string, status: "ENVOYE" | "REFUSE") => {
+    if (status === "REFUSE") setQuoteToRefuse(quotes.find((q) => q.id === quoteId) ?? null);
+    else void applyQuoteStatus(quoteId, status);
+  };
+
+  // La conversion émet une facture définitive et sort les articles du stock : elle se confirme, comme l'annulation.
+  const askConversion = (quoteId: string) => setQuoteToConvert(quotes.find((q) => q.id === quoteId) ?? null);
+
+  const handleConvertToInvoice = async (quoteId: string): Promise<boolean> => {
+    // Un second clic pendant la conversion affichait une erreur « déjà converti » alors que tout s'était bien passé.
+    if (convertLockRef.current) return false;
+    convertLockRef.current = true;
+    const toastId = toast.loading("Conversion du devis en facture…");
     try {
       const targetQuote = quotes.find((q) => q.id === quoteId);
       const response = await convertQuoteToInvoice(quoteId);
       if (!response.success || !response.data) {
-        throw new Error(toUserMessage(response.error, "La conversion du devis a échoué."));
+        toast.error(toUserMessage(response.error, "La conversion du devis a échoué."), { id: toastId });
+        return false;
       }
+      toast.dismiss(toastId);
 
       const [newQuotes, newInvoices] = await Promise.all([
         getQuotes(),
@@ -255,14 +232,23 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
                   : [];
           setConvertedInvoiceModalData({
             invoice: { ...createdInv, items: guaranteedItems },
-            quoteNumber: targetQuote?.number || "DEVIS",
+            quoteNumber: targetQuote?.number || "",
           });
         }
       }
-    } catch (error: unknown) {
-      toast.error(`Erreur: ${getErrorMessage(error)}`);
+      return true;
+    } catch {
+      toast.error("La conversion du devis a échoué.", { id: toastId });
+      return false;
+    } finally {
+      convertLockRef.current = false;
     }
   };
+
+  // Mêmes droits que le menu de la liste : la fiche proposait « Modifier » et « Convertir » sur le devis d'un collègue.
+  const canManageDetailsQuote = Boolean(
+    quoteForDetails && Permissions.manageOwnQuote(user?.role, isDocumentOwner(quoteForDetails.created_by, user?.id))
+  );
 
   if (!isDataLoaded) {
     return (
@@ -294,7 +280,6 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
               {Permissions.createQuote(user?.role) && (
                 <Button
                   onClick={() => onCreateQuote()}
-                  variant="primary-shadow"
                   className="gap-2 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
@@ -306,105 +291,47 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
         />
       </div>
 
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden pb-1">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col flex-1 min-h-0 overflow-hidden">
-          <div className="p-3.5 sm:p-4 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
-            <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between w-full">
-              <div className="flex-1 min-w-[240px]">
-                <SearchBar
-                  placeholder="Rechercher un devis (numéro, client, objet)..."
-                  value={searchQuery}
-                  onChange={(val) => {
-                    setSearchQuery(val);
-                    setCurrentPage(1);
-                  }}
-                  viewFormatKey="quotes"
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <Select
-                  value={statusFilter}
-                  onValueChange={(val) => {
-                    setStatusFilter(val);
-                    setCurrentPage(1);
-                  }}
-                >
-                  <SelectTrigger
-                    aria-label="Filtrer par statut"
-                    className="w-full sm:w-[215px] h-10 rounded-xl bg-card border-border text-xs font-medium"
-                  >
-                    <div className="flex items-center gap-2 truncate">
-                      <Filter className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                      <SelectValue placeholder="Tous les statuts" />
-                    </div>
-                  </SelectTrigger>
-                  <SelectContent className="bg-card border-border">
-                    <SelectItem value="all" className="text-xs font-medium">
-                      Tous ({yearFilteredQuotes.length})
-                    </SelectItem>
-                    <SelectItem value="draft" className="text-xs">
-                      Brouillons ({quoteCounts.draft})
-                    </SelectItem>
-                    <SelectItem value="pending" className="text-xs">
-                      En attente ({quoteCounts.pending})
-                    </SelectItem>
-                    <SelectItem value="CONVERTI" className="text-xs">
-                      Convertis ({quoteCounts.converted})
-                    </SelectItem>
-                    <SelectItem value="refused_expired" className="text-xs">
-                      Refusés / Expirés ({quoteCounts.refusedExpired})
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-                <YearSelect
-                  value={yearFilter}
-                  onValueChange={(val) => {
-                    setYearFilter(val);
-                    setCurrentPage(1);
-                  }}
-                />
-                <SortSelect
-                  value={sortBy}
-                  onValueChange={(val) => {
-                    setSortBy(val);
-                    setCurrentPage(1);
-                  }}
-                  type="currency"
-                />
-                <div className="text-xs text-muted-foreground whitespace-nowrap hidden lg:block font-medium">
-                  {filteredQuotes.length} devis
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-            <QuoteViews
-              quotes={paginatedQuotes}
-              viewFormat={viewFormat.quotes || "table"}
-              user={user}
-              searchQuery={searchQuery}
-              isDownloading={isDownloading}
-              onViewDetails={(q) => setQuoteForDetails(q)}
-              onPreview={(q) => setSelectedQuote(q)}
-              onDownloadPDF={handleDownloadPDF}
-              onEdit={(id) => onCreateQuote(id)}
-              onConvertToInvoice={handleConvertToInvoice}
-              onChangeStatus={handleChangeQuoteStatus}
-              onDelete={(id) => setQuoteToDeleteId(id)}
-              onCreateQuote={() => onCreateQuote()}
-            />
-          </div>
-
-          <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40 shrink-0 flex items-center justify-between">
-            <Pagination
-              currentPage={safePage}
-              totalPages={totalPages}
-              onPageChange={setCurrentPage}
-            />
-          </div>
-        </div>
-      </div>
+      <ListPanel
+        toolbar={
+          <ListToolbar
+            searchPlaceholder="Rechercher (numéro, client, objet)..."
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            viewFormatKey="quotes"
+            isFiltered={isFiltered}
+            onReset={resetFilters}
+          >
+            <FilterSelect label="Filtrer par statut" value={activeStatus} onValueChange={setStatusFilter} options={statusOptions} />
+            <YearSelect value={yearFilter} onValueChange={setYearFilter} />
+            <SortSelect value={sortBy} onValueChange={setSortBy} type="currency" />
+          </ListToolbar>
+        }
+        pagination={{
+          currentPage: safePage,
+          totalPages,
+          onPageChange: setCurrentPage,
+          totalItems: filteredQuotes.length,
+          itemLabel: ["devis", "devis"],
+        }}
+      >
+        <QuoteViews
+          quotes={paginatedQuotes}
+          viewFormat={viewFormat.quotes || "table"}
+          user={user}
+          searchQuery={searchQuery}
+          isFiltered={isFiltered}
+          onResetFilters={resetFilters}
+          isDownloading={isDownloading}
+          onViewDetails={(q) => setQuoteForDetails(q)}
+          onPreview={(q) => setSelectedQuote(q)}
+          onDownloadPDF={handleDownloadPDF}
+          onEdit={(id) => onCreateQuote(id)}
+          onConvertToInvoice={askConversion}
+          onChangeStatus={handleChangeQuoteStatus}
+          onDelete={(id) => setQuoteToDeleteId(id)}
+          onCreateQuote={() => onCreateQuote()}
+        />
+      </ListPanel>
 
       <QuoteDetailsDialog
         isOpen={Boolean(quoteForDetails)}
@@ -414,15 +341,35 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
           setQuoteForDetails(null);
           setSelectedQuote(q);
         }}
-        onConvertToInvoice={handleConvertToInvoice}
-        onEdit={(id) => onCreateQuote(id)}
+        onConvertToInvoice={canManageDetailsQuote ? askConversion : undefined}
+        onEdit={canManageDetailsQuote ? (id) => onCreateQuote(id) : undefined}
+      />
+
+      <ConfirmDialog
+        open={quoteToRefuse !== null}
+        onOpenChange={(open) => !open && setQuoteToRefuse(null)}
+        title={`Marquer le devis ${displayDocumentNumber(quoteToRefuse?.number)} comme refusé ?`}
+        description="Un devis refusé ne peut plus être modifié ni converti en facture. Cette action est définitive."
+        confirmLabel="Marquer comme refusé"
+        pendingLabel="Enregistrement…"
+        onConfirm={() => (quoteToRefuse ? applyQuoteStatus(quoteToRefuse.id, "REFUSE") : true)}
+      />
+
+      <ConfirmDialog
+        open={quoteToConvert !== null}
+        onOpenChange={(open) => !open && setQuoteToConvert(null)}
+        title={`Convertir le devis ${displayDocumentNumber(quoteToConvert?.number)} en facture ?`}
+        description={`Une facture de ${formatCurrency(quoteToConvert?.total ?? 0)} sera émise aujourd'hui pour ${quoteToConvert?.clientName || "ce client"}. Elle ne pourra plus être modifiée, et les articles suivis seront retirés du stock.`}
+        confirmLabel="Émettre la facture"
+        pendingLabel="Conversion…"
+        tone="default"
+        onConfirm={() => (quoteToConvert ? handleConvertToInvoice(quoteToConvert.id) : true)}
       />
 
       <QuoteDeleteDialog
         quoteId={quoteToDeleteId}
         onOpenChange={(open) => !open && setQuoteToDeleteId(null)}
         onConfirm={handleDelete}
-        isDeleting={isDeleting}
       />
 
       {
@@ -454,8 +401,8 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
         onOpenChange={(open) => {
           if (!open) setConvertedInvoiceModalData(null);
         }}
-        title="Facture générée avec succès"
-        subtitle={`Le devis ${convertedInvoiceModalData.quoteNumber} a été converti en facture active avec succès.`}
+        title="Facture émise"
+        subtitle={`Le devis ${convertedInvoiceModalData.quoteNumber} est converti. Vous pouvez imprimer la facture ou l'envoyer au client.`}
         details={[
           {
             label: "Numéro de facture",
@@ -474,7 +421,7 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
             ),
           },
           {
-            label: "Client destinataire",
+            label: "Client",
             value: convertedInvoiceModalData.invoice.clientName || "—",
           },
           {
@@ -489,7 +436,7 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
           setConvertedInvoiceModalData(null);
           setPreviewInvoice(inv);
         }}
-        previewLabel="Aperçu Facture"
+        previewLabel="Aperçu de la facture"
       />
     )
   }
@@ -498,6 +445,8 @@ export function QuotesPage({ onCreateQuote }: QuotesPageProps) {
     open={isExportModalOpen}
     onOpenChange={setIsExportModalOpen}
     defaultScope="quotes"
+    initialStatus={activeStatus}
+    initialPeriod={yearFilter === "all" ? "all" : `year:${yearFilter}`}
   />
     </div >
   );

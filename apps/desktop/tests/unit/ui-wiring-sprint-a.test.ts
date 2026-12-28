@@ -6,13 +6,13 @@ describe('Sprint A UI Wiring Tests', () => {
   it('should have CreationSuccessModal in clients.tsx', () => {
     const content = fs.readFileSync(path.resolve(__dirname, '../../components/pages/clients.tsx'), 'utf8');
     expect(content).toContain('CreationSuccessModal');
-    expect(content).toContain('setSuccessModalData');
+    expect(content).toContain('setCreatedClient');
   });
 
   it('should have CreationSuccessModal in services.tsx', () => {
     const content = fs.readFileSync(path.resolve(__dirname, '../../components/pages/services.tsx'), 'utf8');
     expect(content).toContain('CreationSuccessModal');
-    expect(content).toContain('setSuccessModalData');
+    expect(content).toContain('setCreatedService');
   });
 
   it('should have CreationSuccessModal in invoice-editor.tsx', () => {

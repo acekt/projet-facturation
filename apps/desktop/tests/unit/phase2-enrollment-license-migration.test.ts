@@ -254,7 +254,7 @@ describe('Phase 2 : Enrollment, License Management & SQLite Migration', () => {
     it('3.1 Should reject invalid email or short password before calling network', async () => {
       await expect(
         EnrollmentService.enrollWithCloudTenant({ email: 'bad-email', password: '123' })
-      ).rejects.toThrow('Adresse email invalide');
+      ).rejects.toThrow('Adresse e-mail invalide');
 
       await expect(
         EnrollmentService.enrollWithCloudTenant({ email: 'valid@test.ga', password: '123' })

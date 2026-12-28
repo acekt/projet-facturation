@@ -67,7 +67,9 @@ export async function processPendingMembers(adminAccessToken: string): Promise<{
       db.prepare('DELETE FROM pending_cloud_members WHERE email = ?').run(m.email);
       result.done++;
     } catch (e: unknown) {
-      const msg = getErrorMessage(e);
+      // Refus du quota Cloud (ADR-0105) : « QUOTA_USERS: quota d'utilisateurs atteint… » → texte lisible.
+      const raw = getErrorMessage(e).replace(/^QUOTA_(USERS|DEVICES):\s*/, '');
+      const msg = raw.charAt(0).toUpperCase() + raw.slice(1);
       result.errors.push(`${m.email}: ${msg}`);
       db.prepare('UPDATE pending_cloud_members SET attempts = attempts + 1, last_error = ? WHERE email = ?').run(msg, m.email);
     }

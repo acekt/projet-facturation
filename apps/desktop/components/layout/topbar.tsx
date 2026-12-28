@@ -5,7 +5,6 @@ import { motion } from "framer-motion"
 import {
   Search,
   Bell,
-  Command,
   LogOut,
   KeyRound,
   AlertTriangle,
@@ -17,15 +16,15 @@ import {
   ArrowRight,
   Sparkles,
 } from "lucide-react"
-import { cn } from "@/lib/utils"
 import { useStore, type User, type Invoice } from "@/lib/store"
 import { useShallow } from "zustand/react/shallow"
-import { formatCurrency, formatDate } from "@/lib/utils"
-import { isInvoicePendingPayment, isOpenCreditNote, getInvoiceNetRemaining } from "@/lib/utils/counters"
+import { cn, formatCurrency, formatDate, getInitials } from "@/lib/utils"
+import { getCreditNoteRefundAmount, getInvoiceNetRemaining } from "@/lib/utils/counters"
 import { buildActiveNotifications } from "@/components/pages/notifications"
 import { dispatchCommandNavigation } from "@/lib/command-navigation"
-import { logoutUser } from "@/app/actions/auth.actions"
-import { supabaseSession } from "@/lib/auth/supabaseSession"
+import { displayDocumentNumber } from "@/lib/utils/document-number"
+import { getStockItemName, getStockThreshold } from "@/lib/utils/stock-item"
+import { LogoutDialog } from "@/components/auth/LogoutDialog"
 import { Avatar, AvatarFallback } from "@workspace/ui/components/avatar"
 import { ThemeToggle } from "@/components/theme-toggle"
 import {
@@ -36,16 +35,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@workspace/ui/components/alert-dialog"
 
 export interface TopBarProps {
   collapsed: boolean
@@ -57,30 +46,9 @@ export interface TopBarProps {
   user?: User | null
 }
 
-function getShortStockName(item: { name?: string; stockItemName?: string | null }): string {
-  if (item.stockItemName && item.stockItemName.trim() !== "") {
-    return item.stockItemName.trim()
-  }
-  const cleaned = (item.name || "")
-    .trim()
-    .replace(
-      /^(achat\s+et\s+installation\s+d['’]|achat\s+et\s+installation\s+de\s+|achat\s+d['’]|achat\s+de\s+|achat\s+|fourniture\s+et\s+pose\s+d['’]|fourniture\s+et\s+pose\s+de\s+|fourniture\s+d['’]|fourniture\s+de\s+|vente\s+d['’]|vente\s+de\s+)/i,
-      ""
-    )
-    .trim()
-  if (!cleaned) return item.name || "Article"
-  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1)
-}
-
-function cleanDocNumber(num?: string | null): string {
-  if (!num) return ""
-  return num.replace(/-[0-9A-Fa-f]{4}$/i, "")
-}
-
 export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavigate, onCopilotToggle, copilotOpen, user: propUser }: TopBarProps) {
   const {
     user: storeUser,
-    setUser,
     invoices,
     creditNotes,
     services,
@@ -90,10 +58,11 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
     readNotificationIds,
     markNotificationRead,
     markAllNotificationsRead,
+    pruneReadNotifications,
+    isAlertDataReady,
   } = useStore(
     useShallow((state) => ({
       user: state.user,
-      setUser: state.setUser,
       invoices: state.invoices,
       creditNotes: state.creditNotes,
       services: state.services,
@@ -103,11 +72,13 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
       readNotificationIds: state.readNotificationIds || [],
       markNotificationRead: state.markNotificationRead,
       markAllNotificationsRead: state.markAllNotificationsRead,
+      pruneReadNotifications: state.pruneReadNotifications,
+      // Tant que les données ne sont pas là, aucune alerte n'existe : ne pas en conclure qu'elles sont réglées.
+      isAlertDataReady: Boolean(state.isDataLoaded && state.lastStockFetchAt > 0 && state.notificationReadOwnerId),
     }))
   )
   const user = propUser || storeUser
   const [showLogoutDialog, setShowLogoutDialog] = React.useState(false)
-  const [isLoggingOut, setIsLoggingOut] = React.useState(false)
   const [bellOpen, setBellOpen] = React.useState(false)
 
   React.useEffect(() => {
@@ -131,6 +102,10 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
       }),
     [invoices, creditNotes, services, stockCatalog, lowStockAlerts]
   )
+
+  React.useEffect(() => {
+    if (isAlertDataReady) pruneReadNotifications?.(allNotifications.map((n) => n.id))
+  }, [isAlertDataReady, allNotifications, pruneReadNotifications])
 
   const readSet = React.useMemo(() => new Set(readNotificationIds || []), [readNotificationIds])
   const totalAlertsCount = allNotifications.length
@@ -158,17 +133,6 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
     markAllNotificationsRead(allNotifications.map((n) => n.id))
   }
 
-  const handleConfirmLogout = async () => {
-    setIsLoggingOut(true)
-    // Cloud (borné à 2 s) et cookie local en parallèle ; on attend les deux avant de quitter
-    const results = await Promise.allSettled([supabaseSession.logout(), logoutUser()])
-    results.forEach((r) => {
-      if (r.status === "rejected") console.warn("Erreur logout:", r.reason)
-    })
-    setUser(null)
-    window.location.href = '/login'
-  }
-
   return (
     <>
       <motion.header
@@ -179,15 +143,14 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
         style={{ left: 0 }}
       >
         <button
+          type="button"
           onClick={onCommandOpen}
           className="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-secondary/50 border border-border text-muted-foreground hover:text-foreground hover:bg-secondary transition-all group cursor-pointer"
         >
           <Search className="w-4 h-4" />
-          <span className="text-sm">Rechercher...</span>
+          <span className="text-sm">Rechercher…</span>
           <div className="flex items-center gap-1 ml-4">
-            <kbd className="px-1.5 py-0.5 text-xs rounded bg-muted border border-border font-mono">
-              <Command className="w-3 h-3 inline" />
-            </kbd>
+            <kbd className="px-1.5 py-0.5 text-xs rounded bg-muted border border-border font-mono">Ctrl</kbd>
             <kbd className="px-1.5 py-0.5 text-xs rounded bg-muted border border-border font-mono">K</kbd>
           </div>
         </button>
@@ -225,7 +188,7 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
           <DropdownMenu open={bellOpen} onOpenChange={setBellOpen}>
             <DropdownMenuTrigger asChild>
               <button
-                aria-label="Notifications et alertes métier"
+                aria-label={unreadAlertsCount > 0 ? `Notifications (${unreadAlertsCount} non lue${unreadAlertsCount > 1 ? "s" : ""})` : "Notifications"}
                 className="relative p-2.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors border border-transparent hover:border-border cursor-pointer outline-none"
               >
                 <Bell className="w-5 h-5" />
@@ -244,8 +207,8 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
               {/* En-tête fixe de la cloche */}
               <div className="flex items-center justify-between px-3.5 py-2.5 bg-popover border-b border-border shrink-0">
                 <div className="flex items-center gap-2">
-                  <DropdownMenuLabel className="p-0 text-xs font-bold uppercase tracking-wider text-foreground">
-                    Centre d&apos;alertes
+                  <DropdownMenuLabel className="p-0 text-sm font-semibold text-foreground">
+                    Notifications
                   </DropdownMenuLabel>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 tabular-nums">
                     {unreadAlertsCount} non lue{unreadAlertsCount > 1 ? "s" : ""}
@@ -255,7 +218,7 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
                   <button
                     type="button"
                     onClick={handleMarkAllRead}
-                    className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-primary hover:underline cursor-pointer"
                   >
                     <CheckCheck className="w-3 h-3" />
                     Tout marquer comme lu
@@ -273,19 +236,19 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
                   {/* 1. Factures en retard (Aperçu condensé : max 3) */}
                   {overdueInvoices.length > 0 && (
                     <div className="mb-1">
-                      <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400 flex items-center justify-between">
+                      <div className="px-2.5 py-1 text-xs font-semibold text-rose-600 dark:text-rose-400 flex items-center justify-between">
                         <span>Factures en retard ({overdueInvoices.length})</span>
                         <button
                           type="button"
                           onClick={() => handleOpenNotificationsCenter("overdue")}
                           className="hover:underline cursor-pointer"
                         >
-                          Voir tout ({overdueInvoices.length})
+                          Voir tout
                         </button>
                       </div>
                       {overdueInvoices.slice(0, 3).map((inv) => {
                         const netDue = getInvoiceNetRemaining(inv, creditNotes)
-                        const displayNumber = cleanDocNumber(inv.number)
+                        const displayNumber = displayDocumentNumber(inv.number)
                         const notifId = `notif-inv-${inv.id}`
                         const isUnread = !readSet.has(notifId)
                         return (
@@ -301,7 +264,7 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
                                   {isUnread && <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />}
                                   {displayNumber}
                                 </span>
-                                <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400 tabular-nums whitespace-nowrap font-mono">
+                                <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400 tabular-nums whitespace-nowrap">
                                   {formatCurrency(netDue)}
                                 </span>
                               </div>
@@ -309,7 +272,7 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
                                 <span className="text-foreground/80 font-medium truncate min-w-0 flex-1">
                                   {inv.clientName}
                                 </span>
-                                <span className="text-[10px] text-muted-foreground font-mono whitespace-nowrap shrink-0">
+                                <span className="text-[11px] text-muted-foreground tabular-nums whitespace-nowrap shrink-0">
                                   Échéance {inv.dueDate ? formatDate(inv.dueDate) : "—"}
                                 </span>
                               </div>
@@ -324,7 +287,7 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
                   {(outOfStockItems.length > 0 || lowStockItems.length > 0) && (
                     <div className="mb-1">
                       <DropdownMenuSeparator />
-                      <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center justify-between">
+                      <div className="px-2.5 py-1 text-xs font-semibold text-amber-600 dark:text-amber-400 flex items-center justify-between">
                         <span>Alertes de stock ({outOfStockItems.length + lowStockItems.length})</span>
                         <button
                           type="button"
@@ -340,7 +303,7 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
                       ]
                         .slice(0, 2)
                         .map((item) => {
-                          const title = getShortStockName(item)
+                          const title = getStockItemName(item)
                           const isOut = item._type === "out"
                           const notifId = isOut ? `notif-stock-out-${item.id}` : `notif-stock-low-${item.id}`
                           const isUnread = !readSet.has(notifId)
@@ -360,12 +323,12 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
                               <div className="flex-1 min-w-0 space-y-0.5">
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="text-xs font-bold text-foreground truncate flex items-center gap-1.5">
-                                    {isUnread && <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />}
+                                    {isUnread && <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />}
                                     <span className="truncate">{title}</span>
                                   </span>
                                   {isOut ? (
                                     <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0">
-                                      Rupture (0)
+                                      En rupture
                                     </span>
                                   ) : (
                                     <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 whitespace-nowrap shrink-0">
@@ -374,7 +337,7 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
                                   )}
                                 </div>
                                 <p className="text-[10px] text-muted-foreground whitespace-nowrap">
-                                  Seuil d&apos;alerte : {item.minStockAlert ?? 5} unités
+                                  Seuil d&apos;alerte : {getStockThreshold(item)}
                                 </p>
                               </div>
                             </DropdownMenuItem>
@@ -387,24 +350,24 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
                   {openCreditNotes.length > 0 && (
                     <div className="pb-0.5">
                       <DropdownMenuSeparator />
-                      <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 flex items-center justify-between">
+                      <div className="px-2.5 py-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 flex items-center justify-between">
                         <span>Avoirs à rembourser ({openCreditNotes.length})</span>
                         <button
                           type="button"
                           onClick={() => handleOpenNotificationsCenter("credit-notes")}
                           className="hover:underline cursor-pointer"
                         >
-                          Voir tout ({openCreditNotes.length})
+                          Voir tout
                         </button>
                       </div>
                       {openCreditNotes.slice(0, 2).map((cn) => {
-                        const displayCnNumber = cleanDocNumber(cn.number)
+                        const displayCnNumber = displayDocumentNumber(cn.number)
                         const notifId = `notif-cn-${cn.id}`
                         const isUnread = !readSet.has(notifId)
                         return (
                           <DropdownMenuItem
                             key={cn.id}
-                            onClick={() => handleAlertClick("credit-notes", displayCnNumber, "pending", notifId)}
+                            onClick={() => handleAlertClick("credit-notes", displayCnNumber, "open", notifId)}
                             className="flex items-start gap-2.5 py-1.5 px-2.5 cursor-pointer rounded-lg"
                           >
                             <RefreshCcw className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
@@ -414,15 +377,15 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
                                   {isUnread && <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0" />}
                                   {displayCnNumber}
                                 </span>
-                                <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 tabular-nums whitespace-nowrap font-mono">
-                                  {formatCurrency(cn.total)}
+                                <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 tabular-nums whitespace-nowrap">
+                                  {formatCurrency(getCreditNoteRefundAmount(cn, invoices, creditNotes))}
                                 </span>
                               </div>
                               <div className="flex items-center justify-between gap-2 text-[11px]">
                                 <span className="text-foreground/80 font-medium truncate min-w-0 flex-1">
                                   {cn.clientName}
                                 </span>
-                                <span className="text-[10px] text-muted-foreground font-mono whitespace-nowrap shrink-0">
+                                <span className="text-[11px] text-muted-foreground tabular-nums whitespace-nowrap shrink-0">
                                   Émis le {cn.date ? formatDate(cn.date) : "—"}
                                 </span>
                               </div>
@@ -440,9 +403,9 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
                 <button
                   type="button"
                   onClick={() => handleOpenNotificationsCenter("all")}
-                  className="w-full py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer"
+                  className="w-full py-2 px-3 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-bold flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer"
                 >
-                  <span>Voir plus — Gérer toutes les notifications ({totalAlertsCount})</span>
+                  <span>Voir toutes les notifications ({totalAlertsCount})</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -462,7 +425,7 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
                 </div>
                 <Avatar className="w-9 h-9 ring-2 ring-background bg-secondary">
                   <AvatarFallback className="bg-primary/10 text-primary font-bold text-sm">
-                    {user?.name?.substring(0, 2).toUpperCase() || 'AD'}
+                    {getInitials(user?.name, "U")}
                   </AvatarFallback>
                 </Avatar>
               </button>
@@ -482,30 +445,7 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
         </div>
       </motion.header>
 
-      {/* Confirmation Popup de Déconnexion TopBar */}
-      <AlertDialog open={showLogoutDialog} onOpenChange={setShowLogoutDialog}>
-        <AlertDialogContent className="bg-card border-border">
-          <AlertDialogHeader>
-            <AlertDialogTitle className="text-foreground">Confirmer la déconnexion</AlertDialogTitle>
-            <AlertDialogDescription>
-              Êtes-vous sûr de vouloir vous déconnecter de l'application Facturier ?
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isLoggingOut}>Annuler</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={(e) => {
-                e.preventDefault()
-                handleConfirmLogout()
-              }}
-              disabled={isLoggingOut}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {isLoggingOut ? "Déconnexion..." : "Se déconnecter"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <LogoutDialog open={showLogoutDialog} onOpenChange={setShowLogoutDialog} />
     </>
   )
 }

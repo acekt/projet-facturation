@@ -293,6 +293,8 @@ export interface CashflowPoint {
   expense: number;
   revenue?: number;
   forecast?: number;
+  /** Paiements clients encaissés, dans le périmètre de l'utilisateur (ses factures pour un opérateur). */
+  collected?: number;
 }
 
 export interface LedgerSummaryMetrics {
@@ -307,8 +309,10 @@ export interface ForecastMetrics {
   weightedQuotesPipeline: number;
   totalPendingQuotesAmount: number;
   projectedNetCash30d: number;
-  collectionRate: number;
-  quoteConversionRate: number;
+  /** % encaissé sur la période ; null si rien à encaisser (l'écran affiche « — », pas « 100 % »). */
+  collectionRate: number | null;
+  /** % de devis de la période convertis ; null sans devis. */
+  quoteConversionRate: number | null;
 }
 
 export interface StockWatchItem {
@@ -344,6 +348,8 @@ export interface PaymentMethodDistribution {
 export interface IDashboardMetrics {
   totalRevenue: number;
   growth: string;
+  /** Croissance en % face à la période précédente comparable ; null si elle est vide ou sans objet. */
+  growthPercent?: number | null;
   pendingRevenue: number;
   overdueRevenue: number;
   paidCount: number;

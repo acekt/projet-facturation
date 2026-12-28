@@ -15,6 +15,7 @@ import {
   validateDocumentItemsAndStock,
 } from './InvoiceService';
 import { getLocalTodayIso } from '@/lib/utils';
+import { defaultDueDate } from '@/lib/utils/payment-terms';
 
 export class QuoteServiceError extends Error {
   constructor(public message: string, public status: number) {
@@ -91,6 +92,11 @@ export const QuoteService = {
       throw new QuoteServiceError('Quote already converted', 400);
     }
 
+    // ADR-0106 : l'écran ne propose pas la conversion d'un devis refusé ; le serveur la refuse aussi.
+    if (quote.status === QUOTE_STATUS.REFUSE) {
+      throw new QuoteServiceError('Ce devis a été refusé par le client : il ne peut pas être converti en facture.', 400);
+    }
+
     // Mission 09, lot 5 : un brouillon de devis n'est pas convertible (il doit d'abord être généré).
     if (String(quote.status || '').toLowerCase() === 'draft' || String(quote.status || '').toUpperCase() === 'BROUILLON') {
       throw new QuoteServiceError("Ce devis est un brouillon : générez-le avant de le convertir en facture.", 400);
@@ -143,14 +149,11 @@ export const QuoteService = {
         : quote.notes;
 
     const invoiceId = crypto.randomUUID();
-    const todayDate = new Date();
-    const dueDateObj = new Date(todayDate);
-    dueDateObj.setDate(todayDate.getDate() + 30);
     // Date locale (Libreville), et non UTC : entre minuit et 01:00, l'UTC donnait la veille.
     const todayStr = getLocalTodayIso();
     // Mission 09, lot 3 : même garde chronologique que les autres chemins d'émission.
     assertInvoiceDateChronology(todayStr, targetTenantId ?? null);
-    const dueDateStr = dueDateObj.toISOString().split('T')[0];
+    const dueDateStr = defaultDueDate(todayStr, settings.mentionsLegales);
 
     const convert = db.transaction(() => {
       let userName = null;

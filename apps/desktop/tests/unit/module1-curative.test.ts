@@ -54,7 +54,7 @@ describe('Module 1 Curatif — Anti-Parasites, Intégrité & Dédoublonnage', ()
   // 2. DÉDOUBLONNAGE ET ISOLATION CLIENTS (client.actions.ts)
   // ==========================================================================
   describe('2. Intégrité Référentielle Clients & Dédoublonnage (client.actions.ts)', () => {
-    it('rejette la création d un client avec une adresse email déjà existante dans le même tenant', async () => {
+    it('rejette la création d un client avec une adresse e-mail déjà existante dans le même tenant', async () => {
       vi.mocked(authApi.getSession).mockResolvedValue({
         userId: 'admin-1',
         name: 'Admin One',
@@ -79,10 +79,10 @@ describe('Module 1 Curatif — Anti-Parasites, Intégrité & Dédoublonnage', ()
         address: 'Port-Gentil',
       });
       expect(res2.success).toBe(false);
-      expect(res2.error).toBe('Un client avec cette adresse email existe déjà');
+      expect(res2.error).toBe('Un client avec cette adresse e-mail existe déjà');
     });
 
-    it('autorise la même adresse email dans deux tenants distincts (Isolation Multi-Tenant)', async () => {
+    it('autorise la même adresse e-mail dans deux tenants distincts (Isolation Multi-Tenant)', async () => {
       // Tenant Alpha
       vi.mocked(authApi.getSession).mockResolvedValue({
         userId: 'admin-1',
@@ -117,7 +117,7 @@ describe('Module 1 Curatif — Anti-Parasites, Intégrité & Dédoublonnage', ()
       expect(resBeta.data?.tenant_id).toBe('tenant-beta');
     });
 
-    it('rejette la mise à jour d un client si la nouvelle adresse email appartient déjà à un autre client', async () => {
+    it('rejette la mise à jour d un client si la nouvelle adresse e-mail appartient déjà à un autre client', async () => {
       vi.mocked(authApi.getSession).mockResolvedValue({
         userId: 'admin-1',
         name: 'Admin One',
@@ -139,7 +139,7 @@ describe('Module 1 Curatif — Anti-Parasites, Intégrité & Dédoublonnage', ()
       expect(c1.success).toBe(true);
       expect(c2.success).toBe(true);
 
-      // Tentative de renommer l'email de c2 avec celui de c1
+      // Tentative de renommer l'e-mail de c2 avec celui de c1
       const updateRes = await updateClient(c2.data!.id, {
         name: 'Client 2 Renommé',
         email: 'client1@alpha.ga',
@@ -147,7 +147,7 @@ describe('Module 1 Curatif — Anti-Parasites, Intégrité & Dédoublonnage', ()
       });
 
       expect(updateRes.success).toBe(false);
-      expect(updateRes.error).toBe('Un client avec cette adresse email existe déjà');
+      expect(updateRes.error).toBe('Un client avec cette adresse e-mail existe déjà');
 
       // Mise à jour de c2 sans changer son email (ou en gardant le sien) -> autorisée
       const selfUpdate = await updateClient(c2.data!.id, {

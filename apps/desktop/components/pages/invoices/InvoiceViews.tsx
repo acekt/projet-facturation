@@ -1,13 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { motion } from "framer-motion";
 import {
   FileText,
   MoreVertical,
   Download,
   Trash2,
-  CheckCircle2,
   Edit2,
   Eye,
   Info,
@@ -18,7 +16,6 @@ import {
   Ban,
 } from "lucide-react";
 import { ShareDocumentModal } from "@/components/features/share/ShareDocumentModal";
-import { Card, CardContent } from "@workspace/ui/components/card";
 import { Button } from "@workspace/ui/components/button";
 import {
   DropdownMenu,
@@ -27,8 +24,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
-import { StatusBadge } from "@workspace/ui/components/status-badge";
-import { EmptyState } from "@workspace/ui/components/empty-state";
 import {
   DataTable,
   DataTableHead,
@@ -36,13 +31,18 @@ import {
   DataTableRow,
   DataTableHeaderCell,
   DataTableCell,
+  DateCell,
   AmountCell,
   ActionsCell,
 } from "@workspace/ui/components/data-table";
-import { formatCurrency, formatDate } from "@/lib/utils";
-import { INVOICE_STATUS } from "@/lib/constants";
+import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import type { Invoice, User, CreditNote } from "@/lib/store";
 import { Permissions, isDocumentOwner } from "@/lib/permissions";
+import { getInvoicePaymentSummary } from "@/lib/utils/invoice-payment";
+import { displayDocumentNumber } from "@/lib/utils/document-number";
+import { ListEmptyState } from "@/components/features/common/ListPanel";
+import { EntityCard, EntityCardLine, EntityIcon, EntityList, EntityRow } from "@/components/features/common/EntityCard";
+import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 
 interface InvoiceViewsProps {
   invoices: Invoice[];
@@ -50,6 +50,9 @@ interface InvoiceViewsProps {
   viewFormat: "table" | "horizontal" | "block";
   user: User | null;
   searchQuery: string;
+  /** Recherche ou filtre actif : la liste vide propose de les réinitialiser au lieu de créer une facture. */
+  isFiltered?: boolean;
+  onResetFilters?: () => void;
   isDownloading: string | null;
   onViewDetails: (invoice: Invoice) => void;
   onPreview: (invoice: Invoice) => void;
@@ -62,75 +65,10 @@ interface InvoiceViewsProps {
   onCreateInvoice: () => void;
 }
 
-export function formatClientName(name: string) {
-  if (!name) return "—";
-  if (name.length <= 6 && !name.includes(" ")) {
-    return name.toUpperCase();
-  }
-  return name.replace(/(?:^|[\s'-])\p{L}/gu, (char) => char.toUpperCase());
-}
-
-export function getPaymentStatus(invoice: Invoice, creditNotes?: CreditNote[]) {
-  const totalPaid = invoice.payments?.reduce((sum, p) => sum + p.amount, 0) || 0;
-  const totalCredited =
-    creditNotes?.filter((cn) => cn.invoiceId === invoice.id && !cn.deletedAt).reduce((sum, cn) => sum + cn.total, 0) || 0;
-  const remaining = Math.max(0, invoice.total - totalPaid - totalCredited);
-  if (remaining === 0) {
-    return {
-      status: "paid" as const,
-      paid: totalPaid,
-      credited: totalCredited,
-      remaining: 0,
-      settledByCreditNote: totalCredited > 0 && totalPaid === 0,
-    };
-  }
-  if (totalPaid === 0 && totalCredited === 0) {
-    return { status: "unpaid" as const, paid: 0, credited: 0, remaining: invoice.total, settledByCreditNote: false };
-  }
-  return { status: "partial" as const, paid: totalPaid, credited: totalCredited, remaining, settledByCreditNote: false };
-}
-
+/** Badge de paiement d'une facture (utilisé aussi par la fiche). */
 export function getPaymentBadge(invoice: Invoice, creditNotes?: CreditNote[]) {
-  const statusStr = String(invoice.status || "").toLowerCase();
-  const isCancelled =
-    invoice.status === INVOICE_STATUS.CANCELLED ||
-    statusStr === "cancelled" ||
-    statusStr === "annulee" ||
-    statusStr === "annulée";
-
-  const ps = getPaymentStatus(invoice, creditNotes);
-
-  if (isCancelled || ps.settledByCreditNote) {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20">
-        <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-        Annulée (Avoir)
-      </span>
-    );
-  }
-
-  if (ps.status === "paid") {
-    return <StatusBadge variant="invoice-paid" amount={ps.paid + ps.credited} />;
-  }
-  if (ps.status === "partial") {
-    return <StatusBadge variant="invoice-partial" paidAmount={ps.paid} creditedAmount={ps.credited} remainingAmount={ps.remaining} />;
-  }
-  return <StatusBadge variant="invoice-unpaid" remainingAmount={ps.remaining} />;
+  return <InvoiceStatusBadge invoice={invoice} creditNotes={creditNotes} />;
 }
-
-export function isInvoiceProtected(inv: Invoice, creditNotes?: CreditNote[]): boolean {
-  const totalPaid = inv.payments?.reduce((sum, p) => sum + p.amount, 0) || 0;
-  const totalCredited =
-    creditNotes?.filter((cn) => cn.invoiceId === inv.id && !cn.deletedAt).reduce((sum, cn) => sum + cn.total, 0) || 0;
-  return totalPaid > 0 || totalCredited > 0 || inv.status === "PAID" || inv.status === "PARTIALLY_PAID";
-}
-
-// custom progress
-const Progress = ({ value, className }: { value: number; className?: string }) => (
-  <div className={`w-full bg-secondary overflow-hidden rounded-full ${className}`}>
-    <div className="h-full bg-primary transition-all" style={{ width: `${value}%` }} />
-  </div>
-);
 
 export function InvoiceViews({
   invoices,
@@ -138,6 +76,8 @@ export function InvoiceViews({
   viewFormat,
   user,
   searchQuery,
+  isFiltered = Boolean(searchQuery),
+  onResetFilters,
   isDownloading,
   onViewDetails,
   onPreview,
@@ -150,42 +90,35 @@ export function InvoiceViews({
   onCreateInvoice,
 }: InvoiceViewsProps) {
   const [sharingInvoice, setSharingInvoice] = React.useState<Invoice | null>(null);
-  const isOperatorOrAdmin = Permissions.createInvoice(user?.role);
-  const scrollContainerRef = React.useRef<HTMLDivElement>(null);
-
-  React.useEffect(() => {
-    scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-  }, [invoices]);
+  const canCreate = Permissions.createInvoice(user?.role);
 
   // Lot L8 (ADR-0101) : « agir sur les siens ». E3 : chaque action lit SON droit (editDraftInvoice, issueCreditNote,
   // deleteDraftInvoice), avec la même règle d'auteur que le serveur (isDocumentOwner : jamais vrai sans identifiant).
   const isOwnInvoice = (inv: Invoice) => isDocumentOwner(inv.created_by, user?.id);
 
   const renderActionsMenu = (invoice: Invoice) => {
-    const isProtected = isInvoiceProtected(invoice, creditNotes);
-    const stUpper = String(invoice.status || "").toUpperCase();
-    const isDraft = stUpper === "DRAFT" || stUpper === "BROUILLON";
-    const isCancelled = stUpper === "CANCELLED" || stUpper === "ANNULEE";
-    const ps = getPaymentStatus(invoice, creditNotes);
+    const summary = getInvoicePaymentSummary(invoice, creditNotes);
+    const isDraft = summary.kind === "draft";
+    const status = String(invoice.status || "").toUpperCase();
+    const isCancelled = status === "CANCELLED" || status === "ANNULEE";
 
-    const canEditDraft = Permissions.editDraftInvoice(user?.role, isOwnInvoice(invoice)) && isDraft && !isCancelled;
+    const canEditDraft = isDraft && Permissions.editDraftInvoice(user?.role, isOwnInvoice(invoice));
     // Mission 09, lot 4 : droits lus dans lib/permissions.ts, identiques au serveur.
     // Encaissement : tout membre de l'équipe, quel que soit l'auteur de la facture (décision du 2026-11-24).
-    const canPay = stUpper !== "PAID" && stUpper !== "PAYEE" && ps.remaining > 0 && !isCancelled && !isDraft && Permissions.recordPayment(user?.role);
-    const canCredit = Permissions.issueCreditNote(user?.role, isOwnInvoice(invoice)) && !isCancelled && !isDraft && Boolean(onEmitCreditNote);
+    const canPay = !isDraft && !isCancelled && summary.remaining > 0 && Permissions.recordPayment(user?.role);
+    const canCredit = !isDraft && !isCancelled && Boolean(onEmitCreditNote) && Permissions.issueCreditNote(user?.role, isOwnInvoice(invoice));
     const hasBusinessActions = canEditDraft || canPay || canCredit;
 
-    const totalPaid = Array.isArray(invoice.payments) ? invoice.payments.reduce((sum, p) => sum + (p.amount || 0), 0) : 0;
-    const canCancelInvoice = Permissions.cancelIssuedInvoice(user?.role) && !isCancelled && !isDraft && totalPaid === 0 && !isProtected;
+    // Une facture qui porte un paiement ou un avoir ne s'annule plus : elle se corrige par avoir.
+    const canCancelInvoice = !isDraft && !isCancelled && summary.paid === 0 && summary.credited === 0 && status !== "PAID" && status !== "PAYEE" && Permissions.cancelIssuedInvoice(user?.role);
     const canDeleteInvoice = isDraft && Permissions.deleteDraftInvoice(user?.role, isOwnInvoice(invoice));
-    const hasRiskActions = canCancelInvoice || canDeleteInvoice;
 
     return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground cursor-pointer">
             <MoreVertical className="w-4 h-4" />
-            <span className="sr-only">Actions de la facture</span>
+            <span className="sr-only">Actions de la facture {invoice.number}</span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56 bg-card border-border shadow-lg p-1.5 rounded-xl">
@@ -202,11 +135,14 @@ export function InvoiceViews({
             disabled={isDownloading === invoice.id}
           >
             <Download className="w-4 h-4 text-muted-foreground" />
-            {isDownloading === invoice.id ? "Génération..." : "Télécharger PDF"}
+            {isDownloading === invoice.id ? "Génération…" : "Télécharger PDF"}
           </DropdownMenuItem>
-          <DropdownMenuItem className="gap-2.5 cursor-pointer" onClick={() => setTimeout(() => setSharingInvoice(invoice), 0)}>
-            <Send className="w-4 h-4 text-primary" /> Partager (WhatsApp / Email)
-          </DropdownMenuItem>
+          {/* Un brouillon n'est pas émis et une facture annulée n'est plus due : on ne les envoie pas au client. */}
+          {!isDraft && !isCancelled && (
+            <DropdownMenuItem className="gap-2.5 cursor-pointer" onClick={() => setTimeout(() => setSharingInvoice(invoice), 0)}>
+              <Send className="w-4 h-4 text-primary" /> Envoyer au client
+            </DropdownMenuItem>
+          )}
 
           {/* Groupe 2 : Gestion Métier & Règlements */}
           {hasBusinessActions && (
@@ -214,7 +150,7 @@ export function InvoiceViews({
               <DropdownMenuSeparator className="my-1 bg-border/60" />
               {canEditDraft && (
                 <DropdownMenuItem className="gap-2.5 cursor-pointer" onClick={() => setTimeout(() => { onEdit(invoice.id) }, 0)}>
-                  <Edit2 className="w-4 h-4 text-muted-foreground" /> Modifier la facture
+                  <Edit2 className="w-4 h-4 text-muted-foreground" /> Modifier le brouillon
                 </DropdownMenuItem>
               )}
               {canPay && (
@@ -231,7 +167,7 @@ export function InvoiceViews({
           )}
 
           {/* Groupe 3 : Actions Sensibles & Destructives */}
-          {hasRiskActions && (
+          {(canCancelInvoice || canDeleteInvoice) && (
             <>
               <DropdownMenuSeparator className="my-1 bg-border/60" />
               {canCancelInvoice && (
@@ -257,210 +193,136 @@ export function InvoiceViews({
     );
   };
 
-  // ── 1. VUE TABLEAU ──────────────────────────────────────────────────────────
-  if (!viewFormat || viewFormat === "table") {
+  const dueLine = (invoice: Invoice) => {
+    const summary = getInvoicePaymentSummary(invoice, creditNotes);
+    if (!invoice.dueDate || summary.kind === "paid" || summary.kind === "cancelled") return null;
     return (
-      <>
-      <DataTable>
-        <DataTableHead>
-          <DataTableRow>
-            <DataTableHeaderCell>Facture</DataTableHeaderCell>
-            <DataTableHeaderCell className="w-[320px] min-w-[240px]">Client</DataTableHeaderCell>
-            <DataTableHeaderCell>Date</DataTableHeaderCell>
-            <DataTableHeaderCell>Statut</DataTableHeaderCell>
-            <DataTableHeaderCell align="right">Total</DataTableHeaderCell>
-            <DataTableHeaderCell align="right" stickyEnd>Actions</DataTableHeaderCell>
-          </DataTableRow>
-        </DataTableHead>
-        <DataTableBody>
-          {invoices.map((invoice) => (
-            <DataTableRow key={invoice.id}>
-              <DataTableCell>
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-md bg-primary/5 flex items-center justify-center text-primary flex-shrink-0">
-                    <FileText className="w-4 h-4" />
-                  </div>
-                  <span className="font-mono font-medium text-sm text-foreground">{invoice.number}</span>
-                </div>
-              </DataTableCell>
-              <DataTableCell className="w-[320px] min-w-[240px]">
-                <div className="font-medium text-foreground truncate max-w-[320px]" title={invoice.clientName}>
-                  {formatClientName(invoice.clientName)}
-                </div>
-              </DataTableCell>
-              <DataTableCell>
-                <span className="text-xs text-muted-foreground tabular-nums">{formatDate(invoice.date)}</span>
-              </DataTableCell>
-              <DataTableCell>{getPaymentBadge(invoice, creditNotes)}</DataTableCell>
-              <AmountCell amount={invoice.total} />
-              <ActionsCell>{renderActionsMenu(invoice)}</ActionsCell>
-            </DataTableRow>
-          ))}
-          {invoices.length === 0 && (
-            <DataTableRow className="hover:bg-transparent">
-              <DataTableCell colSpan={6} className="py-10 text-center">
-                <EmptyState
-                  icon={FileText}
-                  title="Aucune facture trouvée"
-                  description={
-                    searchQuery
-                      ? "Aucune facture ne correspond aux critères de recherche saisis."
-                      : "Aucune facture enregistrée dans cette vue. Vous pouvez créer une facture directement ou convertir un devis validé."
-                  }
-                  actionLabel={!searchQuery && isOperatorOrAdmin ? "Nouvelle facture" : undefined}
-                  onAction={!searchQuery && isOperatorOrAdmin ? onCreateInvoice : undefined}
-                />
-              </DataTableCell>
-            </DataTableRow>
-          )}
-        </DataTableBody>
-      </DataTable>
-      {sharingInvoice && (
-        <ShareDocumentModal
-          open={!!sharingInvoice}
-          onOpenChange={(open) => !open && setSharingInvoice(null)}
-          document={sharingInvoice}
-          type="invoice"
-        />
-      )}
-      </>
+      <span className={cn("block text-[11px] tabular-nums whitespace-nowrap", summary.isOverdue ? "font-semibold text-red-700 dark:text-red-300" : "text-muted-foreground")}>
+        {summary.isOverdue ? "Échue le" : "Échéance"} {formatDate(invoice.dueDate)}
+      </span>
     );
-  }
+  };
 
-  // ── 2. VUE HORIZONTALE ──────────────────────────────────────────────────────
-  if (viewFormat === "horizontal") {
-    return (
-      <>
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto min-h-0 pr-1 pb-6">
-        <div className="space-y-3">
-          {invoices.map((invoice) => (
-            <Card key={invoice.id} className="bg-card border-border hover:border-primary/30 transition-all group shadow-sm">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
-                      <FileText className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-mono font-bold text-sm">{invoice.number}</h3>
-                        <span className="text-xs text-muted-foreground">• {formatClientName(invoice.clientName)}</span>
-                      </div>
-                      <div className="flex items-center gap-2 mt-1">
-                        <span className="text-xs text-muted-foreground tabular-nums">{formatDate(invoice.date)}</span>
-                        <span>•</span>
-                        <span className="font-semibold text-xs text-foreground tabular-nums">{formatCurrency(invoice.total)}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    {getPaymentBadge(invoice, creditNotes)}
-                    {renderActionsMenu(invoice)}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-          {invoices.length === 0 && (
-            <EmptyState
-              icon={FileText}
-              title="Aucune facture trouvée"
-              description={
-                searchQuery
-                  ? "Aucune facture ne correspond à votre recherche."
-                  : "Aucune facture enregistrée dans cette vue. Vous pouvez créer une facture directement ou convertir un devis validé."
-              }
-              actionLabel={!searchQuery && isOperatorOrAdmin ? "Nouvelle facture" : undefined}
-              onAction={!searchQuery && isOperatorOrAdmin ? onCreateInvoice : undefined}
-            />
-          )}
-        </div>
-      </div>
-      {sharingInvoice && (
-        <ShareDocumentModal
-          open={!!sharingInvoice}
-          onOpenChange={(open) => !open && setSharingInvoice(null)}
-          document={sharingInvoice}
-          type="invoice"
-        />
-      )}
-      </>
-    );
-  }
+  const emptyState = (
+    <ListEmptyState
+      icon={FileText}
+      title="Aucune facture"
+      isFiltered={isFiltered}
+      description="Aucune facture enregistrée pour le moment. Créez-en une ou convertissez un devis validé."
+      onReset={onResetFilters}
+      createLabel="Nouvelle facture"
+      onCreate={canCreate ? onCreateInvoice : undefined}
+    />
+  );
 
-  // ── 3. VUE BLOC / CARTES ───────────────────────────────────────────────────
+  const listKey = invoices[0]?.id ?? "vide";
+
   return (
     <>
-    <div ref={scrollContainerRef} className="flex-1 overflow-y-auto min-h-0 pr-1 pb-6">
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {invoices.map((invoice, index) => (
-          <motion.div
-            key={invoice.id}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.05 }}
-          >
-            <Card className="bg-card border-border hover:border-primary/30 transition-all group overflow-hidden shadow-sm">
-              <CardContent className="p-0">
-                <div className="p-4">
-                  <div className="flex items-start justify-between mb-3">
-                    <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
-                      <FileText className="w-5 h-5" />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {getPaymentBadge(invoice, creditNotes)}
-                      {renderActionsMenu(invoice)}
-                    </div>
-                  </div>
-                  <h3 className="font-mono font-semibold text-foreground text-sm mb-1">{invoice.number}</h3>
-                  <p className="text-xs text-muted-foreground mb-3 font-medium">{formatClientName(invoice.clientName)}</p>
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Calendar className="w-3.5 h-3.5 text-primary/40" />
-                    <span className="tabular-nums">{formatDate(invoice.date)}</span>
-                  </div>
-                </div>
-                <div className="bg-secondary/30 px-4 py-2 border-t border-border/50 flex items-center justify-between gap-2">
-                  <div className="text-[9px] text-muted-foreground uppercase tracking-widest font-semibold min-w-0 truncate">Total TTC</div>
-                  <div className="font-bold text-foreground text-sm tabular-nums shrink-0 whitespace-nowrap">{formatCurrency(invoice.total)}</div>
-                </div>
-                {invoice.payments && invoice.payments.length > 0 && (
-                  <div className="px-4 pb-3 bg-secondary/30">
-                    <div className="flex justify-between items-center text-[10px] text-muted-foreground mb-1">
-                      <span>Progression</span>
-                      <span className="font-bold">{Math.round(((invoice.payments.reduce((s,p)=>s+p.amount,0) + (creditNotes?.filter(c=>c.invoiceId === invoice.id && !c.deletedAt).reduce((s,c)=>s+c.total,0)||0)) / invoice.total) * 100)}%</span>
-                    </div>
-                    <Progress value={Math.round(((invoice.payments.reduce((s,p)=>s+p.amount,0) + (creditNotes?.filter(c=>c.invoiceId === invoice.id && !c.deletedAt).reduce((s,c)=>s+c.total,0)||0)) / invoice.total) * 100)} className="h-1" />
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </motion.div>
-        ))}
-        {invoices.length === 0 && (
-          <div className="col-span-full">
-            <EmptyState
-              icon={FileText}
-              title="Aucune facture trouvée"
-              description={
-                searchQuery
-                  ? "Aucune facture ne correspond à votre recherche."
-                  : "Aucune facture enregistrée dans cette vue. Vous pouvez créer une facture directement ou convertir un devis validé."
-              }
-              actionLabel={!searchQuery && isOperatorOrAdmin ? "Nouvelle facture" : undefined}
-              onAction={!searchQuery && isOperatorOrAdmin ? onCreateInvoice : undefined}
+      {invoices.length === 0 ? (
+        <div className="flex-1 min-h-0 overflow-y-auto">{emptyState}</div>
+      ) : viewFormat === "horizontal" ? (
+        <EntityList layout="horizontal" resetKey={listKey}>
+          {invoices.map((invoice, index) => (
+            <EntityRow
+              key={invoice.id}
+              entityId={invoice.id}
+              index={index}
+              icon={<EntityIcon><FileText /></EntityIcon>}
+              title={<span className="font-mono">{displayDocumentNumber(invoice.number)}</span>}
+              badge={<InvoiceStatusBadge invoice={invoice} creditNotes={creditNotes} />}
+              subtitle={<>{invoice.clientName || "—"} · {formatDate(invoice.date)}</>}
+              valueLabel="Total TTC"
+              value={formatCurrency(invoice.total)}
+              actions={renderActionsMenu(invoice)}
             />
-          </div>
-        )}
-      </div>
-    </div>
-    {sharingInvoice && (
-      <ShareDocumentModal
-        open={!!sharingInvoice}
-        onOpenChange={(open) => !open && setSharingInvoice(null)}
-        document={sharingInvoice}
-        type="invoice"
-      />
-    )}
+          ))}
+        </EntityList>
+      ) : viewFormat === "block" ? (
+        <EntityList layout="block" resetKey={listKey}>
+          {invoices.map((invoice, index) => {
+            const summary = getInvoicePaymentSummary(invoice, creditNotes);
+            return (
+              <EntityCard
+                key={invoice.id}
+                entityId={invoice.id}
+                index={index}
+                icon={<EntityIcon><FileText /></EntityIcon>}
+                badge={<InvoiceStatusBadge invoice={invoice} creditNotes={creditNotes} />}
+                actions={renderActionsMenu(invoice)}
+                title={<span className="font-mono">{displayDocumentNumber(invoice.number)}</span>}
+                titleText={invoice.number}
+                footerLabel="Total TTC"
+                footerValue={formatCurrency(invoice.total)}
+                footerExtra={
+                  summary.kind === "partial" ? (
+                    <div className="mt-2">
+                      <div className="flex justify-between text-[11px] text-muted-foreground mb-1 tabular-nums">
+                        <span>Réglé à {summary.progress} %</span>
+                        <span>Reste {formatCurrency(summary.remaining)}</span>
+                      </div>
+                      <div className="h-1 w-full rounded-full bg-secondary overflow-hidden">
+                        <div className="h-full bg-primary" style={{ width: `${summary.progress}%` }} />
+                      </div>
+                    </div>
+                  ) : undefined
+                }
+              >
+                <p className="truncate font-medium" title={invoice.clientName}>{invoice.clientName || "—"}</p>
+                <EntityCardLine icon={<Calendar />}>
+                  <span className="tabular-nums">{formatDate(invoice.date)}</span>
+                </EntityCardLine>
+              </EntityCard>
+            );
+          })}
+        </EntityList>
+      ) : (
+        <DataTable>
+          <DataTableHead>
+            <DataTableRow>
+              <DataTableHeaderCell>Facture</DataTableHeaderCell>
+              <DataTableHeaderCell>Client</DataTableHeaderCell>
+              <DataTableHeaderCell>Date</DataTableHeaderCell>
+              <DataTableHeaderCell>Statut</DataTableHeaderCell>
+              <DataTableHeaderCell align="right">Total TTC</DataTableHeaderCell>
+              <DataTableHeaderCell align="right" stickyEnd>Actions</DataTableHeaderCell>
+            </DataTableRow>
+          </DataTableHead>
+          <DataTableBody>
+            {invoices.map((invoice) => (
+              <DataTableRow key={invoice.id} data-entity-id={invoice.id}>
+                <DataTableCell className="whitespace-nowrap">
+                  <div className="flex items-center gap-3">
+                    <EntityIcon size="sm"><FileText /></EntityIcon>
+                    <span className="font-mono text-xs font-semibold text-foreground">{displayDocumentNumber(invoice.number)}</span>
+                  </div>
+                </DataTableCell>
+                <DataTableCell className="w-full max-w-[240px]">
+                  <span className="block truncate" title={invoice.clientName}>{invoice.clientName || "—"}</span>
+                  {invoice.subject && <span className="block truncate text-xs font-normal text-muted-foreground" title={invoice.subject}>{invoice.subject}</span>}
+                </DataTableCell>
+                <DateCell>
+                  {formatDate(invoice.date)}
+                  {dueLine(invoice)}
+                </DateCell>
+                <DataTableCell className="whitespace-nowrap">
+                  <InvoiceStatusBadge invoice={invoice} creditNotes={creditNotes} showRemaining />
+                </DataTableCell>
+                <AmountCell amount={invoice.total} />
+                <ActionsCell>{renderActionsMenu(invoice)}</ActionsCell>
+              </DataTableRow>
+            ))}
+          </DataTableBody>
+        </DataTable>
+      )}
+      {sharingInvoice && (
+        <ShareDocumentModal
+          open={!!sharingInvoice}
+          onOpenChange={(open) => !open && setSharingInvoice(null)}
+          document={sharingInvoice}
+          type="invoice"
+        />
+      )}
     </>
   );
 }

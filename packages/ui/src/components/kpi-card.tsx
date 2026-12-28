@@ -24,19 +24,19 @@ const variantStyles = {
     iconBg: "bg-secondary text-secondary-foreground border-border",
     border: "border-border",
     glow: "hover:border-primary/40",
-    stroke: "#71717a",
+    stroke: "var(--muted-foreground)",
   },
   indigo: {
     iconBg: "bg-primary/10 text-primary border-primary/20",
     border: "border-border",
     glow: "hover:border-primary/40 hover:shadow-primary/5",
-    stroke: "#003399",
+    stroke: "var(--primary)",
   },
   emerald: {
     iconBg: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
     border: "border-border",
     glow: "hover:border-emerald-500/40 hover:shadow-emerald-500/5",
-    stroke: "#2CA02C",
+    stroke: "var(--accent)",
   },
   amber: {
     iconBg: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
@@ -93,7 +93,7 @@ export function KpiCard({
   return (
     <Card
       className={cn(
-        "relative overflow-hidden bg-card text-card-foreground border transition-all duration-200 hover:shadow-md",
+        "@container relative overflow-hidden bg-card py-0 text-card-foreground border transition-all duration-200 hover:shadow-md",
         styles.border,
         styles.glow,
         className
@@ -130,7 +130,8 @@ export function KpiCard({
         </div>
 
         <div className="mt-3 flex items-baseline justify-between gap-4">
-          <div className="text-2xl font-bold tracking-normal text-foreground font-sans tabular-nums">
+          {/* Taille liée à la largeur de la carte : un montant à dix chiffres sortait du cadre sur une grille étroite. */}
+          <div className="min-w-0 text-[clamp(1.125rem,8cqi,1.5rem)] leading-8 font-bold tracking-normal text-foreground font-sans tabular-nums">
             {value}
           </div>
 
@@ -139,6 +140,7 @@ export function KpiCard({
               className="w-20 h-6 shrink-0 opacity-80"
               viewBox="0 0 80 24"
               fill="none"
+              aria-hidden="true"
             >
               <path
                 d={sparklinePath}
@@ -152,8 +154,8 @@ export function KpiCard({
         </div>
 
         {(delta || description) && (
-          <div className="mt-3 pt-3 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
-            {delta ? (
+          <div className="mt-3 pt-3 border-t border-border flex flex-col gap-1 text-xs text-muted-foreground">
+            {delta && (
               <div
                 className={cn(
                   "flex items-center gap-1 font-medium text-[11px]",
@@ -178,9 +180,9 @@ export function KpiCard({
                   </span>
                 )}
               </div>
-            ) : (
-              <span className="truncate">{description}</span>
             )}
+            {/* Le texte était coupé au milieu, et ignoré dès qu'une évolution était affichée. */}
+            {description && <span className="leading-snug">{description}</span>}
           </div>
         )}
       </CardContent>

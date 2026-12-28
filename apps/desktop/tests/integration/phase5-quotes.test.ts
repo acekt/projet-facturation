@@ -189,7 +189,7 @@ describe('🚨 PHASE 5/10 : AUDIT TDD — GESTION DES DEVIS (NUMÉROTATION, ÉTA
       const patchData = await patchRes.json();
 
       expect(patchRes.status).toBe(400);
-      expect(patchData.error).toContain('Transition de statut impossible : de REFUSE à CONVERTI');
+      expect(patchData.error).toContain('Ce devis est « Refusé » : il ne peut pas passer à « Converti »');
     });
   });
 

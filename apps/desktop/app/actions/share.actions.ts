@@ -59,7 +59,7 @@ export async function logDocumentShareAction(
       "SHARE",
       "DOCUMENT",
       documentNumber,
-      `Document ${documentNumber} partagé via ${channel} à ${recipient}`,
+      `Document ${documentNumber} partagé par ${channel === "Email" ? "e-mail" : channel} à ${recipient}`,
       new Date().toISOString(),
       activeTenantId
     );
@@ -159,21 +159,26 @@ function findShareableDocument(
   documentType: string,
   documentNumber: string,
   tenantId: string | null
-): { id: string; number: string; clientEmail: string } | null {
+): { id: string; number: string; clientEmail: string; isDraft: boolean } | null {
   const table = SHAREABLE_DOCUMENT_TABLES[documentType.trim().toLowerCase()];
   if (!table) return null;
   const tf = buildTenantFilter(tenantId, "d");
   const row = db
     .prepare(
-      `SELECT d.id, d.number, c.email AS clientEmail
+      `SELECT d.id, d.number, d.status, c.email AS clientEmail
        FROM ${table} d
        LEFT JOIN clients c ON c.id = d.clientId AND c.deletedAt IS NULL
        WHERE d.number = ? AND d.deletedAt IS NULL${tf.sql}
        LIMIT 1`
     )
-    .get(documentNumber.trim(), ...tf.params) as { id: string; number: string; clientEmail: string | null } | undefined;
+    .get(documentNumber.trim(), ...tf.params) as { id: string; number: string; status: string | null; clientEmail: string | null } | undefined;
   if (!row) return null;
-  return { id: row.id, number: row.number, clientEmail: String(row.clientEmail || "").trim() };
+  return {
+    id: row.id,
+    number: row.number,
+    clientEmail: String(row.clientEmail || "").trim(),
+    isDraft: /^(DRAFT|BROUILLON)$/i.test(String(row.status || "").trim()),
+  };
 }
 
 /** Nom de pièce jointe sans chemin ni caractère de contrôle, toujours en `.pdf`. */
@@ -211,7 +216,7 @@ export async function sendDocumentEmailInAppAction(
     if (!parsed.success) {
       const firstErr =
         Object.values(parsed.error.flatten().fieldErrors)[0]?.[0] ||
-        "Veuillez vérifier les champs de l'email";
+        "Veuillez vérifier les champs de l'e-mail";
       return { success: false, error: firstErr };
     }
 
@@ -222,18 +227,22 @@ export async function sendDocumentEmailInAppAction(
     if (!document) {
       return { success: false, code: "DOCUMENT_NOT_FOUND", error: "Document introuvable dans votre organisation." };
     }
+    // L'écran ne propose pas l'envoi d'un brouillon ; le serveur le refuse aussi (ADR-0106).
+    if (document.isDraft) {
+      return { success: false, code: "DOCUMENT_IS_DRAFT", error: "Ce document est un brouillon : validez-le avant de l'envoyer." };
+    }
     if (!document.clientEmail) {
       return {
         success: false,
         code: "CLIENT_EMAIL_MISSING",
-        error: "Enregistrez d'abord l'adresse email sur la fiche du client de ce document.",
+        error: "Enregistrez d'abord l'adresse e-mail sur la fiche du client de ce document.",
       };
     }
     if (valid.to.trim().toLowerCase() !== document.clientEmail.toLowerCase()) {
       return {
         success: false,
         code: "RECIPIENT_NOT_ALLOWED",
-        error: "Le document ne peut être envoyé qu'à l'adresse email enregistrée sur la fiche de son client.",
+        error: "Le document ne peut être envoyé qu'à l'adresse e-mail enregistrée sur la fiche de son client.",
       };
     }
     if (valid.cc && valid.cc.trim()) {
@@ -251,7 +260,7 @@ export async function sendDocumentEmailInAppAction(
         success: false,
         code: "SMTP_NOT_CONFIGURED",
         error:
-          "Le service d'envoi Email (SMTP) n'est pas configuré. Veuillez définir SMTP_HOST, SMTP_USER et SMTP_PASS dans les variables d'environnement serveur (.env.local).",
+          "L'envoi d'e-mails n'est pas configuré. Un administrateur peut le configurer depuis « Envoyer » sur un document.",
       };
     }
 
@@ -309,7 +318,7 @@ export async function sendDocumentEmailInAppAction(
       "SHARE",
       "DOCUMENT",
       document.number,
-      `Document ${document.number} envoyé par Email SMTP à ${recipient}${attachments.length ? " (avec PDF A4 joint)" : ""}`,
+      `Document ${document.number} envoyé par e-mail à ${recipient}${attachments.length ? " (avec PDF A4 joint)" : ""}`,
       sentAt,
       activeTenantId
     );
@@ -326,7 +335,7 @@ export async function sendDocumentEmailInAppAction(
     console.error("[Action sendDocumentEmailInAppAction] Error:", error);
     return {
       success: false,
-      error: getErrorMessage(error, "Échec de l'envoi de l'email via le serveur SMTP"),
+      error: getErrorMessage(error, "Échec de l'envoi de l'e-mail via le serveur SMTP"),
     };
   }
 }

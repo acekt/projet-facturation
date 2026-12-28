@@ -34,7 +34,7 @@ describe('LOT 4 : Clarté du Badge Facture Annulée & Stabilité de Pagination',
       };
 
       const { container } = render(<div>{getPaymentBadge(cancelledInvoice)}</div>);
-      expect(screen.getByText('Annulée (Avoir)')).toBeDefined();
+      expect(screen.getByText('Annulée (avoir)')).toBeDefined();
       expect(container.querySelector('.bg-rose-500\\/10')).toBeDefined();
       expect(container.querySelector('.text-rose-700')).toBeDefined();
     });
@@ -66,7 +66,7 @@ describe('LOT 4 : Clarté du Badge Facture Annulée & Stabilité de Pagination',
       ];
 
       const { container } = render(<div>{getPaymentBadge(creditedInvoice, creditNotes)}</div>);
-      expect(screen.getByText('Annulée (Avoir)')).toBeDefined();
+      expect(screen.getByText('Annulée (avoir)')).toBeDefined();
       expect(container.querySelector('.bg-rose-500\\/10')).toBeDefined();
     });
 
@@ -88,7 +88,7 @@ describe('LOT 4 : Clarté du Badge Facture Annulée & Stabilité de Pagination',
       };
 
       render(<div>{getPaymentBadge(paidInvoice)}</div>);
-      expect(screen.queryByText('Annulée (Avoir)')).toBeNull();
+      expect(screen.queryByText('Annulée (avoir)')).toBeNull();
       expect(screen.getByText(/Soldé/i)).toBeDefined();
     });
   });

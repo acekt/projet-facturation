@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 import { ClientsPage } from '@/components/pages/clients'
@@ -118,7 +118,7 @@ describe('ClientsPage Component', () => {
     const deleteOption = screen.getByTestId('dropdown-item-delete')
     await user.click(deleteOption)
 
-    const confirmButton = screen.getByTestId('alert-dialog-action')
+    const confirmButton = within(screen.getByTestId('alert-dialog')).getByRole('button', { name: 'Supprimer' })
     expect(confirmButton).toBeInTheDocument()
 
     // Click multiple times

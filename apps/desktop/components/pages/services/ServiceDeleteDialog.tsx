@@ -1,50 +1,32 @@
 "use client";
 
 import * as React from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@workspace/ui/components/alert-dialog";
+import { ConfirmDialog } from "@/components/features/common/ConfirmDialog";
+import type { Service } from "@/lib/store";
+import { formatStockQuantity } from "@/lib/utils/stock-item";
 
 interface ServiceDeleteDialogProps {
-  serviceId: string | null;
+  service: Service | null;
   onOpenChange: (open: boolean) => void;
-  onConfirm: (id: string) => Promise<void>;
-  isSubmitting: boolean;
+  /** Retourne `false` si la suppression a échoué : la fenêtre reste ouverte. */
+  onConfirm: (id: string) => Promise<boolean>;
 }
 
-export function ServiceDeleteDialog({
-  serviceId,
-  onOpenChange,
-  onConfirm,
-  isSubmitting,
-}: ServiceDeleteDialogProps) {
+export function ServiceDeleteDialog({ service, onOpenChange, onConfirm }: ServiceDeleteDialogProps) {
+  const quantity = service?.trackStock ? Number(service.stockQuantity) || 0 : 0;
   return (
-    <AlertDialog open={serviceId !== null} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="bg-card border-border">
-        <AlertDialogHeader>
-          <AlertDialogTitle className="text-foreground">Confirmer la suppression</AlertDialogTitle>
-          <AlertDialogDescription>
-            Êtes-vous sûr de vouloir supprimer ce service du catalogue ?
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={isSubmitting}>Annuler</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={() => serviceId && onConfirm(serviceId)}
-            className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? "En cours..." : "Supprimer"}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={service !== null}
+      onOpenChange={onOpenChange}
+      title={`Supprimer le service ${service ? `« ${service.name} »` : ""} ?`}
+      description={
+        quantity > 0
+          ? `Il reste ${formatStockQuantity(quantity, service?.unit)} en stock : l'article sortira aussi de la gestion de stock. Les documents déjà émis ne changent pas.`
+          : "Il ne pourra plus être choisi dans un nouveau document. Les documents déjà émis ne changent pas."
+      }
+      confirmLabel="Supprimer"
+      pendingLabel="Suppression…"
+      onConfirm={() => (service ? onConfirm(service.id) : true)}
+    />
   );
 }

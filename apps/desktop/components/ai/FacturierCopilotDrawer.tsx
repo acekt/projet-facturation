@@ -24,7 +24,6 @@ import {
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
 import { cn } from "@/lib/utils";
-import { useStore } from "@/lib/store";
 import { dispatchCommandNavigation } from "@/lib/command-navigation";
 import {
   askFacturierCopilotAction,
@@ -378,52 +377,11 @@ export function FacturierCopilotDrawer({
   const handleActionClick = (btn: CopilotActionButton) => {
     const prefill = btn.filterPayload?.prefillDraft;
     if (prefill) {
-      const store = useStore.getState();
-      const win = typeof window !== "undefined" ? (window as CopilotWindow) : null;
-
-      if (prefill.kind === "quote") {
-        if (win) {
-          win.__facturierCopilotQuotePrefill = prefill;
-          win.dispatchEvent(new CustomEvent("facturier:copilot-prefill", { detail: prefill }));
-        }
-        store.setQuoteDraft({
-          selectedClient: prefill.selectedClient
-            ? {
-                id: prefill.selectedClient.id,
-                name: prefill.selectedClient.name,
-                email: prefill.selectedClient.email || "",
-                phone: prefill.selectedClient.phone || "",
-                address: prefill.selectedClient.address || "",
-                nif: prefill.selectedClient.nif || undefined,
-                rccm: prefill.selectedClient.rccm || undefined,
-              }
-            : null,
-          items: prefill.items,
-          subject: prefill.subject,
-          notes: prefill.notes,
-        });
-      } else {
-        if (win) {
-          win.__facturierCopilotInvoicePrefill = prefill;
-          win.dispatchEvent(new CustomEvent("facturier:copilot-prefill", { detail: prefill }));
-        }
-        store.setInvoiceDraft({
-          selectedClient: prefill.selectedClient
-            ? {
-                id: prefill.selectedClient.id,
-                name: prefill.selectedClient.name,
-                email: prefill.selectedClient.email || "",
-                phone: prefill.selectedClient.phone || "",
-                address: prefill.selectedClient.address || "",
-                nif: prefill.selectedClient.nif || undefined,
-                rccm: prefill.selectedClient.rccm || undefined,
-              }
-            : null,
-          items: prefill.items,
-          subject: prefill.subject,
-          notes: prefill.notes,
-        });
-      }
+      // L'éditeur lit ce brouillon à son ouverture. Il n'est jamais poussé dans un éditeur déjà ouvert : il y
+      // remplaçait la saisie en cours sans prévenir (ADR-0106).
+      const win = window as CopilotWindow;
+      if (prefill.kind === "quote") win.__facturierCopilotQuotePrefill = prefill;
+      else win.__facturierCopilotInvoicePrefill = prefill;
     }
 
     dispatchCommandNavigation(
@@ -703,8 +661,8 @@ export function FacturierCopilotDrawer({
             onChange={(e) => setInputValue(e.target.value)}
             placeholder={
               isOfflineLocked
-                ? "Connexion Internet requise..."
-                : "Interrogez vos comptes, un client ou préparez un document..."
+                ? "Connexion Internet requise…"
+                : "Posez une question ou préparez un document…"
             }
             disabled={isLoading || isOfflineLocked}
             className="flex-1 h-10 text-xs bg-background"

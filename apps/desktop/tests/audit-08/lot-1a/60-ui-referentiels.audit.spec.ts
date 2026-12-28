@@ -81,7 +81,7 @@ test('U-02 création d’un client par l’interface : visible dans la liste et 
   await page.getByRole('button', { name: /Nouveau client/ }).first().click();
   await page.getByPlaceholder('Saisir la raison sociale ou le nom...').fill(U02_NAME);
   await page.getByPlaceholder('Saisir le numéro de téléphone...').fill('+241 06 06 06 06');
-  await page.getByPlaceholder("Saisir l'adresse email...").fill(U02_EMAIL);
+  await page.getByPlaceholder("Saisir l'adresse e-mail...").fill(U02_EMAIL);
   await page.locator('[role="dialog"] button[type="submit"]').click();
   await expect(page.getByText(U02_NAME).first()).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: path.join(out, 'U-02-client-cree.png'), fullPage: true });

@@ -14,7 +14,8 @@ vi.mock('@workspace/ui/components/card', () => ({
   CardDescription: ({ children }: any) => <div data-testid="card-desc">{children}</div>,
   CardContent: ({ children }: any) => <div data-testid="card-content">{children}</div>,
 }))
-vi.mock('@workspace/ui/components/button', () => ({
+vi.mock('@workspace/ui/components/button', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@workspace/ui/components/button')>()),
   Button: ({ children, onClick, disabled, className }: any) => (
     <button data-testid="button" onClick={onClick} disabled={disabled} className={className}>{children}</button>
   ),
@@ -36,8 +37,8 @@ vi.mock('@workspace/ui/components/dialog', () => ({
 }))
 
 vi.mock('@workspace/ui/components/input', () => ({
-  Input: ({ onChange, value, 'data-testid': testId, placeholder }: any) => (
-    <input data-testid={testId || (placeholder === "Saisir le nom exact..." ? "delete-input" : "input")} onChange={onChange} value={value} placeholder={placeholder} />
+  Input: ({ onChange, value, id, 'data-testid': testId, placeholder }: any) => (
+    <input id={id} data-testid={testId || (id === 'delete-user-name' ? 'delete-input' : 'input')} onChange={onChange} value={value} placeholder={placeholder} />
   ),
 }))
 
@@ -132,7 +133,7 @@ describe('UsersPage Component', () => {
     await user.click(deleteOption)
 
     // Delete dialog appears, requires typing name
-    const dialog = screen.getByTestId('dialog')
+    const dialog = screen.getByRole('alertdialog')
     expect(dialog).toBeInTheDocument()
 
     const input = screen.getByTestId('delete-input')
@@ -168,7 +169,7 @@ describe('UsersPage Component', () => {
     expect(screen.getByText(/Vous êtes en mode lecture seule \(Opérateur\)/i)).toBeInTheDocument()
 
     // Add User button should be disabled for non-admin
-    const addButton = screen.getByText('Ajouter un utilisateur')
+    const addButton = screen.getByText('Nouvel utilisateur')
     expect(addButton).toBeDisabled()
   })
 

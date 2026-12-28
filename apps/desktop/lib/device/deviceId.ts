@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import os from 'os';
 import db from '@/lib/db';
+import packageJson from '../../package.json';
 
 export interface DeviceInfo {
   deviceId: string;
@@ -41,11 +42,18 @@ export function getOrCreateDeviceId(): string {
  * Retourne les informations techniques du poste de travail pour la télémétrie Hub.
  * Aucune donnée métier ou confidentielle n'est exposée.
  */
+/** Version de l'application : fournie par Electron (FACTURIER_APP_VERSION), sinon celle du paquet. */
+function resolveAppVersion(): string {
+  const fromElectron = process.env.FACTURIER_APP_VERSION?.trim();
+  if (fromElectron) return fromElectron;
+  return typeof packageJson.version === 'string' && packageJson.version ? packageJson.version : '0.0.0';
+}
+
 export function getDeviceInfo(): DeviceInfo {
   return {
     deviceId: getOrCreateDeviceId(),
     os: `${process.platform} (${os.release()})`,
-    appVersion: '1.0.0',
+    appVersion: resolveAppVersion(),
     deviceName: os.hostname(),
   };
 }

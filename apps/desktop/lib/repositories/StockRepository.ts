@@ -96,7 +96,7 @@ export const StockRepository = {
       if (qty > previousStock) {
         const itemLabel = service.stockItemName || service.name;
         throw new Error(
-          `Stock insuffisant pour « ${itemLabel} » : quantité demandée (${qty}) > stock disponible (${previousStock}).`
+          `Stock insuffisant pour « ${itemLabel} » : ${qty} demandé(s), ${previousStock} en stock.`
         );
       }
       newStock -= qty;

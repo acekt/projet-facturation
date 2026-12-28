@@ -45,7 +45,7 @@ export const EnrollmentService = {
     const password = input.password;
 
     if (!cleanEmail || !cleanEmail.includes('@')) {
-      throw new Error('Adresse email invalide');
+      throw new Error('Adresse e-mail invalide');
     }
     if (!password || password.length < 6) {
       throw new Error('Le mot de passe doit comporter au moins 6 caractères');
@@ -65,7 +65,7 @@ export const EnrollmentService = {
     if (authError || !authData.user || !authData.session) {
       throw new Error(
         authError?.message === 'Invalid login credentials'
-          ? 'Identifiants Cloud incorrects (email ou mot de passe)'
+          ? 'Identifiants Cloud incorrects (e-mail ou mot de passe)'
           : `Échec d'authentification Cloud : ${authError?.message || 'Erreur inconnue'}`
       );
     }

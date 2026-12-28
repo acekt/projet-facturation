@@ -16,17 +16,14 @@ interface A4HeaderProps {
   validUntil?: string | null;
   dueDate?: string | null;
   relatedInvoiceNumber?: string | null;
+  /** « BROUILLON », « ANNULÉE »… */
+  mark?: string | null;
 }
 
 // Date formatting centralized via @/lib/utils -> formatDate
 
 function labelOf(type: DocumentType) {
   return type === "facture" ? "FACTURE" : type === "devis" ? "DEVIS" : "NOTE D'AVOIR";
-}
-
-function cleanDocNumber(num?: string | null): string {
-  if (!num) return "";
-  return num.replace(/-[0-9A-Fa-f]{4}$/i, "");
 }
 
 export function A4Header({
@@ -37,9 +34,8 @@ export function A4Header({
   validUntil,
   dueDate,
   relatedInvoiceNumber,
+  mark,
 }: A4HeaderProps) {
-  const displayDocNumber = cleanDocNumber(docNumber);
-  const displayRelatedInvoice = cleanDocNumber(relatedInvoiceNumber);
   const effectiveLogo =
     s.logo && s.logo !== "/logo.png"
       ? s.logo
@@ -97,8 +93,13 @@ export function A4Header({
             {labelOf(type)}
           </p>
           <p className="text-[11px] font-semibold text-slate-800 mt-1 tracking-wide font-mono">
-            N° {displayDocNumber}
+            {docNumber === "Sans numéro" ? docNumber : `N° ${docNumber}`}
           </p>
+          {mark && (
+            <p className="mt-1 px-2 py-0.5 border-2 border-red-700 text-red-700 text-[11px] font-bold tracking-widest rounded-sm">
+              {mark}
+            </p>
+          )}
           <div className="w-full h-px bg-slate-200 my-1.5" />
           <p className="text-[10px] text-slate-600">
             Date d&apos;émission :{" "}
@@ -120,11 +121,11 @@ export function A4Header({
               <span className="font-bold text-[var(--color-brand-accent)]">{formatDate(dueDate)}</span>
             </p>
           )}
-          {type === "avoir" && displayRelatedInvoice && (
+          {type === "avoir" && relatedInvoiceNumber && (
             <p className="text-[10px] text-slate-600 mt-0.5">
               Réf. Facture liée :{" "}
               <span className="font-bold text-slate-800 font-mono">
-                {displayRelatedInvoice}
+                {relatedInvoiceNumber}
               </span>
             </p>
           )}

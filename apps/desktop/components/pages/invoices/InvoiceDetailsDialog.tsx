@@ -35,7 +35,11 @@ import {
   Receipt,
 } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import { getPaymentBadge, getPaymentStatus } from "./InvoiceViews";
+import { DocumentTaxBreakdown } from "@/components/features/common/DocumentTaxBreakdown";
+import { DocumentLinesTable } from "@/components/features/common/DocumentLinesTable";
+import { displayDocumentNumber } from "@/lib/utils/document-number";
+import { getInvoicePaymentSummary, isActiveCreditNote } from "@/lib/utils/invoice-payment";
+import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 import type { Invoice, CreditNote } from "@/lib/store";
 import { PAYMENT_CANCEL_REASON_MIN_LENGTH } from "@/lib/permissions";
 
@@ -70,22 +74,19 @@ export function InvoiceDetailsDialog({
 
   if (!invoice) return null;
 
-  const paymentStatus = getPaymentStatus(invoice, creditNotes);
-  const totalPaid = paymentStatus.paid;
-  const totalCredited = paymentStatus.credited;
-  const remaining = paymentStatus.remaining;
+  // Même règle que la liste (ADR-0106) : une facture due aujourd'hui n'est pas échue, un avoir annulé ne compte pas.
+  const summary = getInvoicePaymentSummary(invoice, creditNotes);
+  const { paid: totalPaid, credited: totalCredited, remaining, isOverdue } = summary;
+  const canRecordPayment = Boolean(onRecordPayment) && remaining > 0 && summary.kind !== "draft" && summary.kind !== "cancelled";
 
-  const invoiceCreditNotes = (creditNotes || []).filter(
-    (cn) => cn.invoiceId === invoice.id && !cn.deletedAt
-  );
+  const invoiceCreditNotes = (creditNotes || []).filter((cn) => cn.invoiceId === invoice.id && isActiveCreditNote(cn));
 
   const payments = invoice.payments || [];
   const items = invoice.items || [];
-  const isOverdue = invoice.dueDate && new Date(invoice.dueDate) < new Date() && remaining > 0;
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-card border-border sm:max-w-2xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="bg-card border-border sm:max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
         <DialogHeader>
           <div className="flex items-center justify-between gap-3 mb-1">
             <div className="flex items-center gap-3 min-w-0">
@@ -94,28 +95,28 @@ export function InvoiceDetailsDialog({
               </div>
               <div className="min-w-0">
                 <DialogTitle className="text-foreground text-base font-bold flex items-center gap-2">
-                  <span>Facture {invoice.number}</span>
+                  <span>Facture <span className="font-mono">{displayDocumentNumber(invoice.number)}</span></span>
                 </DialogTitle>
                 <div className="flex items-center gap-2 mt-1">
-                  {getPaymentBadge(invoice, creditNotes)}
-                  <span className="text-xs text-muted-foreground">• Émise le {formatDate(invoice.date)}</span>
+                  <InvoiceStatusBadge invoice={invoice} creditNotes={creditNotes} />
+                  <span className="text-xs text-muted-foreground">Émise le {formatDate(invoice.date)}</span>
                 </div>
               </div>
             </div>
           </div>
           <VisuallyHidden>
             <DialogDescription>
-              Fiche détaillée des informations de gestion et règlements de la facture {invoice.number}
+              Détails et règlements de la facture {invoice.number}
             </DialogDescription>
           </VisuallyHidden>
         </DialogHeader>
 
-        <div className="space-y-4 py-2 text-sm">
+        <div className="-mx-6 px-6 flex-1 min-h-0 overflow-y-auto space-y-4 text-sm">
           {/* Synthèse Financière Card */}
           <div className="p-4 rounded-xl bg-secondary/40 border border-border/60">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center sm:text-left">
               <div>
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">
                   Total TTC
                 </span>
                 <p className="text-base font-bold text-foreground tabular-nums mt-0.5">
@@ -123,7 +124,7 @@ export function InvoiceDetailsDialog({
                 </p>
               </div>
               <div>
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
                   Encaissé
                 </span>
                 <p className="text-base font-bold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
@@ -131,7 +132,7 @@ export function InvoiceDetailsDialog({
                 </p>
               </div>
               <div>
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-orange-600 dark:text-orange-400">
+                <span className="text-xs font-medium text-orange-600 dark:text-orange-400">
                   Avoirs déduits
                 </span>
                 <p className="text-base font-bold text-orange-600 dark:text-orange-400 tabular-nums mt-0.5">
@@ -139,7 +140,7 @@ export function InvoiceDetailsDialog({
                 </p>
               </div>
               <div>
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">
                   Reste à payer
                 </span>
                 <p
@@ -157,48 +158,21 @@ export function InvoiceDetailsDialog({
             </div>
           </div>
 
-          {/* Décomposition Fiscale & Taxes (Norme DGI Gabon) */}
-          <div className="p-3.5 rounded-xl bg-secondary/30 border border-border/50 space-y-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-              <Receipt className="w-3.5 h-3.5 text-primary" /> Décomposition Fiscale & Taxes (Norme DGI Gabon)
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div>
-                <span className="text-muted-foreground">Brut HT :</span>{" "}
-                <span className="font-semibold text-foreground tabular-nums">{formatCurrency(invoice.subtotal)}</span>
-              </div>
-              {Boolean(invoice.discount && invoice.discount > 0) && (
-                <div>
-                  <span className="text-muted-foreground">Remise :</span>{" "}
-                  <span className="font-semibold text-rose-600 dark:text-rose-400 tabular-nums">−{formatCurrency(invoice.discount)}</span>
-                </div>
-              )}
-              <div>
-                <span className="text-muted-foreground">Net HT :</span>{" "}
-                <span className="font-semibold text-foreground tabular-nums">
-                  {formatCurrency(Math.max(0, invoice.subtotal - (invoice.discount || 0)))}
-                </span>
-              </div>
-              {invoice.cssAmount > 0 && (
-                <div>
-                  <span className="text-muted-foreground">CSS (1%) :</span>{" "}
-                  <span className="font-semibold text-foreground tabular-nums">{formatCurrency(invoice.cssAmount)}</span>
-                </div>
-              )}
-              {Boolean(invoice.tpsAmount && invoice.tpsAmount > 0) && (
-                <div>
-                  <span className="text-muted-foreground">TPS (9.5%) :</span>{" "}
-                  <span className="font-semibold text-foreground tabular-nums">{formatCurrency(invoice.tpsAmount || 0)}</span>
-                </div>
-              )}
-              <div>
-                <span className="text-muted-foreground">TVA (18%) :</span>{" "}
-                <span className="font-semibold text-foreground tabular-nums">
-                  {invoice.tvaAmount > 0 ? formatCurrency(invoice.tvaAmount) : "0 FCFA (Exonéré)"}
-                </span>
-              </div>
-            </div>
-          </div>
+          <DocumentTaxBreakdown
+            subtotal={invoice.subtotal}
+            discount={invoice.discount}
+            taxBase={invoice.taxBase}
+            cssAmount={invoice.cssAmount}
+            tpsAmount={invoice.tpsAmount}
+            tvaAmount={invoice.tvaAmount}
+          />
+
+          {invoice.subject && (
+            <p className="text-sm text-foreground break-words">
+              <span className="text-muted-foreground">Objet : </span>
+              {invoice.subject}
+            </p>
+          )}
 
           {/* Grille Métadonnées Client & Échéance */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -207,7 +181,7 @@ export function InvoiceDetailsDialog({
                 <User className="w-3.5 h-3.5 text-primary" /> Client facturé
               </div>
               <p className="text-foreground font-semibold text-sm truncate" title={invoice.clientName}>
-                {invoice.clientName || "Client Comptoir"}
+                {invoice.clientName || "—"}
               </p>
               {invoice.clientEmail && (
                 <p className="text-muted-foreground text-[11px] truncate">{invoice.clientEmail}</p>
@@ -223,7 +197,7 @@ export function InvoiceDetailsDialog({
               </p>
               {isOverdue && (
                 <p className="text-rose-600 dark:text-rose-400 font-semibold text-[11px] flex items-center gap-1">
-                  <AlertCircle className="w-3 h-3" /> Facture échue non soldée
+                  <AlertCircle className="w-3 h-3" /> Facture échue, non soldée
                 </p>
               )}
             </div>
@@ -236,7 +210,7 @@ export function InvoiceDetailsDialog({
                 <CreditCard className="w-3.5 h-3.5 text-primary" />
                 Règlements encaissés ({payments.length})
               </span>
-              {remaining > 0 && onRecordPayment && (
+              {canRecordPayment && onRecordPayment && (
                 <button
                   type="button"
                   onClick={() => {
@@ -245,7 +219,7 @@ export function InvoiceDetailsDialog({
                   }}
                   className="text-primary hover:underline font-semibold cursor-pointer"
                 >
-                  + Enregistrer un paiement
+                  + Enregistrer un règlement
                 </button>
               )}
             </div>
@@ -253,7 +227,7 @@ export function InvoiceDetailsDialog({
             {payments.length > 0 ? (
               <div className="rounded-lg border border-border overflow-hidden">
                 <Table className="text-xs">
-                  <TableHeader className="bg-slate-50 sticky top-0">
+                  <TableHeader className="bg-muted sticky top-0">
                     <TableRow className="hover:bg-transparent">
                       <TableHead className="px-3 py-2 h-8">Date</TableHead>
                       <TableHead className="px-3 py-2 h-8">Mode</TableHead>
@@ -265,14 +239,14 @@ export function InvoiceDetailsDialog({
                   <TableBody>
                     {payments.map((p) => (
                       <TableRow key={p.id}>
-                        <TableCell className="px-3 py-2 font-mono text-xs tabular-nums whitespace-nowrap">
+                        <TableCell className="px-3 py-2 text-xs tabular-nums whitespace-nowrap">
                           {p.date ? formatDate(p.date) : "—"}
                         </TableCell>
                         <TableCell className="px-3 py-2 whitespace-nowrap">{p.paymentMethod}</TableCell>
                         <TableCell className="px-3 py-2 font-mono text-xs text-muted-foreground whitespace-nowrap">
                           {p.reference || "—"}
                         </TableCell>
-                        <TableCell className="px-3 py-2 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
+                        <TableCell className="px-3 py-2 text-right font-bold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
                           +{formatCurrency(p.amount)}
                         </TableCell>
                         {onCancelPayment && (
@@ -358,7 +332,7 @@ export function InvoiceDetailsDialog({
               </div>
               <div className="rounded-lg border border-border overflow-hidden">
                 <Table className="text-xs">
-                  <TableHeader className="bg-slate-50 sticky top-0">
+                  <TableHeader className="bg-muted sticky top-0">
                     <TableRow className="hover:bg-transparent">
                       <TableHead className="px-3 py-2 h-8">Avoir N°</TableHead>
                       <TableHead className="px-3 py-2 h-8">Date</TableHead>
@@ -369,12 +343,12 @@ export function InvoiceDetailsDialog({
                     {invoiceCreditNotes.map((cn) => (
                       <TableRow key={cn.id}>
                         <TableCell className="px-3 py-2 font-mono text-xs font-medium whitespace-nowrap">
-                          {cn.number}
+                          {displayDocumentNumber(cn.number)}
                         </TableCell>
-                        <TableCell className="px-3 py-2 font-mono text-xs tabular-nums whitespace-nowrap">
+                        <TableCell className="px-3 py-2 text-xs tabular-nums whitespace-nowrap">
                           {cn.date ? formatDate(cn.date) : "—"}
                         </TableCell>
-                        <TableCell className="px-3 py-2 text-right font-mono font-bold text-orange-600 dark:text-orange-400 tabular-nums whitespace-nowrap">
+                        <TableCell className="px-3 py-2 text-right font-bold text-orange-600 dark:text-orange-400 tabular-nums whitespace-nowrap">
                           -{formatCurrency(cn.total)}
                         </TableCell>
                       </TableRow>
@@ -385,66 +359,23 @@ export function InvoiceDetailsDialog({
             </div>
           )}
 
-          {/* Articles & Lignes */}
-          <div className="space-y-2">
-            <div className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-primary" /> Lignes de facturation ({items.length})
-            </div>
-            <div className="rounded-lg border border-border overflow-hidden max-h-48 overflow-y-auto">
-              <Table className="text-xs">
-                <TableHeader className="bg-slate-50 sticky top-0">
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="px-3 py-2 h-8">Désignation</TableHead>
-                    <TableHead className="px-3 py-2 h-8 text-center w-16">Qté</TableHead>
-                    <TableHead className="px-3 py-2 h-8 text-right w-28">P.U HT</TableHead>
-                    <TableHead className="px-3 py-2 h-8 text-right w-28">Total</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {items.map((item, idx) => (
-                    <TableRow key={item.id || idx}>
-                      <TableCell className="px-3 py-2 font-medium break-words">
-                        {item.description}
-                      </TableCell>
-                      <TableCell className="px-3 py-2 text-center font-mono tabular-nums whitespace-nowrap">
-                        {item.quantity}
-                      </TableCell>
-                      <TableCell className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
-                        {formatCurrency(item.unitPrice)}
-                      </TableCell>
-                      <TableCell className="px-3 py-2 text-right font-mono font-semibold tabular-nums whitespace-nowrap">
-                        {formatCurrency(item.total)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </div>
+          <DocumentLinesTable items={items} />
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-between pt-3 border-t border-border mt-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-4 border-t border-border">
+          <Button variant="outline" onClick={() => onOpenChange(false)} className="cursor-pointer">
+            Fermer
+          </Button>
           <Button
-            variant="default"
-            size="sm"
-            className="gap-2 cursor-pointer bg-primary hover:bg-primary/90 text-primary-foreground"
+            className="gap-2 cursor-pointer"
             onClick={() => {
               onOpenChange(false);
               onOpenPreview(invoice);
             }}
           >
             <Eye className="w-4 h-4" />
-            Ouvrir l'aperçu A4 (Imprimer / PDF)
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onOpenChange(false)}
-            className="cursor-pointer"
-          >
-            Fermer
+            Aperçu A4 (imprimer, PDF)
           </Button>
         </div>
       </DialogContent>

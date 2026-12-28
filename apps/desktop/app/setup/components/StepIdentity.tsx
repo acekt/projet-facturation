@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { motion } from 'framer-motion';
 import { Input } from '@workspace/ui/components/input';
 import { Label } from '@workspace/ui/components/label';
 import {
@@ -11,21 +10,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@workspace/ui/components/select';
-import {
-  Building2,
-  FileText,
-  MapPin,
-  Phone,
-  Mail,
-  Upload,
-  Sparkles,
-} from 'lucide-react';
+import { Upload, X } from 'lucide-react';
+import { FieldRow } from '@/components/features/common/FieldRow';
 import { OHADA_LEGAL_FORMS, GABON_CITIES } from '@/lib/constants/company';
+import { LOGO_ACCEPT, LOGO_HINT } from '@/lib/utils/logo-file';
 import { useSetupWizard } from '../hooks/useSetupWizard';
 
 interface StepIdentityProps {
   wizard: ReturnType<typeof useSetupWizard>;
 }
+
+const FIELD_CLASS = 'bg-secondary/50 border-border';
 
 export function StepIdentity({ wizard }: StepIdentityProps) {
   const {
@@ -52,248 +47,205 @@ export function StepIdentity({ wizard }: StepIdentityProps) {
     handleLogoUpload,
     customLegalFormValue,
     setCustomLegalFormValue,
+    errors,
+    clearError,
   } = wizard;
 
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   return (
-    <div className="space-y-4">
-      {/* Bannière de réassurance */}
-      <div className="bg-primary/5 border border-primary/15 rounded-xl p-3 flex items-start gap-2.5">
-        <Sparkles className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-        <p className="text-xs text-foreground/85 leading-relaxed font-medium">
-          <strong>Démarrage express :</strong> Seul le <em>nom commercial</em> est requis pour commencer. Les taux par défaut (TVA 18 %, CSS 1 %) et préfixes sont déjà configurés.
-        </p>
-      </div>
+    <div className="space-y-5">
+      <p className="text-sm text-muted-foreground">
+        Seul le nom de l&apos;entreprise est obligatoire. Les autres informations peuvent être complétées plus tard dans
+        les paramètres.
+      </p>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-start">
-        {/* Zone Logo */}
-        <div className="space-y-1.5">
-          <Label className="text-xs font-semibold flex items-center justify-between">
-            <span>Logo officiel</span>
-            <span className="text-[10px] text-muted-foreground">Optionnel</span>
+        <div className="space-y-2">
+          <Label className="text-muted-foreground">
+            <span>Logo <span className="text-xs text-muted-foreground/70">(optionnel)</span></span>
           </Label>
-          <div
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleLogoUpload}
+            accept={LOGO_ACCEPT}
+            className="hidden"
+            tabIndex={-1}
+            aria-hidden="true"
+          />
+          <button
+            type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="relative min-h-[120px] sm:min-h-[140px] w-full rounded-xl border-2 border-dashed border-border hover:border-primary/50 transition-all flex flex-col items-center justify-center p-3 text-center cursor-pointer bg-secondary/30 hover:bg-secondary/50 overflow-hidden group shadow-xs"
+            className="min-h-[132px] w-full rounded-xl border-2 border-dashed border-border hover:border-primary/50 transition-colors flex flex-col items-center justify-center gap-2 p-3 text-center cursor-pointer bg-secondary/30 hover:bg-secondary/50 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleLogoUpload}
-              accept="image/png,image/jpeg,image/svg+xml"
-              className="hidden"
-            />
             {logo ? (
-              <div className="flex flex-col items-center gap-2 w-full">
-                <div className="h-16 max-w-full flex items-center justify-center">
-                  <img src={logo} alt="Logo preview" className="max-h-16 max-w-full object-contain" />
-                </div>
-                <div className="flex items-center gap-2 pt-1">
-                  <span className="text-[10px] text-primary font-semibold hover:underline">Changer</span>
-                  <span className="text-muted-foreground text-[10px]">•</span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setLogo(null);
-                    }}
-                    className="text-[10px] text-destructive font-semibold hover:underline cursor-pointer"
-                  >
-                    Supprimer
-                  </button>
-                </div>
-              </div>
+              <>
+                <img src={logo} alt="Logo choisi" className="max-h-16 max-w-full object-contain" />
+                <span className="text-xs font-medium text-primary">Remplacer le logo</span>
+              </>
             ) : (
-              <div className="flex flex-col items-center gap-1.5 text-muted-foreground group-hover:text-foreground transition-colors">
-                <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary group-hover:scale-110 transition-transform">
-                  <Upload className="w-4 h-4" />
-                </div>
-                <span className="text-[11px] font-bold text-foreground">Ajouter logo</span>
-                <span className="text-[9px] text-muted-foreground">PNG, JPG (max 2 Mo)</span>
-              </div>
+              <>
+                <Upload className="w-5 h-5 text-primary" />
+                <span className="text-xs font-medium text-foreground">Choisir un logo</span>
+                <span className="text-xs text-muted-foreground">{LOGO_HINT}</span>
+              </>
             )}
-          </div>
+          </button>
+          {logo && (
+            <button
+              type="button"
+              onClick={() => setLogo(null)}
+              className="text-xs text-destructive hover:underline inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" /> Supprimer le logo
+            </button>
+          )}
         </div>
 
-        {/* Nom commercial & Forme juridique */}
-        <div className="sm:col-span-2 space-y-3.5">
-          <div className="space-y-1.5">
-            <Label htmlFor="company-name" className="text-xs font-bold flex items-center justify-between">
-              <span className="flex items-center gap-1">
-                Nom commercial de l'entreprise <span className="text-destructive">*</span>
-              </span>
-              <span className="text-[10px] text-primary font-semibold">Obligatoire</span>
-            </Label>
-            <div className="relative">
-              <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+        <div className="sm:col-span-2 space-y-4">
+          <FieldRow id="company-name" label="Nom commercial et raison sociale" required error={errors.companyName} hint="Imprimé en tête de vos devis et factures">
+            {(aria) => (
               <Input
-                id="company-name"
-                type="text"
+                {...aria}
                 value={companyName}
                 onChange={(e) => handleCompanyNameChange(e.target.value)}
-                placeholder="Raison sociale officielle de l'entreprise"
-                className="pl-10 bg-secondary/60 border-border text-foreground font-semibold text-sm h-11"
-                required
+                placeholder="Nom officiel de l'entreprise"
+                maxLength={255}
+                className={FIELD_CLASS}
                 autoFocus
               />
-            </div>
-            <span className="text-[10px] text-muted-foreground">
-              💡 Nom qui apparaîtra en en-tête de vos pièces officielles.
-            </span>
-          </div>
-
-          {/* Forme Juridique Standardisée */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <Label className="text-xs font-bold">Forme juridique *</Label>
-              <span className="text-[10px] text-muted-foreground">Structure légale</span>
-            </div>
-
-            <Select
-              value={isCustomLegalForm ? 'Autre' : legalForm}
-              onValueChange={(val) => handleSelectLegalForm(val)}
-            >
-              <SelectTrigger className="bg-secondary/60 border-border text-xs h-10 w-full">
-                <SelectValue placeholder="Sélectionnez votre structure juridique..." />
-              </SelectTrigger>
-              <SelectContent className="bg-card border-border">
-                {OHADA_LEGAL_FORMS.map((form) => (
-                  <SelectItem key={form.value} value={form.value} className="text-xs">
-                    {form.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            {isCustomLegalForm && (
-              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}>
-                <Input
-                  type="text"
-                  value={customLegalFormValue}
-                  onChange={(e) => {
-                    setCustomLegalFormValue(e.target.value);
-                    setLegalForm(e.target.value);
-                  }}
-                  placeholder="Préciser la forme juridique..."
-                  className="bg-secondary/50 border-border text-foreground text-xs mt-2 h-10"
-                  required
-                  autoFocus
-                />
-              </motion.div>
             )}
-          </div>
+          </FieldRow>
+
+          <FieldRow id="legal-form" label="Forme juridique" required error={errors.legalForm}>
+            {(aria) => (
+              <>
+                <Select value={isCustomLegalForm ? 'Autre' : legalForm} onValueChange={handleSelectLegalForm}>
+                  <SelectTrigger {...(isCustomLegalForm ? { 'aria-label': 'Forme juridique' } : aria)} className={`w-full min-w-0 ${FIELD_CLASS}`}>
+                    <SelectValue placeholder="Choisir la forme juridique" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-card border-border">
+                    {OHADA_LEGAL_FORMS.map((form) => (
+                      <SelectItem key={form.value} value={form.value}>
+                        {form.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {isCustomLegalForm && (
+                  <Input
+                    {...aria}
+                    value={customLegalFormValue}
+                    onChange={(e) => {
+                      setCustomLegalFormValue(e.target.value);
+                      setLegalForm(e.target.value);
+                      clearError('legalForm');
+                    }}
+                    placeholder="Préciser la forme juridique"
+                    maxLength={255}
+                    className={FIELD_CLASS}
+                    autoFocus
+                  />
+                )}
+              </>
+            )}
+          </FieldRow>
         </div>
       </div>
 
-      {/* Identifiants administratifs */}
-      <div className="pt-2 border-t border-border/40 space-y-2">
-        <span className="text-xs font-bold text-foreground block">
-          Identifiants administratifs <span className="font-normal text-muted-foreground text-[10px]">(Optionnels pour démarrer)</span>
-        </span>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1">
-            <Label htmlFor="company-nif" className="text-xs font-medium">NIF (Identifiant Fiscal)</Label>
-            <div className="relative">
-              <FileText className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                id="company-nif"
-                type="text"
-                value={nif}
-                onChange={(e) => setNif(e.target.value)}
-                placeholder="Numéro d'Identification Fiscale (NIF)"
-                className="pl-10 bg-secondary/50 border-border text-foreground font-mono text-xs h-10"
-              />
-            </div>
-          </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-border/40">
+        <FieldRow id="company-nif" label="NIF" optional error={errors.nif} hint="Numéro d'identification fiscale">
+          {(aria) => (
+            <Input
+              {...aria}
+              value={nif}
+              onChange={(e) => {
+                setNif(e.target.value);
+                clearError('nif');
+              }}
+              maxLength={255}
+              className={FIELD_CLASS}
+            />
+          )}
+        </FieldRow>
+        <FieldRow id="company-rccm" label="RCCM" optional error={errors.rccm} hint="Registre du commerce">
+          {(aria) => (
+            <Input
+              {...aria}
+              value={rccm}
+              onChange={(e) => {
+                setRccm(e.target.value);
+                clearError('rccm');
+              }}
+              maxLength={255}
+              className={FIELD_CLASS}
+            />
+          )}
+        </FieldRow>
 
-          <div className="space-y-1">
-            <Label htmlFor="company-rccm" className="text-xs font-medium">RCCM (Registre du commerce)</Label>
-            <div className="relative">
-              <FileText className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                id="company-rccm"
-                type="text"
-                value={rccm}
-                onChange={(e) => setRccm(e.target.value)}
-                placeholder="Numéro RCCM d'immatriculation"
-                className="pl-10 bg-secondary/50 border-border text-foreground font-mono text-xs h-10"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Coordonnées & Siège */}
-      <div className="pt-2 border-t border-border/40 space-y-2">
-        <span className="text-xs font-bold text-foreground block">
-          Coordonnées & Siège <span className="font-normal text-muted-foreground text-[10px]">(Optionnels)</span>
-        </span>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-          <div className="space-y-1">
-            <Label className="text-xs font-medium">Ville / Siège</Label>
-            <Select value={city} onValueChange={(val) => handleSelectCity(val)}>
-              <SelectTrigger className="bg-secondary/50 border-border text-xs h-10">
-                <SelectValue placeholder="Choisir la ville..." />
+        <FieldRow id="company-city" label="Ville du siège">
+          {(aria) => (
+            <Select value={city} onValueChange={handleSelectCity}>
+              <SelectTrigger {...aria} className={`w-full min-w-0 ${FIELD_CLASS}`}>
+                <SelectValue placeholder="Choisir la ville" />
               </SelectTrigger>
               <SelectContent className="bg-card border-border">
                 {GABON_CITIES.map((c) => (
-                  <SelectItem key={c} value={c} className="text-xs">
+                  <SelectItem key={c} value={c}>
                     {c}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          )}
+        </FieldRow>
+        <FieldRow id="company-address" label="Adresse complète" optional error={errors.address}>
+          {(aria) => (
+            <Input
+              {...aria}
+              value={address}
+              onChange={(e) => {
+                setAddress(e.target.value);
+                clearError('address');
+              }}
+              placeholder="Quartier, rue, ville"
+              maxLength={1000}
+              className={FIELD_CLASS}
+            />
+          )}
+        </FieldRow>
 
-          <div className="sm:col-span-2 space-y-1">
-            <Label htmlFor="company-address" className="text-xs font-medium">Adresse physique & Siège social</Label>
-            <div className="relative">
-              <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                id="company-address"
-                type="text"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                placeholder="Adresse complète du siège social"
-                className="pl-10 bg-secondary/50 border-border text-foreground text-xs h-10"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-          <div className="space-y-1">
-            <Label htmlFor="company-phone" className="text-xs font-medium">Téléphone entreprise</Label>
-            <div className="relative">
-              <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                id="company-phone"
-                type="text"
-                value={companyPhone}
-                onChange={(e) => setCompanyPhone(e.target.value)}
-                placeholder="Numéro de téléphone standard"
-                className="pl-10 bg-secondary/50 border-border text-foreground text-xs h-10 font-mono"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <Label htmlFor="company-email" className="text-xs font-medium">Email professionnel</Label>
-            <div className="relative">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                id="company-email"
-                type="email"
-                value={companyEmail}
-                onChange={(e) => setCompanyEmail(e.target.value)}
-                placeholder="Adresse email de contact"
-                className="pl-10 bg-secondary/50 border-border text-foreground text-xs h-10"
-              />
-            </div>
-          </div>
-        </div>
+        <FieldRow id="company-phone" label="Téléphone" optional error={errors.companyPhone}>
+          {(aria) => (
+            <Input
+              {...aria}
+              type="tel"
+              value={companyPhone}
+              onChange={(e) => {
+                setCompanyPhone(e.target.value);
+                clearError('companyPhone');
+              }}
+              maxLength={255}
+              className={FIELD_CLASS}
+            />
+          )}
+        </FieldRow>
+        <FieldRow id="company-email" label="E-mail de l'entreprise" optional error={errors.companyEmail}>
+          {(aria) => (
+            <Input
+              {...aria}
+              type="email"
+              value={companyEmail}
+              onChange={(e) => {
+                setCompanyEmail(e.target.value);
+                clearError('companyEmail');
+              }}
+              maxLength={255}
+              className={FIELD_CLASS}
+            />
+          )}
+        </FieldRow>
       </div>
     </div>
   );

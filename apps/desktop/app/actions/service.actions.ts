@@ -84,7 +84,7 @@ export async function createService(data: ServiceCreateRequest): Promise<ActionR
 
     if (name && name.trim() !== '') {
       const duplicate = db.prepare(`SELECT id FROM services WHERE lower(trim(name)) = lower(trim(?)) AND deletedAt IS NULL${tf.sql}`).get(name.trim(), ...tf.params);
-      if (duplicate) return { success: false, error: 'Un service avec ce nom existe déjà' };
+      if (duplicate) return { success: false, error: 'Un service avec ce nom existe déjà', details: { name: ['Un service avec ce nom existe déjà.'] } };
     }
 
     const id = crypto.randomUUID();
@@ -140,8 +140,8 @@ export async function updateService(id: string, data: ServiceUpdateRequest): Pro
       : existingService.stockItemName ?? null;
 
     if (name && name.trim() !== '') {
-      const duplicate = db.prepare(`SELECT id FROM services WHERE lower(name) = lower(?) AND id != ? AND deletedAt IS NULL${tf.sql}`).get(name.trim(), id, ...tf.params);
-      if (duplicate) return { success: false, error: 'Un service avec ce nom existe déjà' };
+      const duplicate = db.prepare(`SELECT id FROM services WHERE lower(trim(name)) = lower(trim(?)) AND id != ? AND deletedAt IS NULL${tf.sql}`).get(name.trim(), id, ...tf.params);
+      if (duplicate) return { success: false, error: 'Un service avec ce nom existe déjà', details: { name: ['Un service avec ce nom existe déjà.'] } };
     }
 
     // M08-003 : sur un article suivi, toute variation de quantité passe par un mouvement
@@ -184,7 +184,7 @@ export async function deleteService(id: string): Promise<ActionResponse<boolean>
     const service = db.prepare(`SELECT * FROM services WHERE id = ? AND deletedAt IS NULL${tf.sql}`).get(id, ...tf.params) as DbService | undefined;
     if (!service) return { success: false, error: 'Service not found' };
 
-    db.prepare("UPDATE services SET deletedAt = datetime('now') WHERE id = ?").run(id);
+    db.prepare(`UPDATE services SET deletedAt = datetime('now') WHERE id = ?${tf.sql}`).run(id, ...tf.params);
     logAudit('DELETE', 'service', id, `Service supprimé: ${service.name}`, session.userId, session.name || session.username || null, activeTenantId);
     
     return { success: true, data: true };

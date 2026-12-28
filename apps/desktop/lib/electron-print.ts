@@ -138,25 +138,28 @@ ${appCss}
         print-color-adjust: exact !important;
       }
 
-      /* Feuille A4 portrait : format physique 210mm x 296.5mm sur 1 seule page */
+      /* Feuille A4 portrait. Hauteur libre : bloquée à une page, elle coupait les longues factures à l'impression,
+         totaux et coordonnées bancaires compris. Les marges se répètent sur chaque page (box-decoration-break). */
       .doc-a4 {
         position: relative !important;
         left: 0 !important;
         top: 0 !important;
         width: 210mm !important;
         min-height: 296mm !important;
-        max-height: 296.5mm !important;
-        height: 296.5mm !important;
+        max-height: none !important;
+        height: auto !important;
         padding: 12mm 14mm !important;
+        -webkit-box-decoration-break: clone;
+        box-decoration-break: clone;
         margin: 0 auto !important;
         box-shadow: none !important;
-        overflow: hidden !important;
+        overflow: visible !important;
       }
 
       .doc-a4 thead {
         display: table-header-group !important;
       }
-      .doc-a4 tr {
+      .doc-a4 tr, .doc-a4 .closing-block {
         break-inside: avoid !important;
         page-break-inside: avoid !important;
       }
@@ -298,6 +301,8 @@ export async function exportElementToPdfBase64(
         filePath: res.filePath,
       };
     }
+    // Ne jamais continuer avec le PDF de secours ci-dessous : il ne contient qu'un titre et partirait chez le client.
+    throw new Error("Le PDF n'a pas pu être généré.");
   }
 
   // Fallback hors Electron (dev web / tests unitaires) : génération d'un PDF minimal valide en Base64

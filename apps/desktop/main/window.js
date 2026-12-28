@@ -2,11 +2,16 @@
 
 const path = require('path');
 const fs = require('fs');
-const { BrowserWindow, nativeImage, app, nativeTheme } = require('electron');
+const { BrowserWindow, dialog, nativeImage, app, nativeTheme } = require('electron');
 
 let mainWindow = null;
 let splashWindow = null;
 let appReadyHandler = null;
+let isAppQuitting = false;
+
+app.on('before-quit', () => {
+  isAppQuitting = true;
+});
 
 function notifyAppReady() {
   if (typeof appReadyHandler === 'function') {
@@ -388,6 +393,27 @@ function createMainWindow({
     }
     event.preventDefault();
     logToFile('WARN', `[Confinement] Navigation externe bloquée: ${url}`);
+  });
+
+  // ADR-0106 : sans ce gestionnaire, Electron annule la fermeture en silence quand une saisie n'est pas enregistrée
+  // (la croix de la fenêtre ne répondait plus). On demande confirmation, « Rester » par défaut.
+  mainWindow.webContents.on('will-prevent-unload', (event) => {
+    // L'application s'arrête déjà (redémarrage, mise à jour) : le serveur local est coupé, on ne peut plus rester.
+    if (isAppQuitting || !mainWindow || mainWindow.isDestroyed()) {
+      event.preventDefault();
+      return;
+    }
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'warning',
+      buttons: ['Quitter sans enregistrer', 'Rester'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+      title: 'Facturier',
+      message: 'Des modifications ne sont pas enregistrées.',
+      detail: 'Si vous quittez maintenant, elles seront perdues.',
+    });
+    if (choice === 0) event.preventDefault();
   });
 
   mainWindow.on('closed', () => {

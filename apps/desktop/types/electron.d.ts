@@ -50,6 +50,8 @@ export interface IElectronBridge {
     pdfFilename?: string;
   }) => Promise<{ success: boolean; filePath?: string }>;
   getVersion: () => Promise<string>;
+  /** Redémarre l'application (ADR-0105) : arrêt propre puis relance. */
+  relaunch?: () => Promise<{ success: boolean }>;
   getUserDataPath: () => Promise<string>;
   openExternal?: (url: string) => Promise<{ success: boolean } | void>;
   showItemInFolder?: (fullPath: string) => Promise<{ success: boolean } | void>;

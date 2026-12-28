@@ -12,12 +12,14 @@ interface QuoteNotesCardProps {
 
 export function QuoteNotesCard({ notes, onChange, disabled = false }: QuoteNotesCardProps) {
   return (
-    <Card className="bg-card border-border shadow-sm">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-foreground font-semibold text-base">Notes et Conditions</CardTitle>
+    <Card className="bg-card border-border shadow-sm gap-4">
+      <CardHeader>
+        <CardTitle className="text-foreground font-semibold text-base">Notes et conditions</CardTitle>
       </CardHeader>
       <CardContent>
         <Textarea
+          aria-label="Notes et conditions"
+          maxLength={5000}
           value={notes || ""}
           onChange={(e) => onChange(e.target.value)}
           placeholder="Indiquez la durée de validité du devis, les conditions de règlement ou toute mention complémentaire..."

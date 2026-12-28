@@ -66,7 +66,7 @@ export function DataTableRow({
   return (
     <tr
       className={cn(
-        "hover:bg-blue-50/40 dark:hover:bg-slate-800/50 transition-colors duration-150",
+        "group/row hover:bg-blue-50/40 dark:hover:bg-slate-800/50 transition-colors duration-150",
         className
       )}
       {...props}
@@ -231,6 +231,9 @@ export function ActionsCell({
         // Colonne d'actions figée à droite (audit 24/12) : sur un écran de 1280 px, elle sortait de la zone visible
         // dès qu'un libellé long (badge « Partiel — Payé… ») élargissait le tableau.
         "px-3.5 py-2.5 text-sm align-middle text-right whitespace-nowrap sticky right-0 z-[1] bg-card shadow-[-6px_0_6px_-6px_rgba(15,23,42,0.18)]",
+        // Fond opaque (le texte défile dessous) : la teinte de survol de la ligne se pose par-dessus, sinon la case
+        // restait claire au bout d'une ligne surlignée.
+        "group-hover/row:bg-linear-to-r from-blue-50/40 to-blue-50/40 dark:from-slate-800/50 dark:to-slate-800/50",
         className
       )}
       {...props}

@@ -3,63 +3,19 @@
 import * as React from "react";
 import type { Settings } from "@/lib/store";
 import type { DocumentType } from "./A4Header";
+import type { PrintableView } from "@/lib/utils/printable-document";
 import { amountInWordsFCFA } from "@/lib/utils/amount-in-words";
 import { formatDate } from "@/lib/utils";
 
 interface A4FiscalSummaryProps {
   settings: Settings;
   type: DocumentType;
-  subtotal: number;
-  discount: number;
-  netHT: number;
-  cssAmount: number;
-  tpsAmount: number;
-  tvaAmount: number;
-  total: number;
-  totalPaid: number;
-  remaining: number;
-  payments?: { date: string; amount: number; paymentMethod?: string; reference?: string | null }[];
+  view: PrintableView;
   formatCurrency: (n: number) => string;
-  notes?: string | null;
 }
 
-export function A4FiscalSummary({
-  settings: s,
-  type,
-  subtotal,
-  discount,
-  netHT,
-  cssAmount,
-  tpsAmount,
-  tvaAmount,
-  total,
-  totalPaid,
-  remaining,
-  payments = [],
-  formatCurrency: fmt,
-  notes,
-}: A4FiscalSummaryProps) {
-  const safeSubtotal = Number.isFinite(Number(subtotal)) ? Number(subtotal) : 0;
-  const safeDiscount = Number.isFinite(Number(discount)) ? Number(discount) : 0;
-  const safeNetHT = Number.isFinite(Number(netHT)) ? Number(netHT) : Math.max(0, safeSubtotal - safeDiscount);
-  const safeCss = Number.isFinite(Number(cssAmount)) ? Number(cssAmount) : 0;
-  const safeTps = Number.isFinite(Number(tpsAmount)) ? Number(tpsAmount) : 0;
-  const safeTva = Number.isFinite(Number(tvaAmount)) ? Number(tvaAmount) : 0;
-  const safeTotal = Number.isFinite(Number(total)) ? Number(total) : 0;
-  const safeTotalPaid = Number.isFinite(Number(totalPaid)) ? Number(totalPaid) : 0;
-  const safeRemaining = Number.isFinite(Number(remaining)) ? Number(remaining) : Math.max(0, safeTotal - safeTotalPaid);
-
-  let sanitizedNotes = notes
-    ? notes.replace(/date démission/gi, "date d'émission")
-    : notes;
-
-  if (
-    (type === "facture" || type as string === "invoice") &&
-    sanitizedNotes &&
-    /proposition commerciale valable/i.test(sanitizedNotes)
-  ) {
-    sanitizedNotes = "Paiement à 30 jours à compter de la date d'émission. Tout retard de paiement donnera lieu au versement de pénalités de retard selon la réglementation en vigueur.";
-  }
+export function A4FiscalSummary({ settings: s, type, view, formatCurrency: fmt }: A4FiscalSummaryProps) {
+  const { notes, total, payment } = view;
 
   return (
     <div
@@ -108,14 +64,14 @@ export function A4FiscalSummary({
         )}
 
         {/* Conditions & Modalités de règlement (uniquement si renseignées dans le document ou les paramètres) */}
-        {sanitizedNotes && sanitizedNotes.trim() !== "" && (
+        {notes && notes.trim() !== "" && (
           <div className="text-[10px] text-slate-600 flex flex-col gap-1">
             <div className="p-2 rounded-md bg-slate-50 border border-slate-200">
               <p className="font-bold text-slate-800 uppercase text-[9px] tracking-wider mb-0.5">
-                {type === "avoir" ? "Modalités de remboursement" : "Conditions & Notes"}
+                Conditions &amp; Notes
               </p>
               <p className="text-[10px] text-slate-700 whitespace-pre-line leading-relaxed">
-                {sanitizedNotes.trim()}
+                {notes.trim()}
               </p>
             </div>
           </div>
@@ -132,7 +88,7 @@ export function A4FiscalSummary({
                 : "la présente facture à la somme de"}{" "}
             :
           </span>{" "}
-          <span className="font-bold text-brand-primary">{amountInWordsFCFA(safeTotal)}</span> ({fmt(safeTotal)}).
+          <span className="font-bold text-brand-primary">{amountInWordsFCFA(total)}</span> ({fmt(total)}).
         </div>
 
         {/* Signature */}
@@ -153,53 +109,29 @@ export function A4FiscalSummary({
             <div className="flex justify-between py-1 border-b border-slate-200/70">
               <span className="text-slate-600 font-medium">Brut HT</span>
               <span className="font-bold text-slate-900 tabular-nums font-mono">
-                {fmt(safeSubtotal)}
+                {fmt(view.subtotal)}
               </span>
             </div>
-            {safeDiscount > 0 && (
+            {view.discount > 0 && (
               <div className="flex justify-between py-1 border-b border-slate-200/70">
                 <span className="text-slate-600 font-medium">Remise</span>
                 <span className="font-bold text-slate-700 tabular-nums font-mono">
-                  − {fmt(safeDiscount)}
+                  − {fmt(view.discount)}
                 </span>
               </div>
             )}
             <div className="flex justify-between py-1 border-b border-slate-200/70">
               <span className="text-slate-600 font-medium">Net HT</span>
               <span className="font-bold text-slate-900 tabular-nums font-mono">
-                {fmt(safeNetHT)}
+                {fmt(view.netHT)}
               </span>
             </div>
-            {safeCss > 0 && (
-              <div className="flex justify-between py-1 border-b border-slate-200/70">
-                <span className="text-slate-600 font-medium">
-                  CSS ({s.cssRate || 1}%)
-                </span>
-                <span className="font-bold text-slate-900 tabular-nums font-mono">
-                  {fmt(safeCss)}
-                </span>
+            {view.taxes.map((tax) => (
+              <div key={tax.key} className="flex justify-between py-1 border-b border-slate-200/70">
+                <span className="text-slate-600 font-medium">{tax.label}</span>
+                <span className="font-bold text-slate-900 tabular-nums font-mono">{fmt(tax.amount)}</span>
               </div>
-            )}
-            {safeTps > 0 && (
-              <div className="flex justify-between py-1 border-b border-slate-200/70">
-                <span className="text-slate-600 font-medium">
-                  TPS ({s.tpsRate || 9.5}%)
-                </span>
-                <span className="font-bold text-slate-900 tabular-nums font-mono">
-                  {fmt(safeTps)}
-                </span>
-              </div>
-            )}
-            {safeTva > 0 && (
-              <div className="flex justify-between py-1 border-b border-slate-200/70">
-                <span className="text-slate-600 font-medium">
-                  TVA ({s.tvaRate || 18}%)
-                </span>
-                <span className="font-bold text-slate-900 tabular-nums font-mono">
-                  {fmt(safeTva)}
-                </span>
-              </div>
-            )}
+            ))}
           </div>
 
           {/* LOGIQUE CONDITIONNELLE (DEVIS vs AVOIR vs FACTURE) */}
@@ -209,7 +141,7 @@ export function A4FiscalSummary({
                 Total Estimé TTC
               </span>
               <span className="text-sm font-bold text-slate-900 tabular-nums font-mono leading-none">
-                {fmt(safeTotal)}
+                {fmt(total)}
               </span>
             </div>
           ) : type === "avoir" ? (
@@ -218,7 +150,7 @@ export function A4FiscalSummary({
                 Montant Avoir TTC (Crédit)
               </span>
               <span className="text-sm font-bold text-orange-900 tabular-nums font-mono leading-none">
-                {fmt(safeTotal)}
+                {fmt(total)}
               </span>
             </div>
           ) : (
@@ -228,47 +160,46 @@ export function A4FiscalSummary({
                   Total TTC
                 </span>
                 <span className="text-sm font-bold text-white tabular-nums font-mono leading-none">
-                  {fmt(safeTotal)}
+                  {fmt(total)}
                 </span>
               </div>
 
-              {/* Lignes de paiements (Réglé & Reste) */}
-              <div className="mt-2 text-[10px] flex flex-col gap-1 px-1 pt-0.5">
-                {payments.length > 0 ? (
-                  <>
-                    <div className="text-slate-600 font-bold mb-0.5 border-b border-slate-200 pb-0.5">
-                      Détail des règlements :
-                    </div>
-                    {payments.map((p, i) => (
-                      <div key={i} className="flex justify-between items-center text-[10px] pl-1">
-                        <span className="text-slate-600">
-                          {formatDate(p.date)} · {p.paymentMethod}
-                        </span>
-                        <span className="text-slate-800 font-bold tabular-nums font-mono">+{fmt(Number.isFinite(Number(p.amount)) ? Number(p.amount) : 0)}</span>
+              {/* Règlements, avoirs et reste à payer : total − réglé − avoirs = reste */}
+              {payment && (
+                <div className="mt-2 text-[10px] flex flex-col gap-1 px-1 pt-0.5">
+                  {payment.payments.length > 0 && (
+                    <>
+                      <div className="text-slate-600 font-bold mb-0.5 border-b border-slate-200 pb-0.5">
+                        Détail des règlements :
                       </div>
-                    ))}
-                    <div className="flex justify-between items-center mt-1 pt-1 border-t border-slate-200">
-                      <span className="text-slate-700 font-bold">Total Réglé</span>
-                      <span className="text-slate-800 font-bold tabular-nums font-mono">
-                        {fmt(safeTotalPaid)}
-                      </span>
-                    </div>
-                  </>
-                ) : (
+                      {payment.payments.map((p, i) => (
+                        <div key={i} className="flex justify-between items-center text-[10px] pl-1">
+                          <span className="text-slate-600">
+                            {[formatDate(p.date), p.paymentMethod].filter(Boolean).join(" · ")}
+                          </span>
+                          <span className="text-slate-800 font-bold tabular-nums font-mono">{fmt(Number(p.amount) || 0)}</span>
+                        </div>
+                      ))}
+                    </>
+                  )}
                   <div className="flex justify-between items-center">
-                    <span className="text-slate-600 font-semibold">Réglé</span>
-                    <span className="text-slate-800 font-bold tabular-nums font-mono">
-                      {fmt(safeTotalPaid)}
+                    <span className="text-slate-700 font-bold">Total réglé</span>
+                    <span className="text-slate-800 font-bold tabular-nums font-mono">{fmt(payment.paid)}</span>
+                  </div>
+                  {payment.credited > 0 && (
+                    <div className="flex justify-between items-center">
+                      <span className="text-slate-700 font-bold">Avoirs déduits</span>
+                      <span className="text-slate-800 font-bold tabular-nums font-mono">{fmt(payment.credited)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-center mt-1 pt-1 border-t border-slate-200">
+                    <span className="font-bold text-brand-primary text-[11px]">Reste à payer</span>
+                    <span className="font-bold text-[var(--color-brand-accent)] tabular-nums font-mono text-xs">
+                      {fmt(payment.remaining)}
                     </span>
                   </div>
-                )}
-                <div className="flex justify-between items-center mt-1 pt-1 border-t border-slate-200">
-                  <span className="font-bold text-brand-primary text-[11px]">Reste à Payer</span>
-                  <span className="font-bold text-[var(--color-brand-accent)] tabular-nums font-mono text-xs">
-                    {fmt(safeRemaining)}
-                  </span>
                 </div>
-              </div>
+              )}
             </div>
           )}
         </div>

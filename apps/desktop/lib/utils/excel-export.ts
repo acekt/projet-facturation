@@ -1,3 +1,5 @@
+import { getLocalTodayIso } from "@/lib/utils";
+
 export interface ExcelColumnDef {
   header: string;
   key: string;
@@ -21,6 +23,8 @@ function cleanSingleLineText(value: unknown): string {
   if (value === null || value === undefined) return "";
   return String(value)
     .replace(/\r?\n/g, " - ")
+    // Un caractère de contrôle (collé depuis un autre logiciel) rend le classeur illisible pour Excel.
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -274,6 +278,18 @@ function computeAutoColumnWidthInChars(
   return Math.min(Math.max(maxLen, minFromPixelHint, 12), 62);
 }
 
+/** Numéro de jour Excel d'une date « AAAA-MM-JJ » réelle, sinon `null`. */
+function toExcelSerial(value: unknown): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value ?? "").trim());
+  if (!match) return null;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const ms = Date.UTC(year, month - 1, day);
+  const date = new Date(ms);
+  // Avant mars 1900, la numérotation d'Excel est décalée d'un jour ; une date impossible reste du texte.
+  if (year < 1901 || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return Math.round((ms - Date.UTC(1899, 11, 30)) / 86_400_000);
+}
+
 /**
  * Génère les parties XML OpenXML (.xlsx) et retourne l'archive ZIP binaire complète (signature PK\x03\x04)
  * qui s'ouvre dans Microsoft Excel avec ZÉRO alerte de sécurité.
@@ -285,7 +301,7 @@ export function generateStyledExcelXlsxParts(options: StyledExcelOptions): {
   const {
     title,
     subtitle,
-    companyName = "Global Maintenance",
+    companyName = "Votre entreprise",
     sheetName = "Rapport",
     columns,
     rows,
@@ -295,9 +311,9 @@ export function generateStyledExcelXlsxParts(options: StyledExcelOptions): {
   const safeSheetName = escapeXml(sheetName.replace(/[\\/?*[\]:]/g, " ").slice(0, 31) || "Rapport");
   const colCount = Math.max(columns.length, 1);
   const lastColLetter = getExcelColumnLetter(colCount);
-  const nowFr = formatExcelDateFr(new Date().toISOString());
+  const nowFr = formatExcelDateFr(getLocalTodayIso());
   const subtitleText =
-    subtitle || `${companyName} • Édité le ${nowFr} • ${rows.length} enregistrement(s)`;
+    subtitle || `${companyName} • Édité le ${nowFr} • ${rows.length} ligne${rows.length > 1 ? "s" : ""}`;
 
   // 1. Colonnes avec largeurs automatiques (<cols>)
   const colsXml = columns
@@ -353,6 +369,9 @@ export function generateStyledExcelXlsxParts(options: StyledExcelOptions): {
         .map((col, cIdx) => {
           const ref = `${getExcelColumnLetter(cIdx + 1)}${excelRowNum}`;
           const rawVal = row[col.key];
+          if ((col.type === "currency" || col.type === "number") && (rawVal === null || rawVal === undefined || rawVal === "")) {
+            return `<c r="${ref}" s="${isAlt ? 11 : 10}" t="inlineStr"><is><t>—</t></is></c>`;
+          }
           if (col.type === "currency") {
             const num = Number(rawVal ?? 0);
             const safeNum = Number.isFinite(num) ? Math.round(num) : 0;
@@ -366,6 +385,9 @@ export function generateStyledExcelXlsxParts(options: StyledExcelOptions): {
             return `<c r="${ref}" s="${s}" t="n"><v>${safeNum}</v></c>`;
           }
           if (col.type === "date") {
+            // Vraie date Excel : enregistrée comme du texte, elle se triait par jour puis par mois.
+            const serial = toExcelSerial(rawVal);
+            if (serial !== null) return `<c r="${ref}" s="${isAlt ? 21 : 20}"><v>${serial}</v></c>`;
             const formatted = formatExcelDateFr(rawVal);
             const s = isAlt ? 9 : 8;
             return `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(formatted)}</t></is></c>`;
@@ -448,9 +470,10 @@ export function generateStyledExcelXlsxParts(options: StyledExcelOptions): {
 
   const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <numFmts count="2">
+  <numFmts count="3">
     <numFmt numFmtId="164" formatCode="#,##0 &quot;FCFA&quot;"/>
     <numFmt numFmtId="165" formatCode="#,##0"/>
+    <numFmt numFmtId="166" formatCode="dd/mm/yyyy"/>
   </numFmts>
   <fonts count="6">
     <font><sz val="10"/><color rgb="FF0F172A"/><name val="Calibri"/></font>
@@ -495,7 +518,7 @@ export function generateStyledExcelXlsxParts(options: StyledExcelOptions): {
   <cellStyleXfs count="1">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
   </cellStyleXfs>
-  <cellXfs count="20">
+  <cellXfs count="22">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
     <xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
@@ -516,6 +539,8 @@ export function generateStyledExcelXlsxParts(options: StyledExcelOptions): {
     <xf numFmtId="0" fontId="4" fillId="5" borderId="3" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="164" fontId="4" fillId="5" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
     <xf numFmtId="165" fontId="4" fillId="5" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="166" fontId="5" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="166" fontId="5" fillId="2" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
   </cellXfs>
   <cellStyles count="1">
     <cellStyle name="Normal" xfId="0" builtinId="0"/>
@@ -581,7 +606,7 @@ export function downloadStyledExcel(options: StyledExcelOptions): void {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
   const url = URL.createObjectURL(blob);
-  const datePart = new Date().toISOString().split("T")[0];
+  const datePart = getLocalTodayIso();
   const baseName = (options.filename || "export")
     .replace(/\.(xls|xlsx|csv)$/i, "")
     .replace(/[^a-zA-Z0-9_-]/g, "_");

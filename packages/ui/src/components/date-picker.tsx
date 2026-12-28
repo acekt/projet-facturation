@@ -21,6 +21,15 @@ interface DatePickerProps {
   placeholder?: string
   disabled?: boolean
   className?: string
+  id?: string
+  /** Nom du champ, lu avec la date choisie (« Date du paiement : 24/12/2026 »). */
+  label?: string
+  /** Date facultative : ajoute « Effacer la date » dans le calendrier. */
+  clearable?: boolean
+  /** Dernier jour choisissable (AAAA-MM-JJ) : les jours suivants sont grisés. */
+  max?: string
+  "aria-invalid"?: React.AriaAttributes["aria-invalid"]
+  "aria-describedby"?: string
 }
 
 /**
@@ -34,6 +43,12 @@ export function DatePicker({
   placeholder = "JJ/MM/AAAA",
   disabled = false,
   className,
+  id,
+  label,
+  clearable = false,
+  max,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedby,
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false)
 
@@ -48,12 +63,17 @@ export function DatePicker({
     return undefined
   }, [value])
 
-  const handleSelect = (day: Date | undefined) => {
-    if (!day) return
-    const iso = format(day, "yyyy-MM-dd")
-    onChange(iso)
+  const handleSelect = (day: Date) => {
+    onChange(format(day, "yyyy-MM-dd"))
     setOpen(false)
   }
+
+  // Une date très ancienne ou lointaine reste visible dans le calendrier, même hors de la plage proposée.
+  const year = new Date().getFullYear()
+  const startMonth = new Date(Math.min(year - 10, selected?.getFullYear() ?? year), 0)
+  const [maxYear, maxMonth, maxDay] = max ? max.split("-").map(Number) : []
+  const lastDay = maxYear && maxMonth && maxDay ? new Date(maxYear, maxMonth - 1, maxDay) : undefined
+  const endMonth = lastDay ?? new Date(Math.max(year + 5, selected?.getFullYear() ?? year), 11)
 
   const displayLabel = selected
     ? format(selected, "dd/MM/yyyy", { locale: fr })
@@ -63,8 +83,13 @@ export function DatePicker({
     <Popover open={open} onOpenChange={disabled ? undefined : setOpen}>
       <PopoverTrigger asChild>
         <Button
+          type="button"
+          id={id}
           variant="outline"
           disabled={disabled}
+          aria-label={label ? `${label} : ${displayLabel ?? "non renseignée"}` : undefined}
+          aria-invalid={ariaInvalid}
+          aria-describedby={ariaDescribedby}
           className={cn(
             "w-full justify-start text-left font-normal bg-secondary border-border text-foreground",
             !displayLabel && "text-muted-foreground",
@@ -72,17 +97,40 @@ export function DatePicker({
           )}
         >
           <CalendarIcon className="mr-2 h-4 w-4 shrink-0 opacity-50" />
-          {displayLabel ?? placeholder}
+          <span className="truncate tabular-nums">{displayLabel ?? placeholder}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar
           mode="single"
+          required
           selected={selected}
           onSelect={handleSelect}
           defaultMonth={selected}
+          startMonth={startMonth}
+          endMonth={endMonth}
+          disabled={lastDay ? { after: lastDay } : undefined}
           autoFocus
         />
+        <div className="flex items-center justify-between gap-2 border-t border-border p-2">
+          <Button type="button" variant="ghost" size="sm" onClick={() => handleSelect(new Date())}>
+            Aujourd&apos;hui
+          </Button>
+          {clearable && value && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground"
+              onClick={() => {
+                onChange("")
+                setOpen(false)
+              }}
+            >
+              Effacer la date
+            </Button>
+          )}
+        </div>
       </PopoverContent>
     </Popover>
   )

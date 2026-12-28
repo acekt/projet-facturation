@@ -4,7 +4,7 @@ import * as React from "react"
 import dynamic from "next/dynamic"
 import { motion } from "framer-motion"
 import { Loader2 } from "lucide-react"
-import { Sidebar, TopBar, navItems } from "@/components/layout/navigation"
+import { Sidebar, TopBar, getPageTitle } from "@/components/layout/navigation"
 import { CommandMenu } from "@/components/layout/command-menu"
 import { FacturierCopilotDrawer } from "@/components/ai/FacturierCopilotDrawer"
 import { ForcePasswordChangeDialog } from "@/components/auth/force-password-change-dialog"
@@ -16,11 +16,14 @@ import { AnnouncementBanner } from "@/components/layout/announcement-banner"
 import { LicenseBanner } from "@/components/layout/license-banner"
 import type { UserResponse } from "@/lib/types/api"
 import { Permissions } from "@/lib/permissions"
+import { clearPendingCommandNavigation } from "@/lib/command-navigation"
+import { requestNavigation } from "@/lib/navigation-guard"
+import { useNarrowWindow } from "@/lib/hooks/use-narrow-window"
 
 const PageLoadingFallback = () => (
   <div className="flex-1 flex flex-col items-center justify-center min-h-[300px]">
     <Loader2 className="w-8 h-8 text-primary animate-spin" />
-    <span className="mt-3 text-xs text-muted-foreground font-medium">Chargement du module...</span>
+    <span className="mt-3 text-xs text-muted-foreground font-medium">Chargement…</span>
   </div>
 )
 
@@ -120,6 +123,16 @@ const ADMIN_ONLY_PAGES = new Set(["users", "new-user", "edit-user", "audit"])
 const canOpenPage = (page: string, role: string | null | undefined) =>
   !ADMIN_ONLY_PAGES.has(page) || (page === "audit" ? Permissions.viewAuditLog(role) : Permissions.manageUsers(role))
 
+/** Écrans de création : les rouvrir depuis eux-mêmes (« Nouvelle facture ») repart d'un formulaire vierge. */
+const CREATION_PAGES = new Set(["new-invoice", "new-quote", "new-user"])
+
+/** Oublie un brouillon préparé par l'assistant dont l'ouverture vient d'être refusée. */
+function discardCopilotPrefill() {
+  const win = window as unknown as Record<string, unknown>
+  delete win.__facturierCopilotInvoicePrefill
+  delete win.__facturierCopilotQuotePrefill
+}
+
 interface ProtectedAppShellProps {
   initialUser: UserResponse
 }
@@ -153,7 +166,13 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
 
   const [currentPage, setCurrentPage] = React.useState("dashboard")
   const [editingId, setEditingId] = React.useState<string | null>(null)
-  const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false)
+  // Change à chaque ouverture d'écran : fait repartir un éditeur à zéro.
+  const [visit, setVisit] = React.useState(0)
+  // Fenêtre étroite : le menu se replie de lui-même, sinon les listes perdent la colonne des montants. Le choix fait
+  // à la main l'emporte, jusqu'au prochain changement de taille de fenêtre.
+  const isNarrowWindow = useNarrowWindow(1280)
+  const [sidebarChoice, setSidebarChoice] = React.useState<{ narrow: boolean; collapsed: boolean } | null>(null)
+  const sidebarCollapsed = sidebarChoice?.narrow === isNarrowWindow ? sidebarChoice.collapsed : isNarrowWindow
   const [commandOpen, setCommandOpen] = React.useState(false)
   const [copilotOpen, setCopilotOpen] = React.useState(false)
   const [passwordDialogOpen, setPasswordDialogOpen] = React.useState(false)
@@ -195,16 +214,25 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
       React.startTransition(() => {
         setEditingId(options?.editingId ?? null)
         setCurrentPage(page)
+        setVisit((n) => n + 1)
       })
     },
     [effectiveUser?.role]
   )
 
+  // Menu, Ctrl+K, notifications et assistant passent tous ici : une saisie en cours demande confirmation (ADR-0106).
   const handlePageChange = React.useCallback(
     (page: string) => {
-      navigateTo(page, { editingId: null })
+      if (page === currentPage && !CREATION_PAGES.has(page)) return
+      requestNavigation(
+        () => navigateTo(page, { editingId: null }),
+        () => {
+          clearPendingCommandNavigation()
+          discardCopilotPrefill()
+        }
+      )
     },
-    [navigateTo]
+    [navigateTo, currentPage]
   )
 
   const renderPage = React.useCallback(() => {
@@ -226,7 +254,7 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
       case "new-user":
         return (
           <UserEditor
-            key={`user-editor-new-${editingId || "new"}`}
+            key={`user-editor-new-${visit}`}
             onBack={() => navigateTo("users", { editingId: null })}
             editingId={null}
           />
@@ -249,7 +277,7 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
       case "edit-quote":
         return (
           <QuoteEditor
-            key={`quote-editor-${currentPage}-${editingId || "new"}`}
+            key={`quote-editor-${editingId || `new-${visit}`}`}
             onBack={() => navigateTo("quotes", { editingId: null })}
             editingId={editingId}
           />
@@ -264,7 +292,7 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
       case "new-invoice":
         return (
           <InvoiceEditor
-            key={`invoice-editor-new-${editingId || "new"}`}
+            key={`invoice-editor-new-${visit}`}
             onBack={() => navigateTo("invoices", { editingId: null })}
             editingId={null}
           />
@@ -296,13 +324,13 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
       default:
         return <Dashboard onNavigate={handlePageChange} user={effectiveUser} />
     }
-  }, [currentPage, handlePageChange, navigateTo, editingId, effectiveUser])
+  }, [currentPage, handlePageChange, navigateTo, editingId, visit, effectiveUser])
 
   // Audit 24/12 : titre de fenêtre par section. Sans lui, l'annonceur de navigation des lecteurs d'écran
   // répétait « Bienvenue » (titre de l'écran de connexion) sur toutes les pages de l'application.
   React.useEffect(() => {
-    const label = navItems.find((item) => item.id === currentPage)?.label
-    document.title = label ? `${label} — Facturier` : "Facturier — Gestion & Facturation"
+    const label = getPageTitle(currentPage)
+    document.title = label ? `${label} — Facturier` : "Facturier"
   }, [currentPage])
 
   return (
@@ -320,7 +348,7 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
         currentPage={currentPage}
         onPageChange={handlePageChange}
         collapsed={sidebarCollapsed}
-        onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
+        onToggle={() => setSidebarChoice({ narrow: isNarrowWindow, collapsed: !sidebarCollapsed })}
         user={effectiveUser}
       />
       {/* Top Bar */}

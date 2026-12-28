@@ -1,51 +1,46 @@
 "use client"
 
 import * as React from "react"
-import { Plus, DownloadCloud, ShieldAlert, Tag, ArrowUpDown, RotateCcw, Layers, Search } from "lucide-react"
+import { ArrowUpDown, DownloadCloud, Layers, Plus, ShieldAlert, Tag } from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
-import { Input } from "@workspace/ui/components/input"
-import { ViewFormatSelector } from "@workspace/ui/components/view-format-selector"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select"
 import { useStore, type Service } from "@/lib/store"
 import { useShallow } from "zustand/react/shallow"
 import { toast } from "sonner"
-import { formatCurrency, cn } from "@/lib/utils"
+import { formatCurrency } from "@/lib/utils"
 import { DataExportModal } from "@/components/features/export/DataExportModal"
-import { Pagination } from "@workspace/ui/components/pagination-custom"
 import { createService, updateService as updateServiceAction, deleteService } from "@/app/actions/service.actions"
 import { PageHeader } from "@/components/features/common/PageHeader"
-import { SearchBar } from "@workspace/ui/components/search-bar"
+import { FilterSelect, ListPanel, ListToolbar } from "@/components/features/common/ListPanel"
 import { Alert, AlertDescription } from "@workspace/ui/components/alert"
-import { ServiceFormDialog, type ServiceFormData } from "./services/ServiceFormDialog"
+import {
+  EMPTY_SERVICE_FORM,
+  ServiceFormDialog,
+  toServiceCreatePayload,
+  toServiceUpdatePayload,
+  type ServiceFormData,
+} from "./services/ServiceFormDialog"
 import { ServiceDeleteDialog } from "./services/ServiceDeleteDialog"
 import { ServiceDetailsDialog } from "./services/ServiceDetailsDialog"
-import { ServiceViews } from "./services/ServiceViews"
+import { ServiceViews, getServiceStockLabel, isTrackedService } from "./services/ServiceViews"
 import { CreationSuccessModal } from "@/components/features/common/CreationSuccessModal"
 import { useCommandFilter } from "@/lib/command-navigation"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
 import { useRevealCreated } from "@/hooks/use-reveal-created"
 import { Permissions } from "@/lib/permissions"
+import { compareText, matchesSearch } from "@/lib/utils/text"
+import { describeActionError, fieldErrorsOf, type FieldErrors } from "@/lib/utils/action-error"
 
 type ServiceTypeFilter = "all" | "physical" | "intellectual"
-type ServiceSortOption = "default" | "alpha_asc" | "alpha_desc" | "price_desc" | "price_asc"
+type ServiceSortOption = "alpha_asc" | "alpha_desc" | "price_desc" | "price_asc"
 
-const INITIAL_SERVICE_FORM: ServiceFormData = {
-  name: "",
-  description: "",
-  category: "Prestation de services",
-  unitPrice: 0,
-  trackStock: 0,
-  stockItemName: "",
-  stockQuantity: 0,
-  minStockAlert: 5,
-  unit: "Unité",
-}
+const SORT_OPTIONS = [
+  { value: "alpha_asc", label: "Alphabétique (A-Z)" },
+  { value: "alpha_desc", label: "Alphabétique (Z-A)" },
+  { value: "price_desc", label: "Prix décroissant" },
+  { value: "price_asc", label: "Prix croissant" },
+]
+
+const categoryOf = (service: Service) => (service.category || "").trim() || "Non classé"
 
 export function ServicesPage() {
   const {
@@ -68,130 +63,86 @@ export function ServicesPage() {
     }))
   )
 
+  const canManage = Permissions.manageCatalog(user?.role)
   const [searchQuery, setSearchQuery] = React.useState("")
   const debouncedSearch = useDebouncedValue(searchQuery, 200)
-  useCommandFilter("services", setSearchQuery)
   const [typeFilter, setTypeFilter] = React.useState<ServiceTypeFilter>("all")
   const [categoryFilter, setCategoryFilter] = React.useState<string>("all")
-  const [sortBy, setSortBy] = React.useState<ServiceSortOption>("default")
+  const [sortBy, setSortBy] = React.useState<ServiceSortOption>("alpha_asc")
   const [currentPage, setCurrentPage] = React.useState(1)
-  const currentFormat = viewFormat.services || "table"
   const itemsPerPage = 9
 
   const [isDialogOpen, setIsDialogOpen] = React.useState(false)
   const [editingService, setEditingService] = React.useState<Service | null>(null)
-  const [serviceToDeleteId, setServiceToDeleteId] = React.useState<string | null>(null)
-  const [selectedService, setSelectedService] = React.useState<Service | null>(null)
-  const [isDetailsDialogOpen, setIsDetailsDialogOpen] = React.useState(false)
+  const [serviceToDelete, setServiceToDelete] = React.useState<Service | null>(null)
+  const [selectedServiceId, setSelectedServiceId] = React.useState<string | null>(null)
   const [isExportModalOpen, setIsExportModalOpen] = React.useState(false)
   const [isSubmitting, setIsSubmitting] = React.useState(false)
   const submitLockRef = React.useRef(false)
-  const [successModalData, setSuccessModalData] = React.useState<import("@/lib/store").Service | null>(null)
-  const [successModalOpen, setSuccessModalOpen] = React.useState(false)
-  const [formData, setFormData] = React.useState<ServiceFormData>(INITIAL_SERVICE_FORM)
+  const [createdService, setCreatedService] = React.useState<Service | null>(null)
+  const [formData, setFormData] = React.useState<ServiceFormData>(EMPTY_SERVICE_FORM)
 
-  const serviceCounts = React.useMemo(() => {
-    let total = 0
-    let physical = 0
-    let intellectual = 0
-    const allCategoriesMap = new Map<string, number>()
-    const physicalCategoriesMap = new Map<string, number>()
-    const intellectualCategoriesMap = new Map<string, number>()
+  const resetFilters = React.useCallback(() => {
+    setSearchQuery("")
+    setTypeFilter("all")
+    setCategoryFilter("all")
+    setCurrentPage(1)
+  }, [])
+  const handleOpenCreate = () => {
+    setEditingService(null)
+    setFormData(EMPTY_SERVICE_FORM)
+    setIsDialogOpen(true)
+  }
+  useCommandFilter("services", {
+    setSearchQuery,
+    resetFilters,
+    onCreate: () => canManage && handleOpenCreate(),
+  })
+  const isFiltered = searchQuery.trim() !== "" || typeFilter !== "all" || categoryFilter !== "all"
+  // La fiche suit la liste : après une modification ou une synchronisation, elle montre les valeurs à jour.
+  const selectedService = selectedServiceId ? services.find((s) => s.id === selectedServiceId) ?? null : null
 
-    for (const s of services) {
-      if ((s as any).deletedAt) continue
-      total++
-      const isPhysical = Number(s.trackStock) === 1
-      if (isPhysical) physical++
-      else intellectual++
-
-      const cat = (s.category || "Non classé").trim()
-      allCategoriesMap.set(cat, (allCategoriesMap.get(cat) || 0) + 1)
-      if (isPhysical) {
-        physicalCategoriesMap.set(cat, (physicalCategoriesMap.get(cat) || 0) + 1)
-      } else {
-        intellectualCategoriesMap.set(cat, (intellectualCategoriesMap.get(cat) || 0) + 1)
-      }
-    }
-
-    const sortedCategoryNames = Array.from(allCategoriesMap.keys()).sort((a, b) =>
-      a.localeCompare(b, "fr", { sensitivity: "base" })
-    )
-
+  // Chaque liste déroulante compte ce que son choix afficherait, l'autre filtre restant en place.
+  const { typeOptions, categoryOptions } = React.useMemo(() => {
+    const active = services.filter((s) => !s.deletedAt)
+    const inCategory = active.filter((s) => categoryFilter === "all" || categoryOf(s) === categoryFilter)
+    const physical = inCategory.filter(isTrackedService).length
+    const inType = active.filter((s) => typeFilter === "all" || (typeFilter === "physical") === isTrackedService(s))
+    const byCategory = new Map<string, number>()
+    for (const s of inType) byCategory.set(categoryOf(s), (byCategory.get(categoryOf(s)) || 0) + 1)
+    if (categoryFilter !== "all" && !byCategory.has(categoryFilter)) byCategory.set(categoryFilter, 0)
     return {
-      total,
-      physical,
-      intellectual,
-      sortedCategoryNames,
-      allCategoriesMap,
-      physicalCategoriesMap,
-      intellectualCategoriesMap,
+      typeOptions: [
+        { value: "all", label: "Tous les types", count: inCategory.length },
+        { value: "physical", label: "Articles en stock", count: physical },
+        { value: "intellectual", label: "Prestations", count: inCategory.length - physical },
+      ],
+      categoryOptions: [
+        { value: "all", label: "Toutes les catégories", count: inType.length },
+        ...Array.from(byCategory.entries())
+          .sort(([a], [b]) => compareText(a, b))
+          .map(([name, count]) => ({ value: name, label: name, count })),
+      ],
     }
-  }, [services])
-
-  const typeMatchedCount =
-    typeFilter === "physical"
-      ? serviceCounts.physical
-      : typeFilter === "intellectual"
-      ? serviceCounts.intellectual
-      : serviceCounts.total
-
-  const availableCategories = React.useMemo(() => {
-    const activeMap =
-      typeFilter === "physical"
-        ? serviceCounts.physicalCategoriesMap
-        : typeFilter === "intellectual"
-        ? serviceCounts.intellectualCategoriesMap
-        : serviceCounts.allCategoriesMap
-
-    return serviceCounts.sortedCategoryNames.map((catName) => [
-      catName,
-      activeMap.get(catName) || 0,
-    ] as const)
-  }, [serviceCounts, typeFilter])
+  }, [services, typeFilter, categoryFilter])
 
   const filteredServices = React.useMemo(() => {
-    const q = debouncedSearch.toLowerCase().trim()
     const filtered = services.filter((s) => {
-      if ((s as any).deletedAt) return false
-      if (typeFilter === "physical" && Number(s.trackStock) !== 1) return false
-      if (typeFilter === "intellectual" && Number(s.trackStock) === 1) return false
-      if (categoryFilter !== "all" && (s.category || "Non classé").trim() !== categoryFilter) {
-        return false
-      }
-      if (!q) return true
-      return (
-        s.name.toLowerCase().includes(q) ||
-        (s.category ?? "").toLowerCase().includes(q) ||
-        (s.description ?? "").toLowerCase().includes(q) ||
-        (s.stockItemName ?? "").toLowerCase().includes(q)
-      )
+      if (s.deletedAt) return false
+      if (typeFilter !== "all" && (typeFilter === "physical") !== isTrackedService(s)) return false
+      if (categoryFilter !== "all" && categoryOf(s) !== categoryFilter) return false
+      return matchesSearch(debouncedSearch, s.name, s.category, s.description, s.stockItemName)
     })
-
-    if (sortBy === "default") return filtered
-
-    return [...filtered].sort((a, b) => {
+    return filtered.sort((a, b) => {
       if (sortBy === "price_desc") return (Number(b.unitPrice) || 0) - (Number(a.unitPrice) || 0)
       if (sortBy === "price_asc") return (Number(a.unitPrice) || 0) - (Number(b.unitPrice) || 0)
-      if (sortBy === "alpha_desc") {
-        return (b.name || "").localeCompare(a.name || "", "fr", { sensitivity: "base" })
-      }
-      return (a.name || "").localeCompare(b.name || "", "fr", { sensitivity: "base" })
+      return sortBy === "alpha_desc" ? compareText(b.name, a.name) : compareText(a.name, b.name)
     })
   }, [services, debouncedSearch, typeFilter, categoryFilter, sortBy])
 
   const totalPages = Math.ceil(filteredServices.length / itemsPerPage) || 1
-  const safePage = Math.min(currentPage, Math.max(1, totalPages))
-  const paginatedServices = filteredServices.slice(
-    (safePage - 1) * itemsPerPage,
-    safePage * itemsPerPage
-  )
-
-  React.useEffect(() => {
-    if (currentPage > totalPages && totalPages > 0) {
-      setCurrentPage(Math.max(1, totalPages));
-    }
-  }, [currentPage, totalPages])
+  const safePage = Math.min(currentPage, totalPages)
+  const paginatedServices = filteredServices.slice((safePage - 1) * itemsPerPage, safePage * itemsPerPage)
 
   React.useEffect(() => {
     setCurrentPage(1)
@@ -200,437 +151,247 @@ export function ServicesPage() {
   // M08-024 : après création, afficher la page qui contient le nouveau service.
   const revealCreated = useRevealCreated(filteredServices, itemsPerPage, setCurrentPage, debouncedSearch === searchQuery)
 
-  const handleOpenCreate = () => {
-    setEditingService(null)
-    setFormData(INITIAL_SERVICE_FORM)
-    setIsDialogOpen(true)
-  }
-
   const handleOpenEdit = (service: Service) => {
     setEditingService(service)
     setFormData({
       name: service.name || "",
       description: service.description || "",
-      category: (service.category && service.category.trim()) || "Prestation de services",
-      unitPrice: Number.isFinite(Number(service.unitPrice)) ? Math.round(Number(service.unitPrice)) : 0,
-      trackStock: Boolean(service.trackStock) ? 1 : 0,
+      category: (service.category || "").trim(),
+      unitPrice: Math.round(Number(service.unitPrice) || 0),
+      trackStock: isTrackedService(service) ? 1 : 0,
       stockItemName: service.stockItemName || "",
-      stockQuantity: Number.isFinite(Number(service.stockQuantity)) ? Number(service.stockQuantity) : 0,
-      minStockAlert: Number.isFinite(Number(service.minStockAlert)) ? Number(service.minStockAlert) : 5,
-      unit: (service.unit && service.unit.trim()) || "Unité",
+      stockQuantity: Number(service.stockQuantity) || 0,
+      minStockAlert: Number.isFinite(Number(service.minStockAlert ?? 5)) ? Number(service.minStockAlert ?? 5) : 5,
+      unit: (service.unit || "").trim() || "Unité",
     })
     setIsDialogOpen(true)
   }
 
-  const handleOpenDetails = (service: Service) => {
-    setSelectedService(service)
-    setIsDetailsDialogOpen(true)
-  }
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (isSubmitting || submitLockRef.current) return
-
-    if (!formData.name.trim()) {
-      toast.error("Le nom du service est requis.")
-      return
-    }
-
-    const price = Math.round(Number(formData.unitPrice))
-    if (!Number.isFinite(price) || price < 0) {
-      toast.error("Le prix unitaire doit être un nombre positif ou nul.")
-      return
-    }
-
-    const validatedData = { ...formData, unitPrice: price }
+  /** Une seule écriture à la fois : un double clic ne crée pas deux services. */
+  const runLocked = async (failure: string, work: () => Promise<boolean>): Promise<boolean> => {
+    if (submitLockRef.current) return false
     submitLockRef.current = true
-
-    if (editingService) {
-      const originalService = services.find((s) => s.id === editingService.id)
-
-      setIsSubmitting(true)
-      try {
-        const response = await updateServiceAction(editingService.id, validatedData)
-        if (!response.success) {
-          if (response.error === "Forbidden") {
-            toast.error("Action refusée : Ce service est protégé ou vous manquez de droits.")
-            return
-          }
-          throw new Error(response.error)
-        }
-
-        const normalizedUpdated: Service = {
-          ...(response.data as any),
-          trackStock: Boolean(response.data.trackStock) ? 1 : 0,
-        }
-        updateService(editingService.id, normalizedUpdated)
-        if (selectedService?.id === editingService.id) {
-          setSelectedService(normalizedUpdated)
-        }
-        void useStore.getState?.()?.refreshStockData?.(true)
-        setIsDialogOpen(false)
-        setEditingService(null)
-        toast.success("Service mis à jour")
-      } catch (error) {
-        if (originalService) updateService(editingService.id, originalService)
-        const msg = error instanceof Error ? error.message : "Erreur inconnue"
-        toast.error(`Échec de la modification : ${msg}`)
-      } finally {
-        setIsSubmitting(false)
-        submitLockRef.current = false
-      }
-    } else {
-      const tempId = crypto.randomUUID()
-      const serviceToCreate: Service = {
-        id: tempId,
-        name: validatedData.name.trim(),
-        description: validatedData.description?.trim() || "",
-        category: validatedData.category,
-        unitPrice: validatedData.unitPrice,
-        trackStock: validatedData.trackStock || 0,
-        stockItemName: validatedData.stockItemName?.trim() || null,
-        stockQuantity: validatedData.stockQuantity || 0,
-        minStockAlert: validatedData.minStockAlert || 5,
-        unit: validatedData.unit || "Unité",
-      }
-
-      setIsSubmitting(true)
-      try {
-        const response = await createService(serviceToCreate)
-        if (!response.success) {
-          if (response.error === "Forbidden") {
-            toast.error("Action refusée : Ce service est protégé ou vous manquez de droits.")
-            return
-          }
-          throw new Error(response.error)
-        }
-
-        addService(response.data as Service)
-        void useStore.getState?.()?.refreshStockData?.(true)
-        // M08-024 : lever ce qui masquerait le nouveau service, puis afficher sa page.
-        const created = response.data as Service
-        const createdIsPhysical = Number(created.trackStock) === 1
-        if (searchQuery.trim() !== "") setSearchQuery("")
-        if ((typeFilter === "physical" && !createdIsPhysical) || (typeFilter === "intellectual" && createdIsPhysical)) {
-          setTypeFilter("all")
-        }
-        if (categoryFilter !== "all" && (created.category || "Non classé").trim() !== categoryFilter) {
-          setCategoryFilter("all")
-        }
-        revealCreated(created.id)
-        setIsDialogOpen(false)
-        setFormData(INITIAL_SERVICE_FORM)
-        setSuccessModalData(response.data as Service)
-        setSuccessModalOpen(true)
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : "Erreur inconnue"
-        toast.error(`Échec de l'ajout : ${msg}`)
-      } finally {
-        setIsSubmitting(false)
-        submitLockRef.current = false
-      }
-    }
-  }
-
-  const handleDelete = async (id: string) => {
-    if (isSubmitting) return
-
-    const serviceToRestore = services.find((s) => s.id === id)
-    removeService(id)
-    toast.success("Service supprimé")
-    setServiceToDeleteId(null)
-
     setIsSubmitting(true)
     try {
-      const response = await deleteService(id)
-      if (!response.success) {
-        if (response.error === "Forbidden") {
-          if (serviceToRestore) addService(serviceToRestore)
-          toast.error("Action refusée : Ce service est protégé ou vous manquez de droits.")
-          return
-        }
-        throw new Error(response.error)
-      }
-      void useStore.getState?.()?.refreshStockData?.(true)
-    } catch (error) {
-      if (serviceToRestore) addService(serviceToRestore)
-      const msg = error instanceof Error ? error.message : "Erreur inconnue"
-      toast.error(`Échec de la suppression : ${msg}. Restauration effectuée.`)
+      return await work()
+    } catch {
+      toast.error(failure)
+      return false
     } finally {
+      submitLockRef.current = false
       setIsSubmitting(false)
     }
   }
 
+  const refreshStock = () => void useStore.getState?.()?.refreshStockData?.(true)
+
+  const handleSubmit = async () => {
+    let rejected: FieldErrors = {}
+    if (editingService) {
+      const failure = "Les modifications n'ont pas pu être enregistrées."
+      await runLocked(failure, async () => {
+        const response = await updateServiceAction(editingService.id, toServiceUpdatePayload(formData))
+        if (!response.success) {
+          rejected = fieldErrorsOf(response)
+          toast.error(describeActionError(response, failure))
+          return false
+        }
+        updateService(editingService.id, response.data as Service)
+        refreshStock()
+        setIsDialogOpen(false)
+        toast.success(`Service « ${response.data.name} » mis à jour.`)
+        return true
+      })
+      return rejected
+    }
+
+    const failure = "Le service n'a pas pu être ajouté."
+    await runLocked(failure, async () => {
+      const response = await createService(toServiceCreatePayload(formData))
+      if (!response.success) {
+        rejected = fieldErrorsOf(response)
+        toast.error(describeActionError(response, failure))
+        return false
+      }
+      const created = response.data as Service
+      addService(created)
+      refreshStock()
+      // M08-024 : lever ce qui masquerait le nouveau service, puis afficher sa page.
+      if (searchQuery.trim() !== "") setSearchQuery("")
+      if (typeFilter !== "all" && (typeFilter === "physical") !== isTrackedService(created)) setTypeFilter("all")
+      if (categoryFilter !== "all" && categoryOf(created) !== categoryFilter) setCategoryFilter("all")
+      revealCreated(created.id)
+      setIsDialogOpen(false)
+      setCreatedService(created)
+      return true
+    })
+    return rejected
+  }
+
+  const handleDelete = (id: string): Promise<boolean> => {
+    const failure = "Le service n'a pas pu être supprimé."
+    return runLocked(failure, async () => {
+      const name = services.find((s) => s.id === id)?.name
+      const response = await deleteService(id)
+      if (!response.success) {
+        toast.error(describeActionError(response, failure))
+        return false
+      }
+      removeService(id)
+      refreshStock()
+      toast.success(name ? `Service « ${name} » supprimé.` : "Service supprimé.")
+      return true
+    })
+  }
+
+  if (!isDataLoaded) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 min-h-[400px]" role="status">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mb-4"></div>
+        <p className="text-muted-foreground font-medium">Chargement des services…</p>
+      </div>
+    )
+  }
+
   return (
-    <>
-      {!isDataLoaded ? (
-        <div className="flex-1 flex items-center justify-center">
-          <div className="flex flex-col items-center gap-3">
-            <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />
-            <p className="text-sm text-muted-foreground font-medium">Chargement des services...</p>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-col h-full overflow-hidden gap-4">
-          <div className="shrink-0 bg-background z-10 space-y-3">
-            {!Permissions.manageCatalog(user?.role) && (
-              <Alert
-                variant="default"
-                className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/20 dark:text-amber-400 dark:border-amber-900/50"
-              >
-                <ShieldAlert className="h-4 w-4" />
-                <AlertDescription className="font-medium">
-                  Vous êtes en mode lecture seule (Opérateur). Seul un Administrateur peut modifier ces paramètres.
-                </AlertDescription>
-              </Alert>
-            )}
+    <div className="flex flex-col h-full overflow-hidden gap-4">
+      <div className="shrink-0 bg-background z-10 space-y-3">
+        <PageHeader
+          title="Services"
+          description="Gérez les prestations et les articles proposés dans vos devis et factures"
+          actions={
+            <>
+              <Button variant="outline" onClick={() => setIsExportModalOpen(true)} className="gap-2 hidden sm:flex cursor-pointer">
+                <DownloadCloud className="w-4 h-4" /> Export Excel
+              </Button>
+              {canManage && (
+                <Button className="gap-2 cursor-pointer" onClick={handleOpenCreate}>
+                  <Plus className="w-4 h-4" />
+                  Nouveau service
+                </Button>
+              )}
+            </>
+          }
+        />
+        {!canManage && (
+          <Alert className="bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-900/50">
+            <ShieldAlert className="h-4 w-4" />
+            <AlertDescription className="font-medium text-current">
+              Consultation seule : seul un administrateur peut ajouter, modifier ou supprimer un service.
+            </AlertDescription>
+          </Alert>
+        )}
+      </div>
 
-            <PageHeader
-              title="Catalogue de Services"
-              description="Gérez les prestations et tarifs standards de votre entreprise"
-              actions={
-                <>
-                  <Button
-                    variant="outline"
-                    onClick={() => setIsExportModalOpen(true)}
-                    className="gap-2 hidden sm:flex cursor-pointer"
-                  >
-                    <DownloadCloud className="w-4 h-4" /> Export Excel
-                  </Button>
-                  {Permissions.manageCatalog(user?.role) && (
-                    <Button variant="primary-shadow" className="gap-2 cursor-pointer" onClick={handleOpenCreate}>
-                      <Plus className="w-4 h-4" />
-                      Nouveau service
-                    </Button>
-                  )}
-                </>
-              }
+      <ListPanel
+        toolbar={
+          <ListToolbar
+            searchPlaceholder="Rechercher (désignation, article, catégorie)..."
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            viewFormatKey="services"
+            isFiltered={isFiltered}
+            onReset={resetFilters}
+          >
+            <FilterSelect
+              label="Filtrer par nature"
+              icon={Layers}
+              className="w-[185px]"
+              value={typeFilter}
+              onValueChange={(value) => {
+                setTypeFilter(value as ServiceTypeFilter)
+                setCurrentPage(1)
+              }}
+              options={typeOptions}
             />
-          </div>
+            <FilterSelect
+              label="Filtrer par catégorie"
+              icon={Tag}
+              className="w-[220px]"
+              value={categoryFilter}
+              onValueChange={(value) => {
+                setCategoryFilter(value)
+                setCurrentPage(1)
+              }}
+              options={categoryOptions}
+            />
+            <FilterSelect
+              label="Trier les services"
+              icon={ArrowUpDown}
+              className="w-[185px]"
+              value={sortBy}
+              onValueChange={(value) => {
+                setSortBy(value as ServiceSortOption)
+                setCurrentPage(1)
+              }}
+              options={SORT_OPTIONS}
+            />
+          </ListToolbar>
+        }
+        pagination={{
+          currentPage: safePage,
+          totalPages,
+          onPageChange: setCurrentPage,
+          totalItems: filteredServices.length,
+          itemLabel: ["service", "services"],
+        }}
+      >
+        <ServiceViews
+          services={paginatedServices}
+          viewFormat={viewFormat.services || "table"}
+          user={user}
+          isFiltered={isFiltered}
+          onResetFilters={resetFilters}
+          onViewDetails={(service) => setSelectedServiceId(service.id)}
+          onEdit={handleOpenEdit}
+          onDelete={setServiceToDelete}
+          onOpenCreate={handleOpenCreate}
+        />
+      </ListPanel>
 
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden pb-1">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col flex-1 min-h-0 overflow-hidden">
-              <div className="p-3.5 sm:p-4 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
-                <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 w-full">
-                  <div className="relative flex-1 min-w-[240px]">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                    <Input
-                      placeholder="Rechercher un service, équipement, catégorie..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="pl-9 bg-slate-50/70 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-700 focus:bg-white dark:focus:bg-slate-900 text-foreground h-10 rounded-xl"
-                    />
-                  </div>
+      <ServiceFormDialog
+        isOpen={isDialogOpen}
+        onOpenChange={setIsDialogOpen}
+        isEdit={editingService !== null}
+        formData={formData}
+        onChange={setFormData}
+        onSubmit={handleSubmit}
+        isSubmitting={isSubmitting}
+      />
 
-                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                    <Select
-                      value={typeFilter}
-                      onValueChange={(value) => {
-                        setTypeFilter(value as ServiceTypeFilter)
-                        setCurrentPage(1)
-                      }}
-                    >
-                      <SelectTrigger
-                        aria-label="Filtrer par nature"
-                        className="w-full sm:w-[210px] h-10 rounded-xl bg-card border-border text-xs font-medium"
-                      >
-                        <div className="flex items-center gap-2 truncate">
-                          <Layers className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                          <SelectValue placeholder="Tous les types" />
-                        </div>
-                      </SelectTrigger>
-                      <SelectContent className="bg-card border-border">
-                        <SelectItem value="all" className="text-xs font-medium">
-                          Tous les types ({serviceCounts.total})
-                        </SelectItem>
-                        <SelectItem value="physical" className="text-xs">
-                          Équipements en stock ({serviceCounts.physical})
-                        </SelectItem>
-                        <SelectItem value="intellectual" className="text-xs">
-                          Prestations &amp; Forfaits ({serviceCounts.intellectual})
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
+      <ServiceDeleteDialog
+        service={serviceToDelete}
+        onOpenChange={(open) => !open && setServiceToDelete(null)}
+        onConfirm={handleDelete}
+      />
 
-                    <Select
-                      value={categoryFilter}
-                      onValueChange={(value) => {
-                        setCategoryFilter(value)
-                        setCurrentPage(1)
-                      }}
-                    >
-                      <SelectTrigger
-                        aria-label="Filtrer par catégorie"
-                        className="w-full sm:w-[220px] h-10 rounded-xl bg-card border-border text-xs font-medium"
-                      >
-                        <div className="flex items-center gap-2 truncate">
-                          <Tag className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                          <SelectValue placeholder="Toutes les catégories" />
-                        </div>
-                      </SelectTrigger>
-                      <SelectContent className="bg-card border-border max-h-[280px]">
-                        <SelectItem value="all" className="text-xs font-medium">
-                          Toutes les catégories ({typeMatchedCount})
-                        </SelectItem>
-                        {availableCategories.map(([catName, count]) => (
-                          <SelectItem key={catName} value={catName} className="text-xs">
-                            {catName} ({count})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+      <ServiceDetailsDialog
+        isOpen={selectedService !== null}
+        onOpenChange={(open) => !open && setSelectedServiceId(null)}
+        service={selectedService}
+        user={user}
+        onEdit={handleOpenEdit}
+      />
 
-                    <Select
-                      value={sortBy}
-                      onValueChange={(value) => {
-                        setSortBy(value as ServiceSortOption)
-                        setCurrentPage(1)
-                      }}
-                    >
-                      <SelectTrigger
-                        aria-label="Trier les services"
-                        className="w-full sm:w-[170px] h-10 rounded-xl bg-card border-border text-xs font-medium"
-                      >
-                        <div className="flex items-center gap-2 truncate">
-                          <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                          <SelectValue placeholder="Trier par..." />
-                        </div>
-                      </SelectTrigger>
-                      <SelectContent className="bg-card border-border">
-                        <SelectItem value="default" className="text-xs font-medium">
-                          Ordre par défaut
-                        </SelectItem>
-                        <SelectItem value="alpha_asc" className="text-xs">
-                          Alphabétique (A-Z)
-                        </SelectItem>
-                        <SelectItem value="alpha_desc" className="text-xs">
-                          Alphabétique (Z-A)
-                        </SelectItem>
-                        <SelectItem value="price_desc" className="text-xs">
-                          Prix décroissant
-                        </SelectItem>
-                        <SelectItem value="price_asc" className="text-xs">
-                          Prix croissant
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
+      <CreationSuccessModal
+        isOpen={createdService !== null}
+        onOpenChange={(open) => !open && setCreatedService(null)}
+        title="Service ajouté"
+        subtitle={`${createdService?.name || "Le service"} peut maintenant être choisi dans vos devis et factures.`}
+        details={[
+          { label: "Désignation", value: createdService?.name || "—" },
+          { label: "Catégorie", value: createdService?.category || "—" },
+          { label: "Stock", value: createdService ? getServiceStockLabel(createdService) ?? "Sans suivi" : "—" },
+          { label: "Prix unitaire HT", value: formatCurrency(createdService?.unitPrice || 0), isAmount: true },
+        ]}
+        onClose={() => setCreatedService(null)}
+      />
 
-                    {(searchQuery || typeFilter !== "all" || categoryFilter !== "all" || sortBy !== "default") && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setSearchQuery("")
-                          setTypeFilter("all")
-                          setCategoryFilter("all")
-                          setSortBy("default")
-                          setCurrentPage(1)
-                        }}
-                        className="h-10 px-2.5 text-xs text-muted-foreground hover:text-foreground gap-1.5 cursor-pointer rounded-xl"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        Réinitialiser
-                      </Button>
-                    )}
-
-                    <div className="text-xs text-muted-foreground whitespace-nowrap font-medium hidden lg:block">
-                      {filteredServices.length} service(s)
-                    </div>
-
-                    <ViewFormatSelector
-                      currentFormat={viewFormat.services || "table"}
-                      onFormatChange={(format) => useStore.getState().setViewFormat("services", format)}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                <ServiceViews
-                  services={paginatedServices}
-                  viewFormat={viewFormat.services || "table"}
-                  user={user}
-                  searchQuery={searchQuery}
-                  onViewDetails={handleOpenDetails}
-                  onEdit={handleOpenEdit}
-                  onDelete={(id) => setServiceToDeleteId(id)}
-                  onOpenCreate={handleOpenCreate}
-                />
-              </div>
-
-              <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40 shrink-0 flex items-center justify-between">
-                <Pagination
-                  currentPage={safePage}
-                  totalPages={totalPages}
-                  onPageChange={setCurrentPage}
-                />
-              </div>
-            </div>
-          </div>
-
-          <ServiceFormDialog
-            key={isDialogOpen ? (editingService?.id || "new-service") : "closed-service"}
-            isOpen={isDialogOpen}
-            onOpenChange={(open) => {
-              setIsDialogOpen(open)
-              if (!open) setEditingService(null)
-            }}
-            isEdit={editingService !== null}
-            formData={formData}
-            onChange={setFormData}
-            onSubmit={handleSubmit}
-            isSubmitting={isSubmitting}
-          />
-
-          <ServiceDeleteDialog
-            serviceId={serviceToDeleteId}
-            onOpenChange={(open) => !open && setServiceToDeleteId(null)}
-            onConfirm={handleDelete}
-            isSubmitting={isSubmitting}
-          />
-
-          <ServiceDetailsDialog
-            isOpen={isDetailsDialogOpen}
-            onOpenChange={setIsDetailsDialogOpen}
-            service={selectedService}
-            user={user}
-            onEdit={(service) => {
-              setIsDetailsDialogOpen(false)
-              handleOpenEdit(service)
-            }}
-          />
-
-          <CreationSuccessModal
-            isOpen={successModalOpen}
-            onOpenChange={setSuccessModalOpen}
-            title="Service ajouté avec succès"
-            subtitle={`La prestation ${successModalData?.name || "ce service"} a été enregistrée au catalogue.`}
-            details={[
-              { label: "Désignation", value: successModalData?.name || "—" },
-              { label: "Catégorie", value: successModalData?.category || "—" },
-              { label: "Tarif Standard", value: formatCurrency(successModalData?.unitPrice || 0), isAmount: true },
-              {
-                label: "Suivi de stock",
-                value: successModalData?.trackStock
-                  ? `Actif (${successModalData.stockQuantity || 0} ${successModalData.unit || "unités"})`
-                  : "Désactivé",
-              },
-            ]}
-            onClose={() => {
-              setSuccessModalOpen(false)
-              setSuccessModalData(null)
-            }}
-          />
-
-          <DataExportModal
-            open={isExportModalOpen}
-            onOpenChange={setIsExportModalOpen}
-            defaultScope="services"
-            initialEntity="services"
-          />
-        </div>
-      )}
-    </>
+      <DataExportModal
+        open={isExportModalOpen}
+        onOpenChange={setIsExportModalOpen}
+        defaultScope="services"
+      />
+    </div>
   )
 }

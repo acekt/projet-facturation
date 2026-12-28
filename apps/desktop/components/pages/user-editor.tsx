@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, User, Lock, Key } from "lucide-react";
+import { ArrowLeft, User, Lock } from "lucide-react";
 import { getUsers, createUser, updateUser as updateUserService } from "@/app/actions/user.actions";
 import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card";
 import { Button } from "@workspace/ui/components/button"
@@ -18,6 +18,41 @@ import { UserRoleSelector } from "@/components/editor/UserRoleSelector";
 import { PasswordStrengthIndicator } from "@/components/editor/PasswordStrengthIndicator";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
+import { FieldRow, focusFirstInvalid } from "@/components/features/common/FieldRow";
+import { PasswordInput } from "@/components/features/common/PasswordInput";
+import { UnsavedChangesDialog } from "@/components/features/common/UnsavedChangesDialog";
+import { describeActionError, fieldErrorsOf } from "@/lib/utils/action-error";
+import type { UserResponse } from "@/lib/types/api";
+
+type UserForm = {
+  name: string;
+  email: string;
+  phone: string;
+  role: "admin" | "user";
+  password: string;
+  force_password_change: boolean;
+  is_active: boolean;
+};
+
+const BLANK_USER_FORM: UserForm = {
+  name: "",
+  email: "",
+  phone: "",
+  role: "user",
+  password: "",
+  force_password_change: true,
+  is_active: true,
+};
+
+const toForm = (user: UserResponse): UserForm => ({
+  name: user.name || "",
+  email: user.email || "",
+  phone: user.phone || "",
+  role: user.role === "admin" ? "admin" : "user",
+  password: "",
+  force_password_change: Boolean(user.force_password_change),
+  is_active: Boolean(user.is_active),
+});
 
 interface UserEditorProps {
   onBack: () => void;
@@ -27,226 +62,164 @@ interface UserEditorProps {
 export function UserEditor({ onBack, editingId }: UserEditorProps) {
   const currentUser = useStore((s) => s.user);
   const setUsers = useStore((s) => s.setUsers);
-  const initialUserSnapshot = React.useMemo(() => {
-    if (!editingId) return null;
-    const cached = useStore.getState().users.find((u) => u.id === editingId);
-    if (!cached) return null;
-    return {
-      name: cached.name || "",
-      email: cached.email || "",
-      phone: cached.phone || "",
-      role: (cached.role === "admin" ? "admin" : "user") as "admin" | "user",
-      password: "",
-      force_password_change: Boolean(cached.force_password_change),
-      is_active: cached.is_active === 1 || Boolean((cached as any).is_active),
-    };
-  }, [editingId]);
+  const setCurrentUser = useStore((s) => s.setUser);
+  const isSelf = Boolean(editingId) && editingId === currentUser?.id;
+  const [initialForm] = React.useState<UserForm | null>(() => {
+    const cached = editingId ? useStore.getState().users.find((u) => u.id === editingId) : null;
+    return cached ? toForm(cached) : null;
+  });
 
-  const [isLoading, setIsLoading] = React.useState(Boolean(editingId && !initialUserSnapshot));
-  const [isSubmitting, startSubmitTransition] = React.useTransition();
+  const [isLoading, setIsLoading] = React.useState(Boolean(editingId && !initialForm));
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
   const submitLockRef = React.useRef(false);
-  const [successModalData, setSuccessModalData] = React.useState<any>(null);
-  const [showPassword, setShowPassword] = React.useState(false);
+  const [createdUser, setSuccessModalData] = React.useState<UserResponse | null>(null);
   const formRef = React.useRef<HTMLFormElement>(null);
 
-  const blankUserForm = {
-    name: "",
-    email: "",
-    phone: "",
-    role: "user" as "admin" | "user",
-    password: "",
-    force_password_change: true,
-    is_active: true,
-  };
-
-  const baselineRef = React.useRef(initialUserSnapshot || blankUserForm);
-
-  const [formData, setFormData] = React.useState(() => initialUserSnapshot || blankUserForm);
-
+  // `baseline` : valeurs enregistrées. Elle dit si la saisie a été modifiée, et suit la version relue au serveur.
+  const [{ data: formData, baseline }, setForm] = React.useState(() => ({
+    data: initialForm ?? BLANK_USER_FORM,
+    baseline: initialForm ?? BLANK_USER_FORM,
+  }));
   const [errors, setErrors] = React.useState<Record<string, string>>({});
+  const setField = <K extends keyof UserForm>(field: K, value: UserForm[K]) => {
+    setForm((prev) => ({ ...prev, data: { ...prev.data, [field]: value } }));
+    setErrors((prev) => {
+      if (!prev[field]) return prev;
+      const { [field]: _cleared, ...rest } = prev;
+      return rest;
+    });
+  };
 
   const onBackRef = React.useRef(onBack);
   onBackRef.current = onBack;
-  const loadedUserIdRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
-    if (!editingId) {
-      loadedUserIdRef.current = null;
-      return;
-    }
-    if (loadedUserIdRef.current === editingId) return;
-
+    if (!editingId) return;
     let isMounted = true;
-    const fetchUser = async () => {
-      try {
-        const res = await getUsers();
-        if (!isMounted) return;
-        if (res.success && res.data) {
-          loadedUserIdRef.current = editingId;
-          const user = res.data.find((u) => u.id === editingId);
-          if (user) {
-            const loadedSnapshot = {
-              name: user.name || "",
-              email: user.email || "",
-              phone: user.phone || "",
-              role: (user.role === "admin" ? "admin" : "user") as "admin" | "user",
-              password: "",
-              force_password_change: Boolean(user.force_password_change),
-              is_active: user.is_active === 1,
-            };
-            setFormData((prev) => {
-              if (prev === baselineRef.current) {
-                baselineRef.current = loadedSnapshot;
-                return loadedSnapshot;
-              }
-              baselineRef.current = loadedSnapshot;
-              return prev;
-            });
-          }
-        } else if (!initialUserSnapshot) {
-          toast.error(res.error || "Erreur lors du chargement de l'utilisateur");
-          onBackRef.current();
-        }
-      } catch {
-        if (isMounted && !initialUserSnapshot) {
-          toast.error("Erreur lors du chargement de l'utilisateur");
-          onBackRef.current();
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
-      }
+    const fail = (message: string) => {
+      if (!isMounted || initialForm) return;
+      toast.error(message);
+      onBackRef.current();
     };
 
-    fetchUser();
+    getUsers()
+      .then((res) => {
+        if (!isMounted) return;
+        if (!res.success || !res.data) {
+          fail(describeActionError(res, "L'utilisateur n'a pas pu être chargé."));
+          return;
+        }
+        const user = res.data.find((u) => u.id === editingId);
+        if (!user) {
+          fail("Cet utilisateur n'existe plus.");
+          return;
+        }
+        const next = toForm(user);
+        // Une saisie déjà commencée n'est jamais écrasée par la version relue.
+        setForm((prev) => (prev.data === prev.baseline ? { data: next, baseline: next } : { ...prev, baseline: next }));
+      })
+      .catch(() => fail("L'utilisateur n'a pas pu être chargé."))
+      .finally(() => { if (isMounted) setIsLoading(false); });
 
     return () => {
       isMounted = false;
     };
-  }, [editingId, initialUserSnapshot]);
+  }, [editingId, initialForm]);
 
-  const isDirty = React.useMemo(() => {
-    if (editingId) {
-      const b = baselineRef.current;
-      return (
-        formData.name !== b.name ||
-        formData.email !== b.email ||
-        formData.phone !== b.phone ||
-        formData.role !== b.role ||
-        formData.is_active !== b.is_active ||
-        formData.force_password_change !== b.force_password_change ||
-        Boolean(formData.password)
-      );
-    }
-    return !!(formData.name || formData.email || formData.password);
-  }, [editingId, formData]);
-
-  const { guardNavigation } = useUnsavedChangesGuard({ isDirty });
-
-  const handleBackSafe = () => {
-    guardNavigation(onBack);
-  };
+  const isDirty = !createdUser && (Object.keys(formData) as Array<keyof UserForm>).some((key) => formData[key] !== baseline[key]);
+  const unsavedGuard = useUnsavedChangesGuard({ isDirty });
+  const handleBackSafe = () => unsavedGuard.guardNavigation(onBack);
 
   useKeyboardShortcuts({
-    onSave: () => {
-      formRef.current?.requestSubmit();
-    },
+    onSave: () => formRef.current?.requestSubmit(),
     onEscape: handleBackSafe,
+    enabled: !createdUser && !isSubmitting,
   });
 
   const validateForm = () => {
-    const schema = editingId ? userUpdateSchema : userCreateSchema;
-    const dataToValidate = editingId
-      ? {
-          ...formData,
-          email: formData.email && formData.email !== "" ? formData.email : undefined,
-        }
-      : { ...formData, username: formData.email };
-
-    const result = schema.safeParse(dataToValidate);
+    const values = {
+      ...formData,
+      name: formData.name.trim(),
+      email: formData.email.trim(),
+      phone: formData.phone.trim(),
+    };
+    const result = editingId
+      ? userUpdateSchema.safeParse(values)
+      : userCreateSchema.safeParse({ ...values, username: values.email });
 
     if (!result.success) {
-      const newErrors: Record<string, string> = {};
-      result.error.errors.forEach((err) => {
-        if (err.path[0]) {
-          newErrors[err.path[0] as string] = err.message;
-        }
-      });
-      setErrors(newErrors);
-      const firstError = result.error.errors[0]?.message || "Veuillez corriger les erreurs du formulaire";
-      toast.error(firstError);
-      return false;
+      const nextErrors: Record<string, string> = {};
+      for (const issue of result.error.errors) {
+        // L'identifiant n'a pas de champ à lui : c'est l'adresse e-mail. Son erreur se range (et s'efface) avec elle.
+        const field = issue.path[0] === "username" ? "email" : String(issue.path[0] ?? "");
+        // Le premier message d'un champ est le plus utile (« requis » avant « trop court »).
+        if (field && !nextErrors[field]) nextErrors[field] = issue.message;
+      }
+      setErrors(nextErrors);
+      focusFirstInvalid(formRef.current);
+      return null;
     }
 
     setErrors({});
-    return true;
+    return values;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
+    const values = validateForm();
+    if (!values) return;
 
-    if (submitLockRef.current || isSubmitting) {
-      return;
-    }
-
-    if (!validateForm()) {
-      return;
-    }
-
+    const failure = editingId ? "L'utilisateur n'a pas pu être modifié." : "L'utilisateur n'a pas pu être créé.";
     submitLockRef.current = true;
-    startSubmitTransition(async () => {
-      try {
-        const payloadUpdate = {
-              name: formData.name,
-              ...(formData.email && formData.email !== "" ? { email: formData.email } : {}),
-              phone: formData.phone || null,
-              role: formData.role,
-              ...(formData.password && formData.password !== ""
-                ? { password: formData.password, force_password_change: true }
-                : {}),
-              is_active: formData.is_active,
-        };
-        const payloadCreate = {
-              username: formData.email,
-              name: formData.name,
-              email: formData.email,
-              phone: formData.phone || null,
-              role: formData.role,
-              password: formData.password,
-              force_password_change: formData.force_password_change,
-              is_active: formData.is_active,
-        };
+    setIsSubmitting(true);
+    try {
+      const password = values.password ? { password: values.password, force_password_change: !isSelf } : {};
+      const res = editingId
+        ? await updateUserService(editingId, {
+            name: values.name,
+            phone: values.phone,
+            role: values.role,
+            is_active: values.is_active,
+            ...password,
+          })
+        : await createUser({ ...values, username: values.email });
 
-        const res = editingId ? await updateUserService(editingId, payloadUpdate as any) : await createUser(payloadCreate as any);
-
-        if (res.success) {
-          const refreshed = await getUsers();
-          if (refreshed.success && refreshed.data) {
-            setUsers(refreshed.data);
-          }
-          if (!editingId) {
-            setSuccessModalData(res.data);
-          } else {
-            toast.success("Utilisateur mis à jour");
-            onBack();
-          }
-        } else {
-          toast.error(res.error || "Erreur lors de l'opération");
+      if (!res.success) {
+        const { username, ...rejected } = fieldErrorsOf(res);
+        if (username && !rejected.email) rejected.email = username;
+        if (Object.keys(rejected).length > 0) {
+          setErrors(rejected);
+          focusFirstInvalid(formRef.current);
         }
-      } catch (err) {
-        console.error("[UserEditor] handleSubmit error:", err);
-        toast.error("Erreur réseau");
-      } finally {
-        submitLockRef.current = false;
+        toast.error(describeActionError(res, failure));
+        return;
       }
-    });
+
+      const refreshed = await getUsers().catch(() => null);
+      if (refreshed?.success && refreshed.data) setUsers(refreshed.data);
+
+      if (!editingId) {
+        setSuccessModalData(res.data as UserResponse);
+        return;
+      }
+      // Son propre nom est affiché en haut de l'écran : il suit la modification sans attendre la reconnexion.
+      if (isSelf && currentUser) setCurrentUser({ ...currentUser, name: values.name });
+      toast.success("Utilisateur modifié.");
+      onBack();
+    } catch (err) {
+      console.error("[UserEditor] Enregistrement impossible :", err);
+      toast.error(failure);
+    } finally {
+      submitLockRef.current = false;
+      setIsSubmitting(false);
+    }
   };
 
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="text-muted-foreground text-sm font-medium">Chargement du profil...</div>
+        <div className="text-muted-foreground text-sm font-medium">Chargement de l&apos;utilisateur…</div>
       </div>
     );
   }
@@ -268,157 +241,152 @@ export function UserEditor({ onBack, editingId }: UserEditorProps) {
             {editingId ? "Modifier l'utilisateur" : "Nouvel utilisateur"}
           </h1>
           <p className="text-muted-foreground mt-1 text-sm">
-            {editingId
-              ? "Mettez à jour les informations et les droits d'accès du collaborateur"
-              : "Créez un nouvel accès sécurisé pour un membre de votre équipe"}
+            {editingId ? "Coordonnées, rôle et accès de ce compte" : "Donnez accès à Facturier à un membre de votre équipe"}
           </p>
         </div>
       </div>
 
       {/* Zone Corps Défilable */}
       <div className="flex-1 overflow-y-auto min-h-0 pt-4 pr-1">
-        <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
+        <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 space-y-6">
             {/* INFORMATIONS PERSONNELLES */}
-            <Card className="bg-card border-border shadow-sm">
-              <CardHeader className="pb-3">
+            <Card className="bg-card border-border shadow-sm gap-4">
+              <CardHeader>
                 <CardTitle className="text-foreground font-semibold text-base flex items-center gap-2">
                   <User className="w-4 h-4 text-primary" />
-                  Identité & Coordonnées
+                  Identité et coordonnées
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="name" className="text-xs font-medium">
-                    Nom complet <span className="text-destructive">*</span>
-                  </Label>
-                  <Input
-                    id="name"
-                    value={formData.name || ""}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    placeholder="Saisir le nom complet..."
-                    className="bg-secondary/60 border-border text-foreground text-sm h-10"
-                  />
-                  {errors.name && <p className="text-destructive text-xs font-medium">{errors.name}</p>}
-                </div>
+                <FieldRow id="name" label="Nom complet" required error={errors.name}>
+                  {(aria) => (
+                    <Input
+                      {...aria}
+                      value={formData.name}
+                      onChange={(e) => setField("name", e.target.value)}
+                      autoFocus={!editingId}
+                      className="bg-secondary/50 border-border"
+                    />
+                  )}
+                </FieldRow>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="email" className="text-xs font-medium">
-                      Adresse Email (Identifiant de connexion) <span className="text-destructive">*</span>
-                    </Label>
-                    <Input
-                      id="email"
-                      type="email"
-                      value={formData.email || ""}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      placeholder="Saisir l'adresse email..."
-                      className="bg-secondary/60 border-border text-foreground text-sm h-10"
-                      disabled={!!editingId}
-                    />
-                    {errors.email && <p className="text-destructive text-xs font-medium">{errors.email}</p>}
-                    {editingId && !errors.email && (
-                      <p className="text-[11px] text-muted-foreground">L&apos;identifiant email ne peut pas être modifié</p>
+                  <FieldRow
+                    id="email"
+                    label="Adresse e-mail"
+                    required={!editingId}
+                    error={errors.email}
+                    hint={editingId ? "Elle sert d'identifiant de connexion et ne peut pas être modifiée." : "Elle servira d'identifiant de connexion."}
+                  >
+                    {(aria) => (
+                      <Input
+                        {...aria}
+                        type="email"
+                        value={formData.email}
+                        onChange={(e) => setField("email", e.target.value)}
+                        autoComplete="off"
+                        className="bg-secondary/50 border-border"
+                        disabled={!!editingId}
+                      />
                     )}
-                  </div>
+                  </FieldRow>
 
-                  <div className="space-y-1.5">
-                    <Label htmlFor="phone" className="text-xs font-medium">
-                      Numéro de téléphone
-                    </Label>
-                    <Input
-                      id="phone"
-                      type="tel"
-                      value={formData.phone || ""}
-                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      placeholder="Saisir le numéro de téléphone..."
-                      className="bg-secondary/60 border-border text-foreground text-sm h-10"
-                    />
-                    {errors.phone && <p className="text-destructive text-xs font-medium">{errors.phone}</p>}
-                  </div>
+                  <FieldRow id="phone" label="Téléphone" optional error={errors.phone}>
+                    {(aria) => (
+                      <Input
+                        {...aria}
+                        type="tel"
+                        value={formData.phone}
+                        onChange={(e) => setField("phone", e.target.value)}
+                        className="bg-secondary/50 border-border"
+                      />
+                    )}
+                  </FieldRow>
                 </div>
               </CardContent>
             </Card>
 
             {/* SÉLECTION VISUELLE DE RÔLE & STATUT */}
-            <Card className="bg-card border-border shadow-sm">
-              <CardContent className="p-4 sm:p-5 space-y-4">
+            <Card className="bg-card border-border shadow-sm gap-4">
+              <CardContent className="space-y-4">
                 <UserRoleSelector
                   value={formData.role}
-                  onChange={(val) => setFormData({ ...formData, role: val })}
-                  disabled={editingId === currentUser?.id}
+                  onChange={(val) => setField("role", val)}
+                  disabled={isSelf}
                   disabledMessage="Vous ne pouvez pas modifier votre propre rôle"
                   error={errors.role}
                 />
 
                 <div className="flex items-center justify-between p-3.5 rounded-xl bg-secondary/40 border border-border mt-4">
                   <div className="space-y-0.5">
-                    <Label className="text-xs font-semibold text-foreground">Autorisation de connexion (Compte actif)</Label>
-                    <p className="text-[11px] text-muted-foreground">
-                      Désactivez cette option pour suspendre temporairement l&apos;accès du collaborateur sans supprimer son historique.
+                    <Label htmlFor="is_active" className="text-sm font-medium text-foreground">Compte actif</Label>
+                    <p className="text-xs text-muted-foreground">
+                      {isSelf
+                        ? "Vous ne pouvez pas désactiver votre propre compte."
+                        : "Un compte inactif ne peut pas se connecter. Ses documents et son historique sont conservés."}
                     </p>
                   </div>
                   <Switch
+                    id="is_active"
                     checked={formData.is_active}
-                    onCheckedChange={(checked) => setFormData({ ...formData, is_active: checked })}
-                    disabled={editingId === currentUser?.id}
+                    onCheckedChange={(checked) => setField("is_active", checked)}
+                    disabled={isSelf}
                   />
                 </div>
               </CardContent>
             </Card>
 
             {/* SÉCURITÉ & MOT DE PASSE */}
-            <Card className="bg-card border-border shadow-sm">
-              <CardHeader className="pb-3">
+            <Card className="bg-card border-border shadow-sm gap-4">
+              <CardHeader>
                 <CardTitle className="text-foreground font-semibold text-base flex items-center gap-2">
                   <Lock className="w-4 h-4 text-primary" />
-                  Sécurité & Authentification
+                  Mot de passe
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="password" className="text-xs font-medium">
-                    {editingId ? "Nouveau mot de passe (Laisser vide pour conserver l'actuel)" : "Mot de passe provisoire *"}{" "}
-                  </Label>
-                  <div className="relative">
-                    <Input
-                      id="password"
-                      type={showPassword ? "text" : "password"}
-                      value={formData.password || ""}
-                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                      placeholder={editingId ? "Conserver le mot de passe actuel" : "Saisir le mot de passe..."}
-                      className="bg-secondary/60 border-border text-foreground pr-10 text-sm h-10"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="absolute right-0 top-0 h-full px-3 text-muted-foreground hover:text-foreground cursor-pointer"
-                      aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
-                      onClick={() => setShowPassword(!showPassword)}
-                    >
-                      {showPassword ? <Lock className="w-4 h-4" /> : <Key className="w-4 h-4" />}
-                    </Button>
-                  </div>
-
+                <div className="space-y-3">
+                  <FieldRow
+                    id="password"
+                    label={editingId ? "Nouveau mot de passe" : "Mot de passe provisoire"}
+                    required={!editingId}
+                    error={errors.password}
+                    hint={
+                      !editingId
+                        ? undefined
+                        : isSelf
+                          ? "Laissez vide pour garder le mot de passe actuel."
+                          : "Laissez vide pour garder le mot de passe actuel. S'il change, il devra être renouvelé à la prochaine connexion."
+                    }
+                  >
+                    {(aria) => (
+                      <PasswordInput
+                        {...aria}
+                        value={formData.password}
+                        onChange={(e) => setField("password", e.target.value)}
+                        autoComplete="new-password"
+                      />
+                    )}
+                  </FieldRow>
                   <PasswordStrengthIndicator password={formData.password} isOptional={!!editingId} />
-                  {errors.password && <p className="text-destructive text-xs font-medium">{errors.password}</p>}
                 </div>
 
                 {!editingId && (
                   <div className="flex items-center justify-between p-3.5 rounded-xl bg-secondary/40 border border-border mt-3">
                     <div className="space-y-0.5">
-                      <Label className="text-xs font-semibold text-foreground">
-                        Exiger le renouvellement du mot de passe
+                      <Label htmlFor="force_password_change" className="text-sm font-medium text-foreground">
+                        Demander un nouveau mot de passe à la première connexion
                       </Label>
-                      <p className="text-[11px] text-muted-foreground">
-                        Recommandé : Le collaborateur devra obligatoirement définir son propre mot de passe confidentiel lors de son premier accès.
+                      <p className="text-xs text-muted-foreground">
+                        Recommandé : la personne choisit alors un mot de passe connu d&apos;elle seule.
                       </p>
                     </div>
                     <Switch
+                      id="force_password_change"
                       checked={formData.force_password_change}
-                      onCheckedChange={(checked) => setFormData({ ...formData, force_password_change: checked })}
+                      onCheckedChange={(checked) => setField("force_password_change", checked)}
                     />
                   </div>
                 )}
@@ -442,33 +410,24 @@ export function UserEditor({ onBack, editingId }: UserEditorProps) {
     </div>
 
       <CreationSuccessModal
-        isOpen={!!successModalData}
-        onOpenChange={(open) => {
-          if (!open) {
-            setSuccessModalData(null);
-            onBack();
-          }
-        }}
-        title="Utilisateur Créé avec Succès !"
-        subtitle="Le compte collaborateur a été initialisé dans l'annuaire local."
+        isOpen={createdUser !== null}
+        onOpenChange={(open) => { if (!open) onBack(); }}
+        title="Utilisateur créé"
+        subtitle="Transmettez-lui son identifiant et son mot de passe provisoire."
         details={[
-          { label: "Nom complet", value: successModalData?.name || formData.name },
-          { label: "Identifiant / Email", value: successModalData?.email || formData.email },
-          { label: "Rôle attribué", value: (successModalData?.role || formData.role) === "admin" ? "Administrateur" : "Opérateur" },
-          { label: "Téléphone", value: successModalData?.phone || formData.phone || "—" },
+          { label: "Nom complet", value: createdUser?.name ?? "" },
+          { label: "Identifiant", value: createdUser?.email ?? "" },
+          { label: "Rôle", value: createdUser?.role === "admin" ? "Administrateur" : "Opérateur" },
+          { label: "Téléphone", value: createdUser?.phone || "—" },
           {
-            label: "Premier accès",
-            value: formData.force_password_change
-              ? "Changement de mot de passe obligatoire"
-              : "Mot de passe standard",
+            label: "Première connexion",
+            value: createdUser?.force_password_change ? "Nouveau mot de passe demandé" : "Mot de passe conservé",
           },
         ]}
-        onClose={() => {
-          setSuccessModalData(null);
-          onBack();
-        }}
+        onClose={onBack}
         closeLabel="Retour aux utilisateurs"
       />
+      <UnsavedChangesDialog {...unsavedGuard} subject="cet utilisateur" />
     </motion.div>
   );
 }

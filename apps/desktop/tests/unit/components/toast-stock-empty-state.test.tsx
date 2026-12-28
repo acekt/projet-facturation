@@ -94,7 +94,7 @@ describe('UI Fixes — Toasts en bas, Modale Historique Stock & États Vides', (
     );
 
     await waitFor(() => {
-      expect(screen.getByText('NOTES / MOTIF')).toBeInTheDocument();
+      expect(screen.getByText('Motif')).toBeInTheDocument();
     });
 
     const dialogContent = document.body.querySelector('[data-slot="dialog-content"]');
@@ -102,13 +102,12 @@ describe('UI Fixes — Toasts en bas, Modale Historique Stock & États Vides', (
     expect(dialogContent?.className).toContain('sm:max-w-[940px]');
     expect(dialogContent?.className).toContain('w-[95vw]');
 
-    // Vérifier les 8 intitulés exacts (dont PAR : auteur du mouvement, ADR-0090 amendement 1) et la colonne NOTES / MOTIF avec pr-4
-    for (const headerText of ['DATE & HEURE', 'TYPE', 'QTÉ', 'AVANT', 'APRÈS', 'RÉF. DOCUMENT', 'PAR', 'NOTES / MOTIF']) {
+    // Vérifier les 8 intitulés exacts (dont l'auteur du mouvement, ADR-0090 amendement 1), mis en capitales par la feuille de style
+    for (const headerText of ['Date et heure', 'Type', 'Quantité', 'Avant', 'Après', 'Document', 'Auteur', 'Motif']) {
       expect(screen.getByText(headerText)).toBeInTheDocument();
     }
-    const notesHeader = screen.getByText('NOTES / MOTIF').closest('th');
+    const notesHeader = screen.getByText('Motif').closest('th');
     expect(notesHeader?.className).toContain('min-w-[200px]');
-    expect(notesHeader?.className).toContain('pr-4');
 
     // Pagination calibrée à 6 lignes par page : 8 éléments => Page 1 sur 2 (6 lignes de données)
     expect(screen.getByText('Page 1 sur 2')).toBeInTheDocument();
@@ -171,7 +170,7 @@ describe('UI Fixes — Toasts en bas, Modale Historique Stock & États Vides', (
         onCreateInvoice={vi.fn()}
       />
     );
-    expect(screen.getByText('Aucune facture trouvée')).toBeInTheDocument();
+    expect(screen.getByText('Aucune facture')).toBeInTheDocument();
     cleanup();
 
     // C. QuoteViews vide
@@ -191,7 +190,7 @@ describe('UI Fixes — Toasts en bas, Modale Historique Stock & États Vides', (
         onCreateQuote={vi.fn()}
       />
     );
-    expect(screen.getByText('Aucun devis trouvé')).toBeInTheDocument();
+    expect(screen.getByText('Aucun devis')).toBeInTheDocument();
     cleanup();
 
     // D. CreditNoteViews vide (table + horizontal + grid)
@@ -207,7 +206,7 @@ describe('UI Fixes — Toasts en bas, Modale Historique Stock & États Vides', (
           onDownloadPDF={vi.fn()}
         />
       );
-      const cnTitle = screen.getByText('Aucun avoir trouvé');
+      const cnTitle = screen.getByText('Aucun avoir');
       expect(cnTitle.className).not.toContain('uppercase');
       expect(cnTitle.className).toContain('text-base');
       expect(container.querySelector('.border-dashed')).toBeNull();

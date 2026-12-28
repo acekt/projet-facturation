@@ -205,10 +205,11 @@ describe('Audit Remediation Lots 1 à 4 — Tests Unitaires & Intégrité', () =
 
   describe('Lot 4 : Partage Multicanal & Calculs Commerciaux', () => {
     it('ShareService normalise les numéros gabonais à 8 ou 9 chiffres', () => {
-      expect(ShareService.normalizePhoneForWhatsApp('077123456')).toBe('+241077123456');
+      // ADR-0106 : vers l'international, le « 0 » national disparaît (077 12 34 56 → +241 77 12 34 56).
+      expect(ShareService.normalizePhoneForWhatsApp('077123456')).toBe('+24177123456');
       expect(ShareService.normalizePhoneForWhatsApp('77123456')).toBe('+24177123456');
-      expect(ShareService.normalizePhoneForWhatsApp('+241077123456')).toBe('+241077123456');
-      expect(ShareService.normalizePhoneForWhatsApp('00241077123456')).toBe('+241077123456');
+      expect(ShareService.normalizePhoneForWhatsApp('+241077123456')).toBe('+24177123456');
+      expect(ShareService.normalizePhoneForWhatsApp('00241077123456')).toBe('+24177123456');
     });
 
     it('ShareService génère des messages distincts pour devis et facture (pas de reste à payer sur devis)', () => {

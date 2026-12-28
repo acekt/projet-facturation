@@ -113,11 +113,13 @@ describe('CreditNoteService Unit Tests', () => {
     const cn2Comp = computeTotals([{ quantity: 1, unitPrice: 3000 }], 0, rates);
     const cn3Comp = computeTotals([{ quantity: 1, unitPrice: 4000 }], 0, rates);
     const totalTtc = cn1Comp.total + cn2Comp.total + cn3Comp.total;
+    // Montants cohérents entre eux : la facture portait des taxes calculées hors CSS avec un total qui l'incluait.
+    const sum = (key: 'taxBase' | 'tvaAmount' | 'tpsAmount' | 'cssAmount') => cn1Comp[key] + cn2Comp[key] + cn3Comp[key];
 
     testDb.prepare(`
       INSERT INTO invoices (id, number, clientId, clientName, clientEmail, date, subtotal, discount, taxBase, tvaAmount, tpsAmount, cssAmount, total, status, created_by, tenant_id)
-      VALUES (?, 'FAC-CUMUL-02', ?, 'Client Cumul 2', 'cumul2@test.com', '2026-07-08', 10000, 0, 10000, 1800, 950, 100, ?, 'UNPAID', ?, '00000000-0000-4000-a000-000000000001')
-    `).run(invoiceId, clientId, totalTtc, adminUserId);
+      VALUES (?, 'FAC-CUMUL-02', ?, 'Client Cumul 2', 'cumul2@test.com', '2026-07-08', 10000, 0, ?, ?, ?, ?, ?, 'UNPAID', ?, '00000000-0000-4000-a000-000000000001')
+    `).run(invoiceId, clientId, sum('taxBase'), sum('tvaAmount'), sum('tpsAmount'), sum('cssAmount'), totalTtc, adminUserId);
 
     // Avoir 1 : 3 000 HT
     const cn1 = CreditNoteService.createCreditNote({
@@ -135,9 +137,10 @@ describe('CreditNoteService Unit Tests', () => {
     }, adminUserId, TEST_TENANT);
     expect(cn2.id).toBeDefined();
 
-    // Facture toujours non annulée
+    // Facture non annulée, mais en partie couverte par les deux avoirs (ADR-0106) : elle restait « Non payée » jusqu'au
+    // prochain règlement, alors que le même recalcul donne « Partiellement réglée » (voir la fin de ce test).
     const invMid = testDb.prepare('SELECT status FROM invoices WHERE id = ?').get(invoiceId) as { status: string };
-    expect(invMid.status).toBe('UNPAID');
+    expect(invMid.status).toBe('PARTIALLY_PAID');
 
     // Avoir 3 complémentaire : 4 000 HT (Total cumulé = 100% de la facture)
     const cn3 = CreditNoteService.createCreditNote({

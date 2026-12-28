@@ -1,17 +1,22 @@
 "use client";
 
 import * as React from "react";
+import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
-import { Label } from "@workspace/ui/components/label";
-import { toast } from "sonner";
 import { recordStockMovement } from "@/app/actions/stock.actions";
+import { FieldRow, focusFirstInvalid } from "@/components/features/common/FieldRow";
+import { NumberField } from "@/components/features/common/NumberField";
+import { describeActionError } from "@/lib/utils/action-error";
+import { formatStockQuantity } from "@/lib/utils/stock-item";
 
 interface StockMovementDialogProps {
   isOpen: boolean;
@@ -19,7 +24,8 @@ interface StockMovementDialogProps {
   serviceId: string | null;
   serviceName: string;
   type: "INVENTORY_IN" | "INVENTORY_OUT" | null;
-  availableStock?: number;
+  availableStock: number;
+  unit?: string | null;
   onSuccess: () => void;
 }
 
@@ -30,111 +36,114 @@ export function StockMovementDialog({
   serviceName,
   type,
   availableStock,
-  onSuccess
+  unit,
+  onSuccess,
 }: StockMovementDialogProps) {
-  const [quantity, setQuantity] = React.useState<number>(1);
-  const [notes, setNotes] = React.useState<string>("");
+  const [quantity, setQuantity] = React.useState(1);
+  const [notes, setNotes] = React.useState("");
+  const [attempted, setAttempted] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const lockRef = React.useRef(false);
 
   const isEntry = type === "INVENTORY_IN";
-  const exceedsStock = !isEntry && typeof availableStock === "number" && quantity > availableStock;
+  const nextStock = availableStock + (isEntry ? quantity : -quantity);
+  const exceedsStock = !isEntry && quantity > availableStock;
+  const error = exceedsStock
+    ? `Il ne reste que ${formatStockQuantity(availableStock, unit)} en stock.`
+    : attempted && quantity < 1
+      ? "Indiquez une quantité d'au moins 1."
+      : null;
 
   React.useEffect(() => {
-    if (isOpen) {
-      setQuantity(1);
-      setNotes("");
-    }
-  }, [isOpen]);
+    if (!isOpen) return;
+    setQuantity(1);
+    setNotes("");
+    setAttempted(false);
+  }, [isOpen, serviceId, type]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!serviceId || !type) return;
-
-    if (quantity <= 0) {
-      toast.error("La quantité doit être supérieure à zéro");
+    if (!serviceId || !type || lockRef.current) return;
+    setAttempted(true);
+    if (quantity < 1 || exceedsStock) {
+      focusFirstInvalid(e.currentTarget);
       return;
     }
 
-    if (!isEntry && typeof availableStock === "number" && quantity > availableStock) {
-      toast.error(
-        `Sortie impossible : la quantité demandée (${quantity}) dépasse le stock disponible (${availableStock}).`
-      );
-      return;
-    }
-
+    const failure = "Le mouvement de stock n'a pas pu être enregistré.";
+    lockRef.current = true;
     setIsSubmitting(true);
     try {
-      const res = await recordStockMovement({
-        serviceId,
-        type,
-        quantity,
-        notes
-      });
-      if (res.success) {
-        toast.success(`Mouvement de stock enregistré`);
-        onSuccess();
-        onOpenChange(false);
-      } else {
-        toast.error(res.error || "Erreur lors de l'enregistrement");
+      const res = await recordStockMovement({ serviceId, type, quantity, notes: notes.trim() || undefined });
+      if (!res.success) {
+        toast.error(describeActionError(res, failure));
+        return;
       }
-    } catch (e) {
-      toast.error("Erreur inattendue");
+      toast.success(`${isEntry ? "Entrée" : "Sortie"} enregistrée : ${serviceName}, ${formatStockQuantity(nextStock, unit)} en stock.`);
+      onSuccess();
+      onOpenChange(false);
+    } catch {
+      toast.error(failure);
     } finally {
+      lockRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-card border-border sm:max-w-[425px]">
+    <Dialog open={isOpen} onOpenChange={(open) => { if (open || !isSubmitting) onOpenChange(open); }}>
+      <DialogContent className="bg-card border-border sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-foreground">
-            {isEntry ? "Entrée de stock" : "Sortie de stock"} - {serviceName}
-          </DialogTitle>
+          <DialogTitle className="text-foreground">{isEntry ? "Entrée de stock" : "Sortie de stock"}</DialogTitle>
+          <DialogDescription>
+            {serviceName}. Le mouvement est enregistré à votre nom.
+          </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4 mt-4">
-          <div className="space-y-2">
-            <Label htmlFor="quantity" className="text-muted-foreground">
-              Quantité à {isEntry ? "ajouter" : "retirer"} <span className="text-destructive">*</span>
-            </Label>
-            <Input
-              id="quantity"
-              type="number"
-              min="1"
-              max={!isEntry && typeof availableStock === "number" ? availableStock : undefined}
-              value={quantity}
-              onChange={(e) => setQuantity(parseInt(e.target.value) || 0)}
-              className="bg-secondary border-border"
-              required
-              disabled={isSubmitting}
-            />
-            {!isEntry && typeof availableStock === "number" && (
-              <p className={exceedsStock ? "text-xs font-medium text-destructive" : "text-xs text-muted-foreground"}>
-                Stock disponible actuel : <span className="font-semibold">{availableStock}</span>
-                {exceedsStock ? ` — Quantité supérieure au stock disponible !` : ""}
-              </p>
-            )}
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="notes" className="text-muted-foreground">
-              Motif / Notes
-            </Label>
-            <Input
-              id="notes"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Saisir le motif du mouvement..."
-              className="bg-secondary border-border"
-              disabled={isSubmitting}
-            />
-          </div>
-          <Button
-            type="submit"
-            className="w-full bg-primary hover:bg-primary/90 text-primary-foreground mt-4"
-            disabled={isSubmitting || exceedsStock}
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          <FieldRow
+            id="stock-quantity"
+            label={isEntry ? "Quantité à ajouter" : "Quantité à retirer"}
+            required
+            error={error}
+            hint={
+              error
+                ? undefined
+                : `En stock : ${formatStockQuantity(availableStock, unit)}. Après : ${formatStockQuantity(nextStock, unit)}.`
+            }
           >
-            {isSubmitting ? "Enregistrement..." : "Confirmer"}
-          </Button>
+            {(aria) => (
+              <NumberField
+                {...aria}
+                value={quantity}
+                onValueChange={setQuantity}
+                emptyWhenZero
+                autoFocus
+                className="bg-secondary/50 border-border tabular-nums"
+                disabled={isSubmitting}
+              />
+            )}
+          </FieldRow>
+          <FieldRow id="stock-notes" label="Motif" optional>
+            {(aria) => (
+              <Input
+                {...aria}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder={isEntry ? "Livraison fournisseur, inventaire…" : "Casse, usage interne, inventaire…"}
+                maxLength={500}
+                className="bg-secondary/50 border-border"
+                disabled={isSubmitting}
+              />
+            )}
+          </FieldRow>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting} className="cursor-pointer">
+              Annuler
+            </Button>
+            <Button type="submit" disabled={isSubmitting || exceedsStock} className="cursor-pointer">
+              {isSubmitting ? "Enregistrement…" : isEntry ? "Enregistrer l'entrée" : "Enregistrer la sortie"}
+            </Button>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

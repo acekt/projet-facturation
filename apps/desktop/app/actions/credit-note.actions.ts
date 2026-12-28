@@ -226,7 +226,7 @@ function computeRefundableForCreditNote(
   if (!invoice) return { ok: false, error: 'Facture de l\'avoir introuvable.' };
 
   const paid = Math.round((db.prepare(`SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE invoiceId = ? AND deletedAt IS NULL${tf.sql}`).get(note.invoiceId, ...tf.params) as { s: number }).s || 0);
-  const credited = Math.round((db.prepare(`SELECT COALESCE(SUM(total), 0) AS s FROM credit_notes WHERE invoiceId = ? AND deletedAt IS NULL${tf.sql}`).get(note.invoiceId, ...tf.params) as { s: number }).s || 0);
+  const credited = Math.round((db.prepare(`SELECT COALESCE(SUM(total), 0) AS s FROM credit_notes WHERE invoiceId = ? AND deletedAt IS NULL AND LOWER(COALESCE(status, '')) NOT IN ('cancelled', 'annule')${tf.sql}`).get(note.invoiceId, ...tf.params) as { s: number }).s || 0);
   const alreadyRefunded = Math.round((db.prepare(`SELECT COALESCE(SUM(amount), 0) AS s FROM ledger_entries WHERE linkedInvoiceId = ? AND type = 'OUT' AND category = 'Remboursement Avoir Client' AND deletedAt IS NULL${tf.sql}`).get(note.invoiceId, ...tf.params) as { s: number }).s || 0);
 
   const overpaid = Math.max(0, paid + credited - Math.round(invoice.total));
@@ -240,6 +240,41 @@ function computeRefundableForCreditNote(
     };
   }
   return { ok: true, amount };
+}
+
+/**
+ * Montant qui sortirait de la caisse si cet avoir était remboursé maintenant (ADR-0106). Lu avant la confirmation :
+ * le montant exact est affiché, au lieu d'un décaissement déclenché d'un seul clic dans un menu.
+ */
+export async function getCreditNoteRefundPreview(id: string): Promise<ActionResponse<{ refundable: number; noteTotal: number }>> {
+  try {
+    const session = await getSession();
+    if (!session || !session.userId) return { success: false, error: 'Unauthorized' };
+    if (!Permissions.refundCreditNote(session.role)) {
+      return { success: false, error: 'Seul un administrateur peut rembourser un avoir.' };
+    }
+    const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
+    const tf = buildTenantFilter(activeTenantId);
+    const note = db
+      .prepare(`SELECT * FROM credit_notes WHERE id = ? AND deletedAt IS NULL${tf.sql}`)
+      .get(id, ...tf.params) as DbCreditNote | undefined;
+    if (!note) return { success: false, error: 'Avoir introuvable' };
+    const blocked = refundBlockedReason(note);
+    if (blocked) return { success: false, error: blocked };
+    const refund = computeRefundableForCreditNote(note, activeTenantId);
+    if (!refund.ok) return { success: false, error: refund.error };
+    return { success: true, data: { refundable: refund.amount, noteTotal: Math.round(note.total) } };
+  } catch (error) {
+    console.error('[Action getCreditNoteRefundPreview] Error:', error);
+    return { success: false, error: "Le montant à rembourser n'a pas pu être calculé." };
+  }
+}
+
+function refundBlockedReason(note: DbCreditNote): string | null {
+  const status = (note.status || '').toLowerCase();
+  if (status === 'applied' || status === 'refunded') return 'Cet avoir est déjà soldé ou remboursé.';
+  if (status === 'cancelled' || status === 'annule') return 'Cet avoir est annulé : il ne peut pas être remboursé.';
+  return null;
 }
 
 export async function refundCreditNoteAction(
@@ -266,8 +301,13 @@ export async function refundCreditNoteAction(
       return { success: false, error: 'Avoir introuvable' };
     }
 
-    if ((note.status || '').toLowerCase() === 'applied') {
-      return { success: false, error: 'Cet avoir est déjà soldé ou remboursé.' };
+    const blocked = refundBlockedReason(note);
+    if (blocked) {
+      return { success: false, error: blocked };
+    }
+    const method = String(paymentMethod || '').trim().slice(0, 100);
+    if (!method) {
+      return { success: false, error: 'Indiquez le mode de règlement du remboursement.' };
     }
 
     // Mission 09, lot 1 (C2) : on ne rembourse que ce que le client a payé en trop. Un avoir sur une facture
@@ -281,8 +321,8 @@ export async function refundCreditNoteAction(
     const formattedRefund = new Intl.NumberFormat('fr-FR').format(refundAmount);
 
     const refundLabel = isPartial
-      ? `Remboursé au client : ${formattedRefund} FCFA sur ${new Intl.NumberFormat('fr-FR').format(Math.round(note.total))} FCFA (${paymentMethod})`
-      : `Remboursé au client (${paymentMethod})`;
+      ? `Remboursé au client : ${formattedRefund} FCFA sur ${new Intl.NumberFormat('fr-FR').format(Math.round(note.total))} FCFA (${method})`
+      : `Remboursé au client (${method})`;
     const updatedReason = (note.reason || '').toLowerCase().includes('remboursé')
       ? note.reason || refundLabel
       : `${note.reason ? `${note.reason} — ` : ''}${refundLabel}`;
@@ -303,7 +343,7 @@ export async function refundCreditNoteAction(
         category: 'Remboursement Avoir Client',
         description: `Remboursement client sur avoir ${note.number}`,
         amount: refundAmount,
-        paymentMethod,
+        paymentMethod: method,
         reference: `RMB-${note.number}`,
         counterparty: note.clientName || undefined,
         linkedInvoiceId: note.invoiceId || undefined,
@@ -315,8 +355,8 @@ export async function refundCreditNoteAction(
         'credit_note',
         id,
         isPartial
-          ? `Avoir ${note.number} remboursé au client : ${refundAmount} FCFA sur ${Math.round(note.total)} FCFA, limité au trop-perçu (via ${paymentMethod})`
-          : `Avoir ${note.number} remboursé au client (${refundAmount} FCFA via ${paymentMethod})`,
+          ? `Avoir ${note.number} remboursé au client : ${refundAmount} FCFA sur ${Math.round(note.total)} FCFA, limité au trop-perçu (via ${method})`
+          : `Avoir ${note.number} remboursé au client (${refundAmount} FCFA via ${method})`,
         session.userId,
         session.name || session.username || null,
         activeTenantId

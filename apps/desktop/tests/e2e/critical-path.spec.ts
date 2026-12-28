@@ -101,7 +101,7 @@ test.describe('Parcours Critique E2E — Le Tunnel de Vente (Facturier)', () => 
     await expect(page.locator('h1:has-text("Devis"), h2:has-text("Devis")').first()).toBeVisible();
 
     await page.getByRole('button', { name: /Nouveau devis/i }).click();
-    await expect(page.locator('h1:has-text("Nouveau Devis")')).toBeVisible();
+    await expect(page.locator('h1:has-text("Nouveau devis")')).toBeVisible();
 
     // Sélection du client
     await page.getByText('Sélectionner un client').click();
@@ -111,7 +111,7 @@ test.describe('Parcours Critique E2E — Le Tunnel de Vente (Facturier)', () => 
     await expect(page.getByText(/contact_.*@sgtech\.ga/)).toBeVisible();
 
     // Sélection de la ligne de service dans le catalogue (auto-remplit le prix unitaire 150 000 XAF)
-    await page.getByText('Sélectionner un service...').click();
+    await page.getByRole('combobox', { name: 'Sélectionner une prestation' }).last().click();
     await page.getByRole('option', { name: /Consulting IT Gabonese/i }).first().click();
 
     // Enregistrement du devis
@@ -120,15 +120,16 @@ test.describe('Parcours Critique E2E — Le Tunnel de Vente (Facturier)', () => 
     // TEMPORARY: Wait a bit to let the toast appear or logs to accumulate
     await page.waitForTimeout(2000);
 
-    await expect(page.locator('text=Devis enregistré avec succès')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('Devis enregistré', { exact: true })).toBeVisible({ timeout: 10000 });
     await expect(page.getByText('Société Gabonaise de Tech Unique')).toBeVisible();
 
     // Conversion du devis en facture
     const quoteRowActions = page.locator('table').locator('tr').filter({ hasText: 'Société Gabonaise de Tech Unique' }).getByRole('button').first();
     await quoteRowActions.click();
     await page.getByRole('menuitem', { name: /Convertir en facture/i }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Émettre la facture' }).click();
 
-    await expect(page.getByText('Devis converti en facture avec succès')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Facture émise' })).toBeVisible();
     await expect(page.getByText('Converti', { exact: true }).first()).toBeVisible();
 
     // ──────────────────────────────────────────────────────────────────────
@@ -151,7 +152,7 @@ test.describe('Parcours Critique E2E — Le Tunnel de Vente (Facturier)', () => 
     await invoiceRowActions.click();
 
     await page.getByText('Enregistrer un règlement').click();
-    const paymentDialog = page.locator('[role="dialog"]:has-text("Confirmer le règlement")');
+    const paymentDialog = page.locator('[role="dialog"]:has-text("Enregistrer un règlement")');
     await expect(paymentDialog).toBeVisible();
 
     // Modification du type de règlement en "Acompte / Partiel"
@@ -161,10 +162,10 @@ test.describe('Parcours Critique E2E — Le Tunnel de Vente (Facturier)', () => 
     // Saisie d'un montant partiel (ex: 50 000 XAF)
     await paymentDialog.locator('#payment-amount').fill('50000');
 
-    await paymentDialog.getByRole('button', { name: /Valider l'encaissement/i }).click();
+    await paymentDialog.getByRole('button', { name: /Enregistrer le règlement/i }).click();
 
     // Vérification du toast et du changement visuel du badge de statut à "Partiel"
     await expect(page.locator('text=Paiement enregistré')).toBeVisible({ timeout: 10000 });
-    await expect(page.locator('text=Partiel').first()).toBeVisible();
+    await expect(page.locator('text=Partielle').first()).toBeVisible();
   });
 });

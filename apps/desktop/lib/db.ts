@@ -5,6 +5,7 @@ import os from 'os';
 import { runMigrations } from './db/migrations';
 import { registerIdleTimeoutResolver } from './api/session-activity';
 import { registerSessionUserResolver } from './api/session-user';
+import { applyPendingRestore } from './db/restore-apply';
 
 /**
  * Résolution du chemin de la base de données SQLite — Architecture 3 niveaux.
@@ -106,6 +107,11 @@ const globalForDb = globalThis as unknown as {
 };
 
 const dbPath = resolveDatabasePath();
+
+// ADR-0105 (lot D) : une restauration demandée depuis Paramètres > Système s'applique ici, avant l'ouverture.
+if (!globalForDb.db) {
+  applyPendingRestore(dbPath, (msg) => process.stdout.write(`${msg}\n`));
+}
 
 let db: Database.Database;
 try {

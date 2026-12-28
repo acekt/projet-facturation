@@ -4,27 +4,17 @@ import * as React from 'react';
 import { motion } from 'framer-motion';
 import { Button } from '@workspace/ui/components/button';
 import { Input } from '@workspace/ui/components/input';
-import { Label } from '@workspace/ui/components/label';
-import {
-  UserCheck,
-  CheckCircle2,
-  Mail,
-  Lock,
-  Eye,
-  EyeOff,
-  Phone,
-  ShieldCheck,
-  ChevronLeft,
-  Loader2,
-  Sparkles,
-  AtSign,
-} from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { ChevronLeft, CircleAlert, Loader2 } from 'lucide-react';
+import { FieldRow, focusFirstInvalid } from '@/components/features/common/FieldRow';
+import { PasswordInput } from '@/components/features/common/PasswordInput';
+import { PasswordStrengthIndicator } from '@/components/editor/PasswordStrengthIndicator';
 import { useSetupWizard } from '../hooks/useSetupWizard';
 
 interface StepAdminProps {
   wizard: ReturnType<typeof useSetupWizard>;
 }
+
+const FIELD_CLASS = 'bg-secondary/50 border-border';
 
 export function StepAdmin({ wizard }: StepAdminProps) {
   const {
@@ -39,222 +29,148 @@ export function StepAdmin({ wizard }: StepAdminProps) {
     setEmail,
     password,
     setPassword,
-    showPassword,
-    setShowPassword,
     phone,
     setPhone,
     loading,
-    passwordStrength,
     setStep,
     handleSubmit,
+    errors,
+    submitError,
+    errorCount,
+    clearError,
   } = wizard;
+  const formRef = React.useRef<HTMLFormElement>(null);
+
+  React.useEffect(() => {
+    if (errorCount > 0) focusFirstInvalid(formRef.current);
+  }, [errorCount]);
 
   return (
     <motion.form
+      ref={formRef}
       key="step-2"
       initial={{ opacity: 0, x: 12 }}
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: -12 }}
       transition={{ duration: 0.2 }}
       onSubmit={handleSubmit}
+      noValidate
       className="space-y-6"
     >
       <div className="space-y-1">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-primary/10 text-primary rounded-xl flex items-center justify-center shrink-0 shadow-xs">
-            <UserCheck className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-              Votre Compte Administrateur
-            </h1>
-            <p className="text-xs text-muted-foreground font-medium">
-              Dernière étape ! Créez l'accès maître pour <strong className="text-foreground">{companyName || 'votre entreprise'}</strong>.
-            </p>
-          </div>
-        </div>
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">Votre compte administrateur</h1>
+        <p className="text-sm text-muted-foreground">
+          Ce compte gère <strong className="font-medium text-foreground">{companyName || 'votre entreprise'}</strong>
+          {legalForm ? ` (${legalForm})` : ''} : utilisateurs, paramètres et documents.
+        </p>
       </div>
 
-      <div className="bg-secondary/40 border border-border rounded-xl p-3 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-6 h-6 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
-            <CheckCircle2 className="w-4 h-4" />
-          </div>
-          <span className="text-xs font-bold text-foreground">
-            {companyName || 'Entreprise configurée'} <span className="text-muted-foreground font-normal">({legalForm})</span>
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => setStep(1)}
-          className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
-        >
-          Modifier l'entreprise
-        </button>
-      </div>
-
-      <div className="space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="admin-name" className="text-xs font-bold">Nom et prénom complet *</Label>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <FieldRow id="admin-name" label="Nom et prénom" required error={errors.name}>
+          {(aria) => (
             <Input
-              id="admin-name"
-              type="text"
+              {...aria}
               value={name}
               onChange={(e) => handleAdminNameChange(e.target.value)}
-              placeholder="Nom et prénom de l'administrateur"
-              className="bg-secondary/50 border-border text-foreground text-xs h-10"
-              required
+              autoComplete="name"
+              maxLength={255}
+              className={FIELD_CLASS}
+              disabled={loading}
               autoFocus
             />
-          </div>
+          )}
+        </FieldRow>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="admin-username" className="text-xs font-bold flex items-center justify-between">
-              <span>Identifiant de connexion *</span>
-              <span className="text-[10px] text-muted-foreground">Username système</span>
-            </Label>
-            <div className="relative">
-              <AtSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                id="admin-username"
-                type="text"
-                value={username}
-                onChange={(e) => {
-                  setIsUsernameCustom(true);
-                  setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ''));
-                }}
-                placeholder="Identifiant de connexion unique"
-                className="pl-10 bg-secondary/50 border-border text-foreground font-mono text-xs h-10"
-                required
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="admin-email" className="text-xs font-bold">Adresse email de connexion *</Label>
-          <div className="relative">
-            <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+        <FieldRow id="admin-username" label="Identifiant de connexion" required error={errors.username} hint="Plus court à taper que l'e-mail">
+          {(aria) => (
             <Input
-              id="admin-email"
+              {...aria}
+              value={username}
+              onChange={(e) => {
+                const value = e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, '');
+                setIsUsernameCustom(value !== '');
+                setUsername(value);
+                clearError('username');
+              }}
+              autoCapitalize="none"
+              spellCheck={false}
+              maxLength={255}
+              className={FIELD_CLASS}
+              disabled={loading}
+            />
+          )}
+        </FieldRow>
+
+        <FieldRow id="admin-email" label="E-mail de connexion" required error={errors.email} className="sm:col-span-2">
+          {(aria) => (
+            <Input
+              {...aria}
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Adresse email professionnelle"
-              className="pl-10 bg-secondary/50 border-border text-foreground text-xs font-medium h-10"
-              required
+              onChange={(e) => {
+                setEmail(e.target.value);
+                clearError('email');
+              }}
+              autoComplete="email"
+              maxLength={255}
+              className={FIELD_CLASS}
+              disabled={loading}
             />
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <Label htmlFor="admin-password" className="text-xs font-bold">Mot de passe maître *</Label>
-            {password && (
-              <span className="text-[10px] font-bold">
-                Force : <span className={cn(
-                  passwordStrength.score === 1 && 'text-red-500',
-                  passwordStrength.score === 2 && 'text-amber-500',
-                  passwordStrength.score === 3 && 'text-blue-500',
-                  passwordStrength.score === 4 && 'text-emerald-500'
-                )}>{passwordStrength.label}</span>
-              </span>
-            )}
-          </div>
-
-          <div className="relative">
-            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input
-              id="admin-password"
-              type={showPassword ? 'text' : 'password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Minimum 8 caractères (Majuscule, minuscule, chiffre)"
-              className="pl-10 pr-10 bg-secondary/50 border-border text-foreground text-xs h-10"
-              required
-              minLength={8}
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-            >
-              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
-          </div>
-
-          {password && (
-            <div className="grid grid-cols-4 gap-1.5 pt-1">
-              {[1, 2, 3, 4].map((level) => (
-                <div
-                  key={level}
-                  className={cn(
-                    'h-1.5 rounded-full transition-all duration-300',
-                    passwordStrength.score >= level ? passwordStrength.color : 'bg-muted'
-                  )}
-                />
-              ))}
-            </div>
           )}
-          <span className="text-[10px] text-muted-foreground">
-            Utilisez au moins 8 caractères avec chiffres et majuscules pour une sécurité renforcée.
-          </span>
+        </FieldRow>
+
+        <div className="sm:col-span-2 space-y-3">
+          <FieldRow id="admin-password" label="Mot de passe" required error={errors.password}>
+            {(aria) => (
+              <PasswordInput
+                {...aria}
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  clearError('password');
+                }}
+                autoComplete="new-password"
+                maxLength={255}
+                disabled={loading}
+              />
+            )}
+          </FieldRow>
+          <PasswordStrengthIndicator password={password} />
         </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="admin-phone" className="text-xs font-medium flex items-center justify-between">
-            <span>Numéro de téléphone portable</span>
-            <span className="text-[10px] text-muted-foreground">Optionnel</span>
-          </Label>
-          <div className="relative">
-            <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+        <FieldRow id="admin-phone" label="Téléphone" optional error={errors.phone} className="sm:col-span-2">
+          {(aria) => (
             <Input
-              id="admin-phone"
+              {...aria}
               type="tel"
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="Numéro de téléphone mobile"
-              className="pl-10 bg-secondary/50 border-border text-foreground text-xs h-10 font-mono"
+              onChange={(e) => {
+                setPhone(e.target.value);
+                clearError('phone');
+              }}
+              maxLength={255}
+              className={FIELD_CLASS}
+              disabled={loading}
             />
-          </div>
+          )}
+        </FieldRow>
+      </div>
+
+      {submitError && (
+        <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+          <CircleAlert className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+          <span>{submitError}</span>
         </div>
-      </div>
+      )}
 
-      <div className="p-3 bg-secondary/40 rounded-xl border border-border flex items-start gap-2.5 text-xs text-muted-foreground">
-        <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-        <span>
-          Votre mot de passe est haché avec <strong>bcrypt</strong> (10 tours de salage) et protégé dans votre coffre SQLite local.
-        </span>
-      </div>
-
-      <div className="sticky bottom-0 bg-background/95 backdrop-blur-sm pt-3 pb-2 border-t border-border/40 z-10 flex items-center gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => setStep(1)}
-          disabled={loading}
-          className="gap-2 cursor-pointer h-11 px-4 rounded-xl"
-        >
+      <div className="sticky bottom-0 bg-background pt-3 pb-5 border-t border-border/40 z-10 flex items-center gap-3">
+        <Button type="button" variant="outline" onClick={() => setStep(1)} disabled={loading} className="h-11 gap-2">
           <ChevronLeft className="w-4 h-4" />
           <span>Retour</span>
         </Button>
-
-        <Button
-          type="submit"
-          className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground gap-2 font-bold shadow-md hover:shadow-lg transition-all cursor-pointer text-sm h-11 rounded-xl"
-          disabled={loading}
-        >
-          {loading ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin mr-2" /> Initialisation de votre espace...
-            </>
-          ) : (
-            <>
-              <span>Lancer Facturier</span>
-              <Sparkles className="w-4 h-4 ml-1 text-amber-300" />
-            </>
-          )}
+        <Button type="submit" className="flex-1 h-11 font-semibold" disabled={loading}>
+          {loading && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
+          {loading ? 'Création de votre espace…' : 'Lancer Facturier'}
         </Button>
       </div>
     </motion.form>

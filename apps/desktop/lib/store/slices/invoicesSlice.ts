@@ -1,5 +1,6 @@
 "use client";
 
+import { getLocalTodayIso } from "@/lib/utils";
 import { StateCreator } from "zustand";
 import type { UserResponse } from "@/lib/types/api";
 import { Invoice, InvoiceDraft, Payment, CreditNote, Service } from "../types";
@@ -53,7 +54,7 @@ export const createInvoicesSlice: StateCreator<InvoicesSlice, [], [], InvoicesSl
   invoiceDraft: {
     selectedClient: null,
     items: [{ id: "1", description: "", quantity: 1, unitPrice: 0, total: 0 }],
-    invoiceDate: new Date().toISOString().split("T")[0],
+    invoiceDate: getLocalTodayIso(),
     discount: 0,
     notes: "",
   },
@@ -150,7 +151,7 @@ export const createInvoicesSlice: StateCreator<InvoicesSlice, [], [], InvoicesSl
       invoiceDraft: {
         selectedClient: null,
         items: [{ id: "1", description: "", quantity: 1, unitPrice: 0, total: 0 }],
-        invoiceDate: new Date().toISOString().split("T")[0],
+        invoiceDate: getLocalTodayIso(),
         discount: 0,
         notes: "",
       },

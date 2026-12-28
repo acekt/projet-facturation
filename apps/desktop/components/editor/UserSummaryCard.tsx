@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { User, Mail, ShieldCheck, CheckCircle2, XCircle, Save } from "lucide-react";
+import { ShieldCheck, CheckCircle2, XCircle, Save } from "lucide-react";
+import { StatusBadge } from "@workspace/ui/components/status-badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@workspace/ui/components/card";
 import { Button } from "@workspace/ui/components/button";
 import { Avatar, AvatarFallback } from "@workspace/ui/components/avatar";
@@ -25,27 +26,27 @@ export function UserSummaryCard({
   isEditing,
 }: UserSummaryCardProps) {
   return (
-    <Card className="bg-card border-border sticky top-6 shadow-sm overflow-hidden">
-      <CardHeader className="pb-3 border-b border-border/60 bg-muted/20">
-        <CardTitle className="text-foreground font-semibold text-base">Fiche Utilisateur</CardTitle>
+    <Card className="bg-card border-border sticky top-0 shadow-sm gap-4">
+      <CardHeader>
+        <CardTitle className="text-foreground font-semibold text-base">Fiche utilisateur</CardTitle>
         <CardDescription className="text-xs">
-          Aperçu temps réel du profil avant enregistrement
+          Aperçu avant enregistrement
         </CardDescription>
       </CardHeader>
-      <CardContent className="p-4 sm:p-5 space-y-4">
+      <CardContent className="space-y-4">
         {/* AVATAR + NOM */}
         <div className="flex items-center gap-3 p-3 rounded-xl bg-secondary/50 border border-border">
           <Avatar className="w-11 h-11 ring-2 ring-primary/20">
             <AvatarFallback className="bg-primary text-primary-foreground font-bold text-sm">
-              {getInitials(name || "Utilisateur")}
+              {getInitials(name, "U")}
             </AvatarFallback>
           </Avatar>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-foreground truncate">
-              {name || "Nom non défini"}
+              {name.trim() || "Nom à saisir"}
             </p>
             <p className="text-xs text-muted-foreground truncate">
-              {email || "email@domaine.ga"}
+              {email || "Adresse e-mail à saisir"}
             </p>
           </div>
         </div>
@@ -57,15 +58,7 @@ export function UserSummaryCard({
               <ShieldCheck className="w-3.5 h-3.5 text-primary" />
               Rôle
             </span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                role === "admin"
-                  ? "bg-primary/10 text-primary border border-primary/20"
-                  : "bg-secondary text-secondary-foreground"
-              }`}
-            >
-              {role === "admin" ? "Administrateur" : "Opérateur"}
-            </span>
+            <span className="font-medium text-foreground">{role === "admin" ? "Administrateur" : "Opérateur"}</span>
           </div>
 
           <div className="flex items-center justify-between p-2 rounded-lg bg-background border border-border/70">
@@ -77,15 +70,7 @@ export function UserSummaryCard({
               )}
               Statut du compte
             </span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                isActive
-                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                  : "bg-destructive/10 text-destructive border border-destructive/20"
-              }`}
-            >
-              {isActive ? "Actif (Autorisé)" : "Désactivé"}
-            </span>
+            <StatusBadge variant={isActive ? "active" : "inactive"} label={isActive ? "Actif" : "Inactif"} />
           </div>
         </div>
 
@@ -93,19 +78,16 @@ export function UserSummaryCard({
         <div className="pt-2">
           <Button
             type="submit"
-            className="w-full bg-primary hover:bg-primary/90 text-primary-foreground h-11 font-medium cursor-pointer flex items-center justify-center gap-2 shadow-sm"
+            className="w-full h-11 gap-2 cursor-pointer"
             disabled={isSubmitting}
           >
             <Save className="w-4 h-4" />
             {isSubmitting
-              ? "Enregistrement..."
+              ? "Enregistrement…"
               : isEditing
-              ? "Mettre à jour (Ctrl+S)"
+              ? "Enregistrer (Ctrl+S)"
               : "Créer le compte (Ctrl+S)"}
           </Button>
-          <p className="text-[10px] text-center text-muted-foreground mt-2">
-            Raccourci clavier : Touche <kbd className="font-mono bg-muted px-1 rounded">Ctrl</kbd> + <kbd className="font-mono bg-muted px-1 rounded">S</kbd>
-          </p>
         </div>
       </CardContent>
     </Card>

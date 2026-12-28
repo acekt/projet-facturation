@@ -1,906 +1,609 @@
 "use client";
 
 import * as React from "react";
-import {
-  Mail,
-  MessageCircle,
-  Send,
-  FileText,
-  CheckCircle2,
-  Download,
-  Copy,
-  AlertCircle,
-  FolderOpen,
-  Settings2,
-  Loader2,
-} from "lucide-react";
+import { AlertCircle, CheckCircle2, Copy, Download, FileText, FolderOpen, Loader2, Mail, MessageCircle, Send, Settings2 } from "lucide-react";
+import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from "@workspace/ui/components/dialog";
 import { Button } from "@workspace/ui/components/button";
-import { Label } from "@workspace/ui/components/label";
-import { Input } from "@workspace/ui/components/input";
-import { Textarea } from "@workspace/ui/components/textarea";
 import { Checkbox } from "@workspace/ui/components/checkbox";
+import { Input } from "@workspace/ui/components/input";
 import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs";
-import { Badge } from "@workspace/ui/components/badge";
-import { Quote, Invoice, CreditNote, useStore } from "@/lib/store";
-import { ShareService, type ShareDocumentType } from "@/lib/services/ShareService";
-import {
-  logDocumentShareAction,
-  sendDocumentEmailInAppAction,
-  testSmtpConnectionAction,
-} from "@/app/actions/share.actions";
+import { Textarea } from "@workspace/ui/components/textarea";
 import { updateClient } from "@/app/actions/client.actions";
-import { updateSettings, clearSmtpPasswordAction } from "@/app/actions/settings.actions";
-import { Permissions } from "@/lib/permissions";
-import { toast } from "sonner";
-import {
-  exportElementToPdfBase64,
-  exportElementToPdfDialog,
-} from "@/lib/electron-print";
+import { clearSmtpPasswordAction, updateSettings } from "@/app/actions/settings.actions";
+import { logDocumentShareAction, sendDocumentEmailInAppAction, testSmtpConnectionAction } from "@/app/actions/share.actions";
 import { DocumentA4 } from "@/components/document-a4";
 import type { DocumentType } from "@/components/features/document-a4/A4Header";
-import type {
-  InvoiceResponse,
-  QuoteResponse,
-  CreditNoteResponse,
-} from "@/lib/types/api";
+import { FieldRow } from "@/components/features/common/FieldRow";
+import { PasswordInput } from "@/components/features/common/PasswordInput";
+import { exportElementToPdfBase64, exportElementToPdfDialog } from "@/lib/electron-print";
+import { Permissions } from "@/lib/permissions";
+import { ShareService, type ShareContext, type ShareDocumentType } from "@/lib/services/ShareService";
+import { useStore, type Client, type CreditNote, type Invoice, type Quote } from "@/lib/store";
+import type { CreditNoteResponse, InvoiceResponse, QuoteResponse } from "@/lib/types/api";
+import { describeActionError } from "@/lib/utils/action-error";
+import { isValidEmail } from "@/lib/utils/contact";
+import { displayDocumentNumber } from "@/lib/utils/document-number";
+import { buildDocumentPdfFilename } from "@/lib/utils/document-pdf";
+
+type SharedDocument = Quote | Invoice | CreditNote;
+type ShareKind = "quote" | "credit_note" | "invoice";
 
 interface ShareDocumentModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  document: Quote | Invoice | CreditNote;
+  document: SharedDocument;
   type: ShareDocumentType;
 }
 
-export function ShareDocumentModal({
-  open,
-  onOpenChange,
-  document: docData,
-  type,
-}: ShareDocumentModalProps) {
+function shareKind(type: ShareDocumentType): ShareKind {
+  if (type === "quote" || type === "devis") return "quote";
+  if (type === "credit_note" || type === "avoir") return "credit_note";
+  return "invoice";
+}
+
+const A4_TYPE: Record<ShareKind, DocumentType> = { quote: "devis", credit_note: "avoir", invoice: "facture" };
+const DOCUMENT_LABEL: Record<ShareKind, string> = { quote: "ce devis", credit_note: "cet avoir", invoice: "cette facture" };
+
+const errorText = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback);
+
+export function ShareDocumentModal({ open, onOpenChange, document: docData, type }: ShareDocumentModalProps) {
+  const kind = shareKind(type);
+  const a4ContainerId = `share-modal-a4-${String(docData?.id || docData?.number || "doc").replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+
+  return (
+    <>
+      {/* Rendu A4 autonome hors écran : le PDF envoyé est celui de l'aperçu, quelle que soit la page ouverte. */}
+      {open && docData && (
+        <div
+          style={{ position: "fixed", left: "-9999px", top: 0, width: "210mm", pointerEvents: "none", zIndex: -1 }}
+          aria-hidden="true"
+        >
+          <div id={a4ContainerId}>
+            <DocumentA4 data={docData as unknown as InvoiceResponse | QuoteResponse | CreditNoteResponse} type={A4_TYPE[kind]} />
+          </div>
+        </div>
+      )}
+
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-[600px] max-h-[88vh] flex flex-col overflow-hidden p-0 gap-0">
+          {/* Démonté à la fermeture. Le message n'est préparé qu'à l'ouverture : l'enregistrement du contact ou de la
+              configuration e-mail relançait cette préparation et effaçait le texte déjà modifié. */}
+          {docData && (
+            <ShareForm
+              key={docData.id}
+              docData={docData}
+              kind={kind}
+              a4ContainerId={a4ContainerId}
+              onClose={() => onOpenChange(false)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function ShareForm({
+  docData,
+  kind,
+  a4ContainerId,
+  onClose,
+}: {
+  docData: SharedDocument;
+  kind: ShareKind;
+  a4ContainerId: string;
+  onClose: () => void;
+}) {
+  const settings = useStore((s) => s.settings);
+  const setSettings = useStore((s) => s.setSettings);
+  const clients = useStore((s) => s.clients);
+  const creditNotes = useStore((s) => s.creditNotes);
+  const updateClientInStore = useStore((s) => s.updateClient);
+  // Lot L8 (ADR-0101) : la configuration SMTP est réservée à l'administrateur, comme côté serveur.
+  const canConfigureSmtp = Permissions.configureSmtp(useStore((s) => s.user?.role));
+
+  // Par identifiant seulement : avec le nom ou l'adresse, les coordonnées d'un homonyme étaient modifiées.
+  const client = React.useMemo<Client | undefined>(() => clients?.find((c) => c.id === docData.clientId), [clients, docData.clientId]);
+  const companyName = settings?.companyName || "Notre entreprise";
+  const pdfFilename = buildDocumentPdfFilename(A4_TYPE[kind], docData.number);
+
+  const [initial] = React.useState(() => {
+    const context: ShareContext = { creditNotes, rates: settings };
+    return {
+      phone: (client?.phone || "").trim(),
+      email: (client?.email || (docData as Invoice | Quote).clientEmail || "").trim(),
+      subject: ShareService.generateEmailSubject(docData, kind, companyName),
+      whatsapp: ShareService.generateDocumentMessage(docData, kind, companyName, "whatsapp", context),
+      emailBody: ShareService.generateDocumentMessage(docData, kind, companyName, "email", context),
+    };
+  });
+
   const [channel, setChannel] = React.useState<"whatsapp" | "email">("whatsapp");
-  const [phone, setPhone] = React.useState("");
-  const [email, setEmail] = React.useState("");
-  const [emailSubject, setEmailSubject] = React.useState("");
-  const [whatsappMessage, setWhatsappMessage] = React.useState("");
-  const [emailMessage, setEmailMessage] = React.useState("");
-  const [generatePdf, setGeneratePdf] = React.useState(true);
+  const [phone, setPhone] = React.useState(initial.phone);
+  const [email, setEmail] = React.useState(initial.email);
+  const [emailSubject, setEmailSubject] = React.useState(initial.subject);
+  const [whatsappMessage, setWhatsappMessage] = React.useState(initial.whatsapp);
+  const [emailMessage, setEmailMessage] = React.useState(initial.emailBody);
+  const [attachPdf, setAttachPdf] = React.useState(true);
+  // `null` : choix par défaut (enregistrer un premier numéro, ne pas remplacer celui qui existe).
+  const [savePhone, setSavePhone] = React.useState<boolean | null>(null);
   const [isSending, setIsSending] = React.useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = React.useState(false);
   const [phoneError, setPhoneError] = React.useState<string | null>(null);
   const [emailError, setEmailError] = React.useState<string | null>(null);
-  const [confirmationMessage, setConfirmationMessage] = React.useState<string | null>(null);
-
-  // Configuration rapide SMTP in-modal
-  const [showQuickSmtpForm, setShowQuickSmtpForm] = React.useState(false);
-  const [smtpHost, setSmtpHost] = React.useState("");
-  const [smtpPort, setSmtpPort] = React.useState(587);
-  const [smtpUser, setSmtpUser] = React.useState("");
-  const [smtpPass, setSmtpPass] = React.useState("");
-  const [smtpSecure, setSmtpSecure] = React.useState(false);
-  const [isSavingSmtp, setIsSavingSmtp] = React.useState(false);
-
-  const settings = useStore((s) => s.settings);
-  const setSettings = useStore((s) => s.setSettings);
-  const clients = useStore((s) => s.clients);
-  const updateClientInStore = useStore((s) => s.updateClient);
-  const companyName = settings?.companyName || "Notre Entreprise";
+  const [confirmation, setConfirmation] = React.useState<{ title: string; text: string } | null>(null);
+  const [showSmtpForm, setShowSmtpForm] = React.useState(false);
 
   // SEC-06 (ADR-0098) : le mot de passe SMTP n'est jamais renvoyé ; seul l'indicateur « configuré » l'est.
   const isSmtpPassConfigured = Boolean(settings?.smtpPassConfigured);
-  // Lot L8 (ADR-0101) : la configuration SMTP est réservée à l'administrateur, comme côté serveur.
-  const canConfigureSmtp = Permissions.configureSmtp(useStore((s) => s.user?.role));
-  const [isClearingSmtpPass, setIsClearingSmtpPass] = React.useState(false);
-  const isSmtpConfigured = Boolean(
-    settings?.smtpHost?.trim() &&
-      settings?.smtpUser?.trim() &&
-      isSmtpPassConfigured
-  );
+  const isSmtpConfigured = Boolean(settings?.smtpHost?.trim() && settings?.smtpUser?.trim() && isSmtpPassConfigured);
 
-  const normalizedKind = React.useMemo(() => {
-    if (type === "quote" || type === "devis") return "quote" as const;
-    if (type === "credit_note" || type === "avoir") return "credit_note" as const;
-    return "invoice" as const;
-  }, [type]);
+  const normalizedPhone = ShareService.isValidWhatsAppPhone(phone) ? ShareService.normalizePhoneForWhatsApp(phone) : "";
+  const savedPhone = (client?.phone || "").trim();
+  const savedEmail = (client?.email || "").trim();
+  const isNewPhone = Boolean(client && normalizedPhone && normalizedPhone !== ShareService.normalizePhoneForWhatsApp(savedPhone));
+  const isNewEmail = Boolean(client && isValidEmail(email) && email.trim().toLowerCase() !== savedEmail.toLowerCase());
+  const willSavePhone = isNewPhone && (savePhone ?? !savedPhone);
 
-  const a4Type: DocumentType = React.useMemo(() => {
-    if (normalizedKind === "quote") return "devis";
-    if (normalizedKind === "credit_note") return "avoir";
-    return "facture";
-  }, [normalizedKind]);
-
-  const docLabelLower = React.useMemo(() => {
-    if (normalizedKind === "quote") return "ce devis";
-    if (normalizedKind === "credit_note") return "cet avoir";
-    return "cette facture";
-  }, [normalizedKind]);
-
-  const pdfFilename = React.useMemo(() => {
-    const prefix =
-      normalizedKind === "quote"
-        ? "Devis"
-        : normalizedKind === "credit_note"
-          ? "Avoir"
-          : "Facture";
-    const safeNumber = String(docData?.number || "DOC").replace(/[<>:"/\\|?*]/g, "_");
-    return `${prefix}_${safeNumber}.pdf`;
-  }, [normalizedKind, docData?.number]);
-
-  const hiddenA4ContainerId = React.useMemo(
-    () => `share-modal-a4-${String(docData?.id || docData?.number || "doc").replace(/[^a-zA-Z0-9_-]/g, "_")}`,
-    [docData?.id, docData?.number]
-  );
-
-  // Résolution intelligente du client dans le store Zustand
-  const matchedClient = React.useMemo(() => {
-    if (!docData) return undefined;
-    const docEmail = (docData as Invoice | Quote).clientEmail?.trim().toLowerCase();
-    const docName = docData.clientName?.trim().toLowerCase();
-    return clients.find(
-      (c) =>
-        c.id === docData.clientId ||
-        (docName && c.name?.trim().toLowerCase() === docName) ||
-        (docEmail && c.email?.trim().toLowerCase() === docEmail)
-    );
-  }, [clients, docData]);
-
-  // Initialisation stricte et séparée de phone et email à l'ouverture
-  React.useEffect(() => {
-    if (open && docData) {
-      const candidatePhone =
-        matchedClient?.phone ||
-        (docData as Invoice & { clientPhone?: string }).clientPhone ||
-        "";
-      const safePhone =
-        candidatePhone && !candidatePhone.includes("@") ? candidatePhone.trim() : "";
-
-      const candidateEmail =
-        matchedClient?.email || (docData as Invoice | Quote).clientEmail || "";
-      const safeEmail =
-        candidateEmail && candidateEmail.includes("@") ? candidateEmail.trim() : "";
-
-      setPhone(safePhone);
-      setEmail(safeEmail);
-      setPhoneError(null);
-      setEmailError(null);
-      setConfirmationMessage(null);
-      setShowQuickSmtpForm(false);
-
-      setEmailSubject(ShareService.generateEmailSubject(docData, type, companyName));
-      setWhatsappMessage(
-        ShareService.generateDocumentMessage(docData, type, companyName, "whatsapp")
-      );
-      setEmailMessage(
-        ShareService.generateDocumentMessage(docData, type, companyName, "email")
-      );
-
-      setSmtpHost(settings?.smtpHost || "");
-      setSmtpPort(settings?.smtpPort || 587);
-      setSmtpUser(settings?.smtpUser || "");
-      setSmtpPass("");
-      setSmtpSecure(Boolean(settings?.smtpSecure));
-    }
-  }, [open, docData, matchedClient, type, companyName, settings]);
-
-  const isPhoneValid = React.useMemo(
-    () => ShareService.isValidWhatsAppPhone(phone),
-    [phone]
-  );
-
-  const isEmailValid = React.useMemo(
-    () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()),
-    [email]
-  );
-
-  // Persistance automatique des coordonnées mises à jour sur la fiche client existante
-  const syncClientContactIfNeeded = async (nextPhone?: string, nextEmail?: string) => {
-    if (!matchedClient) return;
-    const cleanPhone = nextPhone?.trim();
-    const cleanEmail = nextEmail?.trim();
-
-    const phoneChanged =
-      cleanPhone &&
-      !cleanPhone.includes("@") &&
-      ShareService.isValidWhatsAppPhone(cleanPhone) &&
-      cleanPhone !== (matchedClient.phone || "").trim();
-
-    const emailChanged =
-      cleanEmail &&
-      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) &&
-      cleanEmail.toLowerCase() !== (matchedClient.email || "").trim().toLowerCase();
-
-    if (!phoneChanged && !emailChanged) return;
-
-    const updatedPhone = phoneChanged ? cleanPhone : matchedClient.phone || "";
-    const updatedEmail = emailChanged ? cleanEmail : matchedClient.email || "";
-
-    try {
-      const res = await updateClient(matchedClient.id, {
-        name: matchedClient.name,
-        email: updatedEmail || null,
-        phone: updatedPhone || undefined,
-        address: matchedClient.address || undefined,
-        nif: matchedClient.nif || null,
-        rccm: matchedClient.rccm || null,
-        status: matchedClient.status,
-      });
-      if (res.success && res.data) {
-        updateClientInStore(matchedClient.id, {
-          phone: res.data.phone || updatedPhone,
-          email: res.data.email || updatedEmail,
-        });
-      }
-    } catch (err) {
-      console.warn("[ShareDocumentModal] Impossible de synchroniser la fiche client :", err);
-    }
+  /** Enregistre la coordonnée sur la fiche du client. Lève une erreur si le serveur la refuse. */
+  const saveContact = async (change: { phone?: string; email?: string }) => {
+    if (!client) return;
+    const response = await updateClient(client.id, {
+      name: client.name,
+      email: change.email ?? (savedEmail || null),
+      phone: change.phone ?? (savedPhone || undefined),
+      address: client.address || undefined,
+      nif: client.nif || null,
+      rccm: client.rccm || null,
+      status: client.status,
+    });
+    if (!response.success) throw new Error(describeActionError(response, "La fiche du client n'a pas pu être mise à jour."));
+    updateClientInStore(client.id, change);
   };
 
   const handleCopyMessage = async () => {
-    const activeMsg = channel === "whatsapp" ? whatsappMessage : emailMessage;
     try {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(activeMsg);
-      }
-      toast.success("Message copié dans le presse-papiers");
+      await navigator.clipboard.writeText(channel === "whatsapp" ? whatsappMessage : emailMessage);
+      toast.success("Message copié");
     } catch {
-      toast.error("Impossible de copier le message");
+      toast.error("Le message n'a pas pu être copié.");
     }
   };
 
   const handleDownloadPdf = async () => {
     setIsDownloadingPdf(true);
     try {
-      const res = await exportElementToPdfDialog(hiddenA4ContainerId, pdfFilename);
-      if (res.saved) {
-        toast.success("PDF A4 enregistré avec succès", {
-          description: res.filePath || pdfFilename,
-        });
-      }
-    } catch (err) {
-      toast.error("Erreur lors de la génération du PDF", {
-        description: err instanceof Error ? err.message : "Erreur inconnue",
-      });
+      const res = await exportElementToPdfDialog(a4ContainerId, pdfFilename);
+      if (res.saved) toast.success("PDF enregistré", { description: res.filePath || pdfFilename });
+    } catch (error) {
+      toast.error("Le PDF n'a pas pu être généré.", { description: errorText(error, "Erreur inconnue") });
     } finally {
       setIsDownloadingPdf(false);
     }
   };
 
-  const handleSaveAndRevealForEmailFallback = async () => {
+  /** Sans envoi direct : le PDF est enregistré et le texte copié, à coller dans sa propre messagerie. */
+  const handlePrepareEmailManually = async () => {
     setIsSending(true);
     try {
-      const { pdfBase64, filePath } = await exportElementToPdfBase64(
-        hiddenA4ContainerId,
-        pdfFilename
-      );
-      const formattedClipboard = `Objet : ${emailSubject}\nDestinataire : ${email}\n\n${emailMessage}`;
-
-      if (typeof window !== "undefined" && window.electron?.saveAndRevealPdf) {
-        const revealed = await window.electron.saveAndRevealPdf({
-          pdfBase64,
-          pdfFilename,
-          textToCopy: formattedClipboard,
-        });
-        toast.success("PDF A4 généré et message copié", {
-          description: revealed.filePath
-            ? `Fichier révélé : ${revealed.filePath}`
-            : "L'objet et le corps de l'email ont été copiés dans le presse-papiers.",
-        });
+      const textToCopy = `Objet : ${emailSubject}\nDestinataire : ${email}\n\n${emailMessage}`;
+      if (window.electron?.saveAndRevealPdf) {
+        const { pdfBase64 } = await exportElementToPdfBase64(a4ContainerId, pdfFilename);
+        const revealed = await window.electron.saveAndRevealPdf({ pdfBase64, pdfFilename, textToCopy });
+        toast.success("PDF enregistré et message copié", { description: revealed.filePath || undefined });
       } else {
-        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(formattedClipboard);
-        }
-        await exportElementToPdfDialog(hiddenA4ContainerId, pdfFilename);
-        toast.success("PDF généré et texte copié dans le presse-papiers");
+        await navigator.clipboard?.writeText(textToCopy);
+        await exportElementToPdfDialog(a4ContainerId, pdfFilename);
+        toast.success("PDF enregistré et message copié");
       }
-
-      if (filePath && typeof window !== "undefined" && window.electron?.showItemInFolder) {
-        await window.electron.showItemInFolder(filePath);
-      }
-    } catch (err) {
-      toast.error("Erreur lors de la préparation du PDF", {
-        description: err instanceof Error ? err.message : "Erreur inconnue",
-      });
+    } catch (error) {
+      toast.error("Le PDF n'a pas pu être préparé.", { description: errorText(error, "Erreur inconnue") });
     } finally {
       setIsSending(false);
     }
   };
 
-  const handleClearSmtpPass = async () => {
-    setIsClearingSmtpPass(true);
-    try {
-      const res = await clearSmtpPasswordAction();
-      if (res.success && res.data) {
-        setSettings({ ...settings, ...res.data });
-        setSmtpPass("");
-        toast.success("Mot de passe SMTP supprimé");
-      } else {
-        toast.error(res.error || "Impossible de supprimer le mot de passe SMTP");
-      }
-    } finally {
-      setIsClearingSmtpPass(false);
-    }
-  };
-
-  const handleSaveQuickSmtp = async () => {
-    // Mot de passe vide accepté s'il en existe déjà un : le serveur utilise alors celui qui est enregistré.
-    if (!smtpHost.trim() || !smtpUser.trim() || (!smtpPass.trim() && !isSmtpPassConfigured)) {
-      toast.error("Veuillez remplir l'hôte, l'identifiant et le mot de passe SMTP.");
+  const sendByWhatsApp = async () => {
+    if (!normalizedPhone) {
+      setPhoneError("Saisissez un numéro WhatsApp valide, par exemple 077 12 34 56.");
       return;
     }
-    setIsSavingSmtp(true);
+    setIsSending(true);
     try {
-      const testRes = await testSmtpConnectionAction({
-        smtpHost: smtpHost.trim(),
-        smtpPort: Number(smtpPort || 587),
-        smtpUser: smtpUser.trim(),
-        smtpPass,
-        smtpSecure,
-      });
-      if (!testRes.success) {
-        toast.error("Échec de connexion au serveur SMTP", {
-          description: testRes.error,
+      if (willSavePhone) await saveContact({ phone: phone.trim() });
+
+      if (window.electron?.openWhatsAppInApp) {
+        const pdfBase64 = attachPdf ? (await exportElementToPdfBase64(a4ContainerId, pdfFilename)).pdfBase64 : undefined;
+        const result = await window.electron.openWhatsAppInApp({
+          phone: normalizedPhone,
+          message: whatsappMessage,
+          pdfBase64,
+          pdfFilename,
         });
-        return;
-      }
-
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { id, ...currentSettingsPayload } = (settings || {}) as typeof settings & {
-        id?: number;
-      };
-      const updateRes = await updateSettings({
-        ...currentSettingsPayload,
-        smtpHost: smtpHost.trim(),
-        smtpPort: Number(smtpPort || 587),
-        smtpUser: smtpUser.trim(),
-        smtpPass,
-        smtpSecure,
-      });
-
-      if (updateRes.success && updateRes.data) {
-        setSettings({ ...settings, ...updateRes.data });
-        setShowQuickSmtpForm(false);
-        toast.success("Configuration SMTP activée avec succès");
+        setConfirmation({
+          title: "WhatsApp est ouvert",
+          text: result?.filePath
+            ? `Le message est prêt pour ${normalizedPhone}. Glissez le fichier ${pdfFilename}, affiché dans son dossier, dans la conversation, puis envoyez.`
+            : `Le message est prêt pour ${normalizedPhone}. Il reste à l'envoyer depuis WhatsApp.`,
+        });
       } else {
-        toast.error(updateRes.error || "Impossible d'enregistrer les paramètres SMTP");
+        const url = ShareService.generateWhatsAppLink(normalizedPhone, whatsappMessage);
+        if (window.electron?.openExternal) await window.electron.openExternal(url);
+        else window.open(url, "_blank");
+        setConfirmation({ title: "WhatsApp est ouvert", text: `Le message est prêt pour ${normalizedPhone}. Il reste à l'envoyer depuis WhatsApp.` });
       }
-    } catch (err) {
-      toast.error("Erreur lors de la sauvegarde SMTP", {
-        description: err instanceof Error ? err.message : "Erreur inconnue",
-      });
+      // Journalisé une fois WhatsApp ouvert : un échec était inscrit comme un partage réussi.
+      await logDocumentShareAction("WhatsApp", docData.number, normalizedPhone);
+    } catch (error) {
+      toast.error("WhatsApp n'a pas pu être ouvert.", { description: errorText(error, "Erreur inconnue") });
     } finally {
-      setIsSavingSmtp(false);
+      setIsSending(false);
     }
   };
 
-  const handleSend = async () => {
-    setConfirmationMessage(null);
-
-    if (channel === "whatsapp") {
-      if (!ShareService.isValidWhatsAppPhone(phone)) {
-        const msg = "Veuillez saisir un numéro de téléphone WhatsApp valide";
-        setPhoneError(msg);
-        toast.error(msg);
-        return;
-      }
-      setPhoneError(null);
-
-      try {
-        setIsSending(true);
-        const normalizedPhone = ShareService.normalizePhoneForWhatsApp(phone);
-        await syncClientContactIfNeeded(normalizedPhone, undefined);
-
-        let pdfBase64: string | undefined;
-        let savedPath: string | undefined;
-        if (generatePdf) {
-          const pdfResult = await exportElementToPdfBase64(
-            hiddenA4ContainerId,
-            pdfFilename
-          );
-          pdfBase64 = pdfResult.pdfBase64;
-          savedPath = pdfResult.filePath;
-        }
-
-        await logDocumentShareAction("WhatsApp", docData.number, normalizedPhone);
-
-        if (typeof window !== "undefined" && window.electron?.openWhatsAppInApp) {
-          const waRes = await window.electron.openWhatsAppInApp({
-            phone: normalizedPhone,
-            message: whatsappMessage,
-            pdfBase64,
-            pdfFilename,
-          });
-          const finalPath = waRes?.filePath || savedPath;
-          setConfirmationMessage(
-            finalPath
-              ? `Messagerie WhatsApp intégrée ouverte pour ${normalizedPhone}. Le message est pré-rempli et le PDF (${pdfFilename}) est prêt à être glissé-déposé.`
-              : `Messagerie WhatsApp intégrée ouverte pour ${normalizedPhone}.`
-          );
-          toast.success("Messagerie WhatsApp intégrée ouverte", {
-            description: finalPath
-              ? `PDF prêt : ${finalPath}`
-              : `Destinataire : ${normalizedPhone}`,
-          });
-        } else {
-          const waUrl = ShareService.generateWhatsAppLink(
-            normalizedPhone,
-            whatsappMessage
-          );
-          if (typeof window !== "undefined" && window.electron?.openExternal) {
-            await window.electron.openExternal(waUrl);
-          } else if (typeof window !== "undefined") {
-            window.open(waUrl, "_blank");
-          }
-          toast.success("Ouverture de WhatsApp réussie");
-          onOpenChange(false);
-        }
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Erreur lors de l'envoi WhatsApp";
-        toast.error("Erreur lors de l'envoi WhatsApp", { description: message });
-      } finally {
-        setIsSending(false);
-      }
+  const sendByEmail = async () => {
+    const recipient = email.trim();
+    if (!isValidEmail(recipient)) {
+      setEmailError("Saisissez une adresse e-mail valide.");
       return;
     }
-
-    // Canal Email
-    if (!isEmailValid) {
-      const msg = "Veuillez saisir une adresse email destinataire valide";
-      setEmailError(msg);
-      toast.error(msg);
-      return;
-    }
-    setEmailError(null);
-
+    setIsSending(true);
     try {
-      setIsSending(true);
-      await syncClientContactIfNeeded(undefined, email.trim());
-
-      const { pdfBase64 } = await exportElementToPdfBase64(
-        hiddenA4ContainerId,
-        pdfFilename
-      );
-
-      const htmlBody = ShareService.generateDocumentEmailHtml(
-        docData,
-        type,
-        companyName,
-        emailMessage
-      );
-
+      // Le serveur n'accepte que l'adresse de la fiche du client (M4) : on l'y enregistre d'abord.
+      if (isNewEmail) await saveContact({ email: recipient });
+      const { pdfBase64 } = await exportElementToPdfBase64(a4ContainerId, pdfFilename);
       const response = await sendDocumentEmailInAppAction({
-        to: email.trim(),
-        subject:
-          emailSubject.trim() ||
-          ShareService.generateEmailSubject(docData, type, companyName),
+        to: recipient,
+        subject: emailSubject.trim() || initial.subject,
         textBody: emailMessage,
-        htmlBody,
+        htmlBody: ShareService.generateDocumentEmailHtml(docData, kind, companyName, emailMessage, { creditNotes, rates: settings }),
         pdfBase64,
         pdfFilename,
         documentNumber: docData.number,
-        documentType: normalizedKind,
+        documentType: kind,
       });
 
       if (!response.success) {
         // Le serveur renvoie le code au premier niveau de la réponse (`code`), pas dans `details`.
         if (response.code === "SMTP_NOT_CONFIGURED") {
-          setShowQuickSmtpForm(canConfigureSmtp);
-          toast.info("Configuration SMTP requise pour l'envoi direct", {
+          setShowSmtpForm(canConfigureSmtp);
+          toast.info("L'envoi direct n'est pas configuré", {
             description: canConfigureSmtp
-              ? "Configurez votre serveur SMTP ci-dessous ou utilisez l'enregistrement PDF rapide."
-              : "Demandez à un administrateur de configurer le serveur SMTP, ou utilisez l'enregistrement PDF rapide.",
+              ? "Renseignez le serveur d'envoi ci-dessous, ou enregistrez le PDF et copiez le message."
+              : "Demandez à un administrateur de configurer l'envoi d'e-mails, ou enregistrez le PDF et copiez le message.",
           });
           return;
         }
-        throw new Error(response.error || "Échec de l'envoi de l'email");
+        throw new Error(describeActionError(response, "L'e-mail n'a pas pu être envoyé."));
       }
-
-      setConfirmationMessage(
-        `Email envoyé avec succès à ${email.trim()} avec la pièce jointe ${pdfFilename}.`
-      );
-      toast.success("Email envoyé avec succès", {
-        description: `Destinataire : ${email.trim()} • Pièce jointe : ${pdfFilename}`,
-      });
+      setConfirmation({ title: "E-mail envoyé", text: `Envoyé à ${recipient} avec la pièce jointe ${pdfFilename}.` });
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Erreur lors de l'envoi de l'email";
-      toast.error("Échec de l'envoi de l'email", { description: message });
+      toast.error("Échec de l'envoi de l'e-mail", { description: errorText(error, "Erreur inconnue") });
     } finally {
       setIsSending(false);
     }
   };
 
+  // Un e-mail parti est parti : le bouton disparaît, pour ne pas l'envoyer deux fois.
+  const isEmailDone = channel === "email" && confirmation !== null;
+
   return (
     <>
-      {/* Rendu A4 autonome hors-écran pour génération PDF fidèle depuis n'importe quelle vue */}
-      {open && docData && (
-        <div
-          style={{
-            position: "fixed",
-            left: "-9999px",
-            top: 0,
-            width: "210mm",
-            pointerEvents: "none",
-            zIndex: -1,
-          }}
-          aria-hidden="true"
-        >
-          <div id={hiddenA4ContainerId}>
-            <DocumentA4
-              data={
-                docData as unknown as
-                  | InvoiceResponse
-                  | QuoteResponse
-                  | CreditNoteResponse
-              }
-              type={a4Type}
-            />
-          </div>
+      <DialogHeader className="shrink-0 px-6 pt-5 pb-4 border-b border-border bg-muted/20 space-y-3">
+        <div className="pr-6">
+          <DialogTitle>Envoyer le document</DialogTitle>
+          <DialogDescription className="mt-1">
+            Envoyez {DOCUMENT_LABEL[kind]} N° <span className="font-semibold text-foreground">{displayDocumentNumber(docData.number)}</span> à{" "}
+            {docData.clientName}.
+          </DialogDescription>
         </div>
-      )}
+        <Tabs
+          value={channel}
+          onValueChange={(value) => {
+            setChannel(value as "whatsapp" | "email");
+            setConfirmation(null);
+          }}
+          className="w-full"
+        >
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="whatsapp" className="gap-2 cursor-pointer">
+              <MessageCircle className="size-4" aria-hidden="true" />
+              WhatsApp
+            </TabsTrigger>
+            <TabsTrigger value="email" className="gap-2 cursor-pointer">
+              <Mail className="size-4" aria-hidden="true" />
+              E-mail
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </DialogHeader>
 
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-[600px] max-h-[88vh] flex flex-col overflow-hidden p-0 gap-0 bg-card border-border">
-          {/* 1. EN-TÊTE FIXE */}
-          <DialogHeader className="shrink-0 px-6 pt-5 pb-4 border-b border-border bg-muted/20 space-y-3">
-            <div className="flex items-start justify-between gap-3 pr-6">
-              <div>
-                <DialogTitle className="text-lg font-bold flex items-center gap-2">
-                  <Send className="w-5 h-5 text-primary" />
-                  Envoyer le document
-                </DialogTitle>
-                <DialogDescription className="text-xs mt-1">
-                  Envoyez {docLabelLower} N°{" "}
-                  <span className="font-semibold text-foreground">{docData.number}</span>{" "}
-                  ({docData.clientName}) directement depuis l&apos;application.
-                </DialogDescription>
-              </div>
-            </div>
-
-            <Tabs
-              value={channel}
-              onValueChange={(v) => {
-                setChannel(v as "whatsapp" | "email");
-                setConfirmationMessage(null);
-              }}
-              className="w-full"
-            >
-              <TabsList className="grid w-full grid-cols-2 h-9">
-                <TabsTrigger value="whatsapp" className="flex items-center gap-2 text-xs cursor-pointer">
-                  <MessageCircle className="w-4 h-4" />
-                  WhatsApp Intégré
-                </TabsTrigger>
-                <TabsTrigger value="email" className="flex items-center gap-2 text-xs cursor-pointer">
-                  <Mail className="w-4 h-4" />
-                  Email (PDF joint)
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-          </DialogHeader>
-
-          {/* 2. CORPS SCROLLABLE */}
-          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
-            {confirmationMessage && (
-              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 flex items-start gap-3 text-emerald-700 dark:text-emerald-300 text-xs">
-                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
-                <div className="space-y-1">
-                  <p className="font-semibold">Envoi confirmé</p>
-                  <p className="leading-relaxed">{confirmationMessage}</p>
-                </div>
-              </div>
-            )}
-
-            {channel === "whatsapp" ? (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="share-whatsapp-phone" className="text-xs font-semibold">
-                    Numéro WhatsApp
-                  </Label>
-                  {phone.trim() !== "" && (
-                    <Badge
-                      variant="outline"
-                      className={
-                        isPhoneValid
-                          ? "text-[10px] border-emerald-500/40 text-emerald-600 bg-emerald-500/10"
-                          : "text-[10px] border-destructive/40 text-destructive bg-destructive/10"
-                      }
-                    >
-                      {isPhoneValid
-                        ? `Numéro valide (${ShareService.normalizePhoneForWhatsApp(phone)})`
-                        : "Numéro incomplet"}
-                    </Badge>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center justify-center px-3 h-9 rounded-md border border-border bg-muted text-xs font-semibold text-muted-foreground shrink-0">
-                    +241
-                  </span>
-                  <Input
-                    id="share-whatsapp-phone"
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => {
-                      setPhone(e.target.value);
-                      if (phoneError) setPhoneError(null);
-                    }}
-                    placeholder="Entrez le numéro WhatsApp..."
-                    className={phoneError ? "border-destructive focus-visible:ring-destructive" : ""}
-                  />
-                </div>
-                {phoneError && (
-                  <p className="text-xs text-destructive font-medium flex items-center gap-1.5 pt-0.5">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    {phoneError}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {!isSmtpConfigured && (
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 space-y-2.5">
-                    <div className="flex items-start gap-2.5">
-                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                      <div className="text-xs space-y-1">
-                        <p className="font-semibold text-amber-800 dark:text-amber-300">
-                          Serveur d&apos;envoi Email (SMTP) non configuré
-                        </p>
-                        <p className="text-amber-700/90 dark:text-amber-400/90">
-                          Configurez votre SMTP en 1 clic pour envoyer vos PDF directement, ou enregistrez le PDF et copiez l&apos;email formaté.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      {canConfigureSmtp && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setShowQuickSmtpForm((prev) => !prev)}
-                        className="h-8 text-xs gap-1.5 bg-background cursor-pointer"
-                      >
-                        <Settings2 className="w-3.5 h-3.5" />
-                        {showQuickSmtpForm ? "Masquer la configuration SMTP" : "Configurer le SMTP en 1 clic"}
-                      </Button>
-                      )}
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={handleSaveAndRevealForEmailFallback}
-                        disabled={isSending}
-                        className="h-8 text-xs gap-1.5 cursor-pointer"
-                      >
-                        <FolderOpen className="w-3.5 h-3.5" />
-                        Enregistrer le PDF & Copier l&apos;email
-                      </Button>
-                    </div>
-
-                    {canConfigureSmtp && showQuickSmtpForm && (
-                      <div className="pt-2 border-t border-amber-500/20 grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-background/80 p-3 rounded-lg">
-                        <div className="space-y-1">
-                          <Label className="text-[11px]">Hôte SMTP</Label>
-                          <Input
-                            value={smtpHost}
-                            onChange={(e) => setSmtpHost(e.target.value)}
-                            placeholder="Entrez l'hôte du serveur SMTP"
-                            className="h-8 text-xs"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <Label className="text-[11px]">Port SMTP</Label>
-                          <Input
-                            type="number"
-                            value={smtpPort}
-                            onChange={(e) => setSmtpPort(Number(e.target.value) || 587)}
-                            placeholder="Entrez le port SMTP"
-                            className="h-8 text-xs"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <Label className="text-[11px]">Email / Utilisateur SMTP</Label>
-                          <Input
-                            value={smtpUser}
-                            onChange={(e) => setSmtpUser(e.target.value)}
-                            placeholder="Entrez l'adresse email d'expédition"
-                            className="h-8 text-xs"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <Label className="text-[11px]">Mot de passe SMTP</Label>
-                          <Input
-                            type="password"
-                            value={smtpPass}
-                            onChange={(e) => setSmtpPass(e.target.value)}
-                            placeholder={isSmtpPassConfigured ? "Enregistré — laisser vide pour le conserver" : "Mot de passe SMTP"}
-                            className="h-8 text-xs"
-                          />
-                          {isSmtpPassConfigured && (
-                            <button
-                              type="button"
-                              onClick={handleClearSmtpPass}
-                              disabled={isClearingSmtpPass}
-                              className="text-[11px] text-muted-foreground underline-offset-2 hover:text-destructive hover:underline cursor-pointer disabled:opacity-50"
-                            >
-                              Supprimer le mot de passe enregistré
-                            </button>
-                          )}
-                        </div>
-                        <div className="sm:col-span-2 flex items-center justify-between pt-1">
-                          <label className="flex items-center gap-2 text-xs cursor-pointer">
-                            <Checkbox
-                              checked={smtpSecure}
-                              onCheckedChange={(c) => setSmtpSecure(Boolean(c))}
-                            />
-                            <span>SSL/TLS direct (Port 465)</span>
-                          </label>
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={handleSaveQuickSmtp}
-                            disabled={isSavingSmtp}
-                            className="h-8 text-xs gap-1.5 cursor-pointer"
-                          >
-                            {isSavingSmtp && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                            Tester & Activer SMTP
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="share-email-recipient" className="text-xs font-semibold">
-                    Adresse Email du destinataire
-                  </Label>
-                  <Input
-                    id="share-email-recipient"
-                    type="email"
-                    value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      if (emailError) setEmailError(null);
-                    }}
-                    placeholder="Saisir l'adresse email du destinataire..."
-                    className={emailError ? "border-destructive focus-visible:ring-destructive" : ""}
-                  />
-                  {emailError && (
-                    <p className="text-xs text-destructive font-medium flex items-center gap-1.5 pt-0.5">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      {emailError}
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="share-email-subject" className="text-xs font-semibold">
-                    Objet de l&apos;email
-                  </Label>
-                  <Input
-                    id="share-email-subject"
-                    value={emailSubject}
-                    onChange={(e) => setEmailSubject(e.target.value)}
-                    placeholder="Objet de votre email"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Carte d'aperçu de la pièce jointe PDF A4 */}
-            <div className="rounded-xl border border-border bg-muted/30 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-foreground truncate">
-                    {pdfFilename}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    Document A4 généré automatiquement
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleDownloadPdf}
-                  disabled={isDownloadingPdf}
-                  className="h-8 text-xs gap-1.5 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  {isDownloadingPdf ? "Génération..." : "Télécharger PDF"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleCopyMessage}
-                  className="h-8 text-xs gap-1.5 cursor-pointer"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  Copier le message
-                </Button>
-              </div>
-            </div>
-
-            <div className="flex items-center space-x-2">
-              <Checkbox
-                id="generatePdf"
-                checked={generatePdf}
-                onCheckedChange={(c) => setGeneratePdf(Boolean(c))}
-              />
-              <Label
-                htmlFor="generatePdf"
-                className="text-xs leading-none font-normal cursor-pointer text-muted-foreground"
-              >
-                Joindre automatiquement le document PDF A4 officiel ({pdfFilename})
-              </Label>
-            </div>
-
-            {/* Zone Message */}
-            <div className="space-y-1.5">
-              <Label htmlFor="share-message-body" className="text-xs font-semibold">
-                Message ({channel === "whatsapp" ? "Format WhatsApp" : "Format Email professionnel sans astérisques"})
-              </Label>
-              <Textarea
-                id="share-message-body"
-                rows={7}
-                value={channel === "whatsapp" ? whatsappMessage : emailMessage}
-                onChange={(e) => {
-                  if (channel === "whatsapp") {
-                    setWhatsappMessage(e.target.value);
-                  } else {
-                    setEmailMessage(e.target.value);
-                  }
-                }}
-                className="min-h-[150px] text-xs leading-relaxed resize-y font-sans"
-              />
+      <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+        {confirmation && (
+          <div role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3.5 flex items-start gap-3 text-sm text-emerald-800 dark:text-emerald-300">
+            <CheckCircle2 className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-1 min-w-0">
+              <p className="font-semibold">{confirmation.title}</p>
+              <p className="leading-relaxed break-words">{confirmation.text}</p>
             </div>
           </div>
+        )}
 
-          {/* 3. PIED DE MODALE FIXE */}
-          <DialogFooter className="shrink-0 px-6 py-3.5 border-t border-border bg-muted/30 flex items-center justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={isSending}
-              className="cursor-pointer"
+        {channel === "whatsapp" ? (
+          <div className="space-y-3">
+            <FieldRow
+              id="share-whatsapp-phone"
+              label="Numéro WhatsApp"
+              required
+              error={phoneError}
+              hint={normalizedPhone ? `Message envoyé au ${normalizedPhone}` : "Hors du Gabon, commencez par l'indicatif du pays, par exemple +33."}
             >
-              Annuler
-            </Button>
-            <Button
-              type="button"
-              onClick={handleSend}
-              disabled={
-                isSending ||
-                (channel === "whatsapp" ? !phone.trim() : !email.trim())
-              }
-              className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer"
-            >
-              {isSending ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : channel === "whatsapp" ? (
-                <MessageCircle className="w-4 h-4" />
-              ) : (
-                <Mail className="w-4 h-4" />
+              {(aria) => (
+                <Input
+                  {...aria}
+                  type="tel"
+                  autoComplete="off"
+                  value={phone}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    setPhoneError(null);
+                  }}
+                  placeholder="077 12 34 56"
+                />
               )}
-              Envoyer maintenant
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            </FieldRow>
+            {isNewPhone && (
+              <label className="flex items-start gap-2 text-sm text-muted-foreground cursor-pointer">
+                <Checkbox className="mt-0.5" checked={willSavePhone} onCheckedChange={(checked) => setSavePhone(checked === true)} />
+                <span>
+                  {savedPhone ? `Remplacer ${savedPhone} par ce numéro sur la fiche du client` : "Enregistrer ce numéro sur la fiche du client"}
+                </span>
+              </label>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {(!isSmtpConfigured || showSmtpForm) && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3.5 space-y-3">
+                <div className="flex items-start gap-2.5 text-sm">
+                  <AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="space-y-1">
+                    <p className="font-semibold text-amber-800 dark:text-amber-300">L&apos;envoi direct n&apos;est pas configuré</p>
+                    <p className="text-muted-foreground">
+                      {canConfigureSmtp
+                        ? "Renseignez votre serveur d'envoi, ou enregistrez le PDF et copiez le message dans votre messagerie."
+                        : "Un administrateur peut le configurer. En attendant, enregistrez le PDF et copiez le message dans votre messagerie."}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canConfigureSmtp && (
+                    <Button type="button" size="sm" variant="outline" aria-expanded={showSmtpForm} onClick={() => setShowSmtpForm((v) => !v)} className="gap-1.5 bg-background">
+                      <Settings2 className="size-3.5" aria-hidden="true" />
+                      {showSmtpForm ? "Masquer la configuration" : "Configurer l'envoi"}
+                    </Button>
+                  )}
+                  <Button type="button" size="sm" variant="outline" onClick={handlePrepareEmailManually} disabled={isSending} className="gap-1.5 bg-background">
+                    <FolderOpen className="size-3.5" aria-hidden="true" />
+                    Enregistrer le PDF et copier le message
+                  </Button>
+                </div>
+                {canConfigureSmtp && showSmtpForm && (
+                  <SmtpQuickForm
+                    isPassConfigured={isSmtpPassConfigured}
+                    settings={settings}
+                    onSaved={(next) => setSettings({ ...settings, ...next })}
+                    onDone={() => setShowSmtpForm(false)}
+                  />
+                )}
+              </div>
+            )}
+
+            <FieldRow
+              id="share-email-recipient"
+              label="Adresse e-mail du destinataire"
+              required
+              error={emailError}
+              hint={
+                isNewEmail
+                  ? savedEmail
+                    ? `Cette adresse remplacera ${savedEmail} sur la fiche du client.`
+                    : "Cette adresse sera enregistrée sur la fiche du client."
+                  : undefined
+              }
+            >
+              {(aria) => (
+                <Input
+                  {...aria}
+                  type="email"
+                  autoComplete="off"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setEmailError(null);
+                  }}
+                  placeholder="client@exemple.com"
+                />
+              )}
+            </FieldRow>
+            <FieldRow id="share-email-subject" label="Objet">
+              {(aria) => <Input {...aria} value={emailSubject} onChange={(e) => setEmailSubject(e.target.value)} placeholder={initial.subject} />}
+            </FieldRow>
+          </div>
+        )}
+
+        <FieldRow id="share-message-body" label="Message">
+          {(aria) => (
+            <Textarea
+              {...aria}
+              rows={8}
+              value={channel === "whatsapp" ? whatsappMessage : emailMessage}
+              onChange={(e) => (channel === "whatsapp" ? setWhatsappMessage(e.target.value) : setEmailMessage(e.target.value))}
+              className="min-h-[150px] leading-relaxed resize-y"
+            />
+          )}
+        </FieldRow>
+
+        <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <FileText className="size-4 text-primary shrink-0" aria-hidden="true" />
+              <p className="text-sm font-medium text-foreground truncate" title={pdfFilename}>
+                {pdfFilename}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button type="button" variant="outline" size="sm" onClick={handleDownloadPdf} disabled={isDownloadingPdf} className="gap-1.5">
+                <Download className="size-3.5" aria-hidden="true" />
+                {isDownloadingPdf ? "Génération…" : "Télécharger PDF"}
+              </Button>
+              <Button type="button" variant="ghost" size="sm" onClick={handleCopyMessage} className="gap-1.5">
+                <Copy className="size-3.5" aria-hidden="true" />
+                Copier le message
+              </Button>
+            </div>
+          </div>
+          {channel === "whatsapp" ? (
+            <label className="flex items-start gap-2 text-sm text-muted-foreground cursor-pointer">
+              <Checkbox className="mt-0.5" checked={attachPdf} onCheckedChange={(checked) => setAttachPdf(checked === true)} />
+              <span>Préparer le PDF à glisser dans la conversation</span>
+            </label>
+          ) : (
+            <p className="text-sm text-muted-foreground">Ce PDF est joint à l&apos;e-mail.</p>
+          )}
+        </div>
+      </div>
+
+      <DialogFooter className="shrink-0 px-6 py-3.5 border-t border-border bg-muted/30">
+        <Button type="button" variant="outline" onClick={onClose} disabled={isSending}>
+          {confirmation ? "Fermer" : "Annuler"}
+        </Button>
+        {!isEmailDone && (
+          <Button
+            type="button"
+            onClick={channel === "whatsapp" ? sendByWhatsApp : sendByEmail}
+            disabled={isSending || (channel === "whatsapp" ? !phone.trim() : !email.trim())}
+            className="gap-2"
+          >
+            {isSending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />}
+            {channel === "whatsapp" ? "Ouvrir WhatsApp" : "Envoyer maintenant"}
+          </Button>
+        )}
+      </DialogFooter>
     </>
+  );
+}
+
+type StoreSettings = ReturnType<typeof useStore.getState>["settings"];
+
+/** Configuration rapide du serveur d'envoi, testée avant d'être enregistrée. */
+function SmtpQuickForm({
+  settings,
+  isPassConfigured,
+  onSaved,
+  onDone,
+}: {
+  settings: StoreSettings;
+  isPassConfigured: boolean;
+  onSaved: (next: Partial<StoreSettings>) => void;
+  onDone: () => void;
+}) {
+  const [host, setHost] = React.useState(settings?.smtpHost || "");
+  const [port, setPort] = React.useState(String(settings?.smtpPort || 587));
+  const [user, setUser] = React.useState(settings?.smtpUser || "");
+  const [pass, setPass] = React.useState("");
+  const [secure, setSecure] = React.useState(Boolean(settings?.smtpSecure));
+  const [isSaving, setIsSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const handleClearPass = async () => {
+    setIsSaving(true);
+    try {
+      const response = await clearSmtpPasswordAction();
+      if (!response.success || !response.data) throw new Error(describeActionError(response, "Le mot de passe n'a pas pu être supprimé."));
+      onSaved(response.data as Partial<StoreSettings>);
+      setPass("");
+      toast.success("Mot de passe supprimé");
+    } catch (err) {
+      setError(errorText(err, "Le mot de passe n'a pas pu être supprimé."));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSave = async () => {
+    const portNumber = Number(port);
+    // Mot de passe vide accepté s'il en existe déjà un : le serveur utilise alors celui qui est enregistré.
+    if (!host.trim() || !user.trim() || (!pass && !isPassConfigured)) {
+      setError("Renseignez l'hôte, l'identifiant et le mot de passe.");
+      return;
+    }
+    if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
+      setError("Le port est un nombre entre 1 et 65535 (587 ou 465 en général).");
+      return;
+    }
+    setError(null);
+    setIsSaving(true);
+    try {
+      const smtp = { smtpHost: host.trim(), smtpPort: portNumber, smtpUser: user.trim(), smtpPass: pass, smtpSecure: secure };
+      const tested = await testSmtpConnectionAction(smtp);
+      if (!tested.success) throw new Error(describeActionError(tested, "Le serveur d'envoi n'a pas répondu."));
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { id, ...current } = (settings || {}) as StoreSettings & { id?: number };
+      const saved = await updateSettings({ ...current, ...smtp });
+      if (!saved.success || !saved.data) throw new Error(describeActionError(saved, "La configuration n'a pas pu être enregistrée."));
+      onSaved(saved.data as Partial<StoreSettings>);
+      toast.success("Envoi d'e-mails configuré");
+      onDone();
+    } catch (err) {
+      setError(errorText(err, "La configuration n'a pas pu être enregistrée."));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-background p-3 rounded-lg border border-border">
+      <FieldRow id="share-smtp-host" label="Hôte SMTP">
+        {(aria) => <Input {...aria} value={host} onChange={(e) => setHost(e.target.value)} placeholder="smtp.exemple.com" />}
+      </FieldRow>
+      <FieldRow id="share-smtp-port" label="Port">
+        {(aria) => <Input {...aria} inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, "").slice(0, 5))} />}
+      </FieldRow>
+      <FieldRow id="share-smtp-user" label="Identifiant">
+        {(aria) => <Input {...aria} autoComplete="off" value={user} onChange={(e) => setUser(e.target.value)} placeholder="envoi@exemple.com" />}
+      </FieldRow>
+      <FieldRow id="share-smtp-pass" label="Mot de passe" hint={isPassConfigured ? "Laissez vide pour garder celui qui est enregistré." : undefined}>
+        {(aria) => <PasswordInput {...aria} autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />}
+      </FieldRow>
+      <label className="sm:col-span-2 flex items-center gap-2 text-sm cursor-pointer">
+        <Checkbox checked={secure} onCheckedChange={(checked) => setSecure(checked === true)} />
+        <span>Connexion SSL/TLS directe (port 465)</span>
+      </label>
+      {error && (
+        <p role="alert" className="sm:col-span-2 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="sm:col-span-2 flex flex-wrap items-center justify-end gap-2">
+        {isPassConfigured && (
+          <Button type="button" size="sm" variant="ghost" onClick={handleClearPass} disabled={isSaving}>
+            Supprimer le mot de passe enregistré
+          </Button>
+        )}
+        <Button type="button" size="sm" onClick={handleSave} disabled={isSaving} className="gap-1.5">
+          {isSaving && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
+          Tester et enregistrer
+        </Button>
+      </div>
+    </div>
   );
 }

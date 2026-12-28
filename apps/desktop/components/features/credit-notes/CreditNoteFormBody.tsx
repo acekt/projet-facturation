@@ -14,12 +14,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select"
-import { formatCurrency } from "@/lib/utils"
+import { cn, formatCurrency } from "@/lib/utils"
 import type { Invoice } from "@/lib/store"
 import { EditableSelect } from "@/components/features/common/EditableSelect"
+import { NumberField } from "@/components/features/common/NumberField"
+import type { OverpaymentChoice } from "@/lib/utils/credit-note-status"
+import { displayDocumentNumber } from "@/lib/utils/document-number"
+import { formatTaxRate } from "@/lib/utils/tax-rate"
 
 const DEFAULT_CREDIT_NOTE_REASONS = [
-  "Erreur de facturation sur prix ou quantité",
+  "Erreur de facturation sur le prix",
+  "Erreur de facturation sur la quantité",
   "Retour de marchandises ou d'équipements",
   "Remise commerciale accordée après facturation",
   "Annulation partielle ou totale de prestation",
@@ -41,6 +46,11 @@ interface CreditNoteFormBodyProps {
   selectedInvoiceId: string
   onInvoiceSelect: (id: string) => void
   maxRefundableTtc: number
+  /** Déjà payé et reste dû sur la facture, avoirs antérieurs déduits (ADR-0106). */
+  paidAmount: number
+  remainingBeforeCredit: number
+  overpaymentChoice: OverpaymentChoice
+  onOverpaymentChoiceChange: (choice: OverpaymentChoice) => void
   reason: string
   onReasonChange: (val: string) => void
   lines: CreditLineDraft[]
@@ -68,7 +78,17 @@ interface CreditNoteFormBodyProps {
   applyTva?: boolean
   onApplyTvaChange?: (checked: boolean) => void
   isExceedingCeiling: boolean
+  /** Remettre les articles en stock ; absent si la facture n'a aucun article suivi. */
+  restock?: boolean
+  onRestockChange?: (checked: boolean) => void
+  /** Lignes à compléter, signalées sous le champ concerné. */
+  invalidLineIds?: ReadonlySet<string>
 }
+
+const OVERPAYMENT_CHOICES: readonly { value: OverpaymentChoice; label: string }[] = [
+  { value: "refund", label: "À rembourser au client" },
+  { value: "credit", label: "À garder en crédit" },
+]
 
 export function CreditNoteFormBody({
   initialInvoice,
@@ -77,6 +97,10 @@ export function CreditNoteFormBody({
   selectedInvoiceId,
   onInvoiceSelect,
   maxRefundableTtc,
+  paidAmount,
+  remainingBeforeCredit,
+  overpaymentChoice,
+  onOverpaymentChoiceChange,
   reason,
   onReasonChange,
   lines,
@@ -94,142 +118,127 @@ export function CreditNoteFormBody({
   applyTva = true,
   onApplyTvaChange,
   isExceedingCeiling,
+  restock = true,
+  onRestockChange,
+  invalidLineIds,
 }: CreditNoteFormBodyProps) {
+  const overpayment = Math.max(0, computedTotals.total - remainingBeforeCredit)
   return (
     <div className="space-y-4 py-1">
       {!initialInvoice ? (
         <div className="space-y-2">
-          <Label>Facture concernée <span className="text-destructive">*</span></Label>
+          <Label htmlFor="cn-invoice" className="text-muted-foreground">Facture concernée <span className="text-destructive">*</span></Label>
           <Select value={selectedInvoiceId} onValueChange={onInvoiceSelect}>
-            <SelectTrigger className="bg-secondary/50 border-border truncate max-w-full">
+            <SelectTrigger id="cn-invoice" className="bg-secondary/50 border-border truncate max-w-full">
               <SelectValue placeholder="Sélectionner une facture..." />
             </SelectTrigger>
             <SelectContent className="bg-card border-border max-w-[90vw] sm:max-w-[650px]">
               {eligibleInvoices.map((inv) => (
                 <SelectItem key={inv.id} value={inv.id} className="truncate">
-                  {inv.number} — {inv.clientName} ({formatCurrency(inv.total)})
+                  {displayDocumentNumber(inv.number)} — {inv.clientName} ({formatCurrency(inv.total)})
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+          {eligibleInvoices.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              Aucune facture ne peut recevoir d&apos;avoir : seules les factures émises, non annulées et pas encore entièrement créditées sont proposées.
+            </p>
+          )}
         </div>
       ) : (
         <div className="p-3 rounded-lg bg-secondary/50 border border-border flex items-center justify-between gap-2 text-sm">
           <div className="truncate min-w-0">
-            <span className="font-mono font-semibold text-foreground">{initialInvoice.number}</span>
+            <span className="font-mono font-semibold text-foreground">{displayDocumentNumber(initialInvoice.number)}</span>
             <span className="text-muted-foreground ml-2 truncate">• {initialInvoice.clientName}</span>
           </div>
           <span className="font-semibold tabular-nums shrink-0">{formatCurrency(initialInvoice.total)}</span>
         </div>
       )}
 
-      {activeInvoice && (() => {
-        const totalPaid = (activeInvoice.payments || []).reduce((sum, p) => sum + (p.deletedAt ? 0 : p.amount), 0)
-        const remainingBeforeCredit = Math.max(0, (activeInvoice.total || 0) - totalPaid)
-        const potentialOverpayment = Math.max(0, computedTotals.total - remainingBeforeCredit)
-
-        return (
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between text-xs px-3 py-2 rounded-lg bg-secondary/60 border border-border text-foreground">
-              <span className="text-muted-foreground font-medium">Plafond d&apos;avoir disponible sur cette facture :</span>
-              <span className="font-bold tabular-nums text-foreground">{formatCurrency(maxRefundableTtc)}</span>
+      {activeInvoice && (
+        <div className="space-y-2.5">
+          <dl className="grid grid-cols-3 gap-3 text-xs px-3 py-2.5 rounded-lg bg-secondary/60 border border-border">
+            <div>
+              <dt className="text-muted-foreground">Déjà payé</dt>
+              <dd className="font-semibold tabular-nums">{formatCurrency(paidAmount)}</dd>
             </div>
+            <div>
+              <dt className="text-muted-foreground">Reste à payer</dt>
+              <dd className="font-semibold tabular-nums">{formatCurrency(remainingBeforeCredit)}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Avoir possible jusqu&apos;à</dt>
+              <dd className="font-semibold tabular-nums">{formatCurrency(maxRefundableTtc)}</dd>
+            </div>
+          </dl>
 
-            {totalPaid === 0 ? (
-              <div className="p-3 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-900 dark:text-blue-200 text-xs flex items-start gap-2.5">
-                <Info className="w-4 h-4 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-semibold">Nature : Avoir d&apos;imputation (Facture impayée)</span>
-                  <p className="text-[11px] opacity-90 mt-0.5">
-                    Cette facture n&apos;ayant pas encore été réglée, cet avoir réduira la créance du client. Aucun décaissement de trésorerie ne sera effectué.
-                  </p>
-                </div>
+          {overpayment === 0 ? (
+            <p className="p-3 rounded-lg bg-primary/5 border border-primary/20 text-xs flex items-start gap-2.5">
+              <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+              <span>Cet avoir réduit ce que le client doit encore. Aucune somme ne sort de la caisse.</span>
+            </p>
+          ) : (
+            <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs space-y-2.5">
+              <p className="flex items-start gap-2.5 text-amber-900 dark:text-amber-200">
+                <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  Le client aura payé <strong className="tabular-nums">{formatCurrency(overpayment)}</strong> en trop. Que voulez-vous en faire ?
+                </span>
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="group" aria-label="Que faire du trop-perçu">
+                {OVERPAYMENT_CHOICES.map((choice) => (
+                  <button
+                    key={choice.value}
+                    type="button"
+                    aria-pressed={overpaymentChoice === choice.value}
+                    onClick={() => onOverpaymentChoiceChange(choice.value)}
+                    className={cn(
+                      "rounded-md border px-3 py-2 text-xs font-medium cursor-pointer transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                      overpaymentChoice === choice.value ? "bg-primary text-primary-foreground border-primary" : "bg-card text-foreground border-border hover:bg-secondary"
+                    )}
+                  >
+                    {choice.label}
+                  </button>
+                ))}
               </div>
-            ) : (
-              <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-900 dark:text-amber-200 text-xs space-y-2">
-                <div className="flex items-start gap-2.5">
-                  <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-semibold">Facture avec paiements déjà perçus ({formatCurrency(totalPaid)})</span>
-                    <p className="text-[11px] opacity-90 mt-0.5">
-                      {potentialOverpayment > 0
-                        ? `Cet avoir dégage un trop-perçu de ${formatCurrency(potentialOverpayment)} en faveur du client.`
-                        : `Cet avoir viendra déduire le solde restant exigible (${formatCurrency(remainingBeforeCredit)}).`}
-                    </p>
-                  </div>
-                </div>
+              <p className="text-muted-foreground">
+                L&apos;argent n&apos;est rendu qu&apos;au moment où un administrateur choisit « Rembourser le client » dans la liste des avoirs.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
 
-                {potentialOverpayment > 0 && (
-                  <div className="pt-2 border-t border-amber-500/20 space-y-1.5">
-                    <span className="text-[11px] font-medium text-amber-800 dark:text-amber-300 block">Modalité du trop-perçu :</span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!reason.includes("[Remboursement effectif]")) {
-                            onReasonChange(`[Remboursement effectif] ${reason.replace(/\[.*?\]\s*/, "")}`)
-                          }
-                        }}
-                        className={`rounded text-xs whitespace-normal text-center h-auto py-2 px-3 font-semibold cursor-pointer border transition-colors ${
-                          reason.includes("[Remboursement effectif]")
-                            ? "bg-emerald-600 text-white border-emerald-600"
-                            : "bg-card text-foreground border-border hover:bg-secondary"
-                        }`}
-                      >
-                        Remboursement effectif (Décaissement)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!reason.includes("[Crédit client]")) {
-                            onReasonChange(`[Crédit client] ${reason.replace(/\[.*?\]\s*/, "")}`)
-                          }
-                        }}
-                        className={`rounded text-xs whitespace-normal text-center h-auto py-2 px-3 font-semibold cursor-pointer border transition-colors ${
-                          reason.includes("[Crédit client]")
-                            ? "bg-indigo-600 text-white border-indigo-600"
-                            : "bg-card text-foreground border-border hover:bg-secondary"
-                        }`}
-                      >
-                        Crédit client (À valoir)
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )
-      })()}
-
+      {activeInvoice && (<>
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <Label htmlFor="cn-reason">Motif légal de l&apos;avoir <span className="text-destructive">*</span></Label>
-          <span className="text-[11px] text-muted-foreground">Sélection rapide ou saisie libre</span>
+          <Label htmlFor="cn-reason" className="text-muted-foreground">Motif de l&apos;avoir <span className="text-destructive">*</span></Label>
+          <span className="text-[11px] text-muted-foreground">Choisir un motif ou l&apos;écrire</span>
         </div>
         <EditableSelect
+          aria-label="Motifs enregistrés"
           groupKey="credit_note_reason"
           value={reason}
-          onChange={(val) => onReasonChange(val)}
+          onChange={onReasonChange}
           defaultOptions={DEFAULT_CREDIT_NOTE_REASONS}
-          placeholder="Choisir un motif standard ou ajouter le vôtre..."
+          placeholder="Choisir un motif enregistré"
           addPlaceholder="Nouveau motif d'avoir..."
         />
         <Textarea
           id="cn-reason"
           value={reason}
           onChange={(e) => onReasonChange(e.target.value)}
-          placeholder="Entrez ou précisez le motif légal de l'avoir"
+          placeholder="Préciser le motif : il figure sur l'avoir remis au client"
           rows={2}
+          maxLength={1000}
           className="bg-secondary/50 border-border"
         />
       </div>
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label className="text-xs uppercase tracking-wider text-muted-foreground">
-            Lignes de l&apos;avoir (Montants HT)
-          </Label>
+          <h3 className="text-sm font-medium">Lignes de l&apos;avoir (montants HT)</h3>
           <div className="flex flex-wrap items-center gap-1.5">
             {onAdjustToRemaining && (
               <Button
@@ -238,9 +247,9 @@ export function CreditNoteFormBody({
                 size="sm"
                 onClick={onAdjustToRemaining}
                 className="h-7 text-xs gap-1 text-primary hover:text-primary cursor-pointer"
-                title="Ajuste automatiquement les montants pour solder exactement le plafond restant"
+                title="Remplace les lignes par une seule, du montant encore possible"
               >
-                Solde restant
+                Tout créditer
               </Button>
             )}
             {onRestoreOriginalLines && (
@@ -250,9 +259,9 @@ export function CreditNoteFormBody({
                 size="sm"
                 onClick={onRestoreOriginalLines}
                 className="h-7 text-xs gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
-                title="Rétablit les lignes issues de la facture"
+                title="Reprend les lignes de la facture"
               >
-                Lignes d&apos;origine
+                Lignes de la facture
               </Button>
             )}
             <Button type="button" variant="outline" size="sm" onClick={onAddLine} className="h-7 text-xs gap-1">
@@ -261,34 +270,40 @@ export function CreditNoteFormBody({
           </div>
         </div>
 
+        <div className="grid grid-cols-12 gap-2 px-2 text-[11px] text-muted-foreground" aria-hidden="true">
+          <span className="col-span-6">Désignation</span>
+          <span className="col-span-2 text-right">Quantité</span>
+          <span className="col-span-3 text-right">Prix unitaire HT</span>
+        </div>
         <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
           {lines.map((line, index) => (
             <div key={line.id} className="grid grid-cols-12 gap-2 items-center bg-secondary/30 p-2 rounded-lg border border-border">
               <div className="col-span-6">
                 <Input
+                  aria-label={`Désignation, ligne ${index + 1}`}
+                  aria-invalid={invalidLineIds?.has(line.id) && !line.description.trim() ? true : undefined}
                   value={line.description}
                   onChange={(e) => onUpdateLine(index, { description: e.target.value })}
-                  placeholder="Description..."
+                  placeholder="Désignation"
                   className="h-8 text-xs bg-card"
                 />
               </div>
               <div className="col-span-2">
-                <Input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
+                <NumberField
+                  decimals
+                  aria-label={`Quantité, ligne ${index + 1}`}
+                  aria-invalid={invalidLineIds?.has(line.id) && !(line.quantity > 0) ? true : undefined}
                   value={line.quantity}
-                  onChange={(e) => onUpdateLine(index, { quantity: parseFloat(e.target.value) || 0 })}
-                  className="h-8 text-xs bg-card tabular-nums"
+                  onValueChange={(quantity) => onUpdateLine(index, { quantity })}
+                  className="h-8 text-xs bg-card tabular-nums text-right"
                 />
               </div>
               <div className="col-span-3">
-                <Input
-                  type="number"
-                  min="0"
-                  step="1"
+                <NumberField
+                  aria-label={`Prix unitaire HT, ligne ${index + 1}`}
+                  aria-invalid={invalidLineIds?.has(line.id) && !(line.unitPrice > 0) ? true : undefined}
                   value={line.unitPrice}
-                  onChange={(e) => onUpdateLine(index, { unitPrice: Math.round(parseFloat(e.target.value) || 0) })}
+                  onValueChange={(unitPrice) => onUpdateLine(index, { unitPrice })}
                   className="h-8 text-xs bg-card tabular-nums text-right"
                 />
               </div>
@@ -299,7 +314,9 @@ export function CreditNoteFormBody({
                   size="icon"
                   disabled={lines.length <= 1}
                   onClick={() => onRemoveLine(index)}
-                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                  aria-label={`Supprimer la ligne ${index + 1}`}
+                  title="Supprimer la ligne"
+                  className="h-7 w-7 text-muted-foreground hover:text-destructive cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </Button>
@@ -308,6 +325,18 @@ export function CreditNoteFormBody({
           ))}
         </div>
       </div>
+
+      {onRestockChange && (
+        <label className="flex items-start gap-2.5 rounded-lg border border-border p-3 text-sm cursor-pointer">
+          <Checkbox checked={restock} onCheckedChange={(v) => onRestockChange(v === true)} className="mt-0.5" />
+          <span>
+            Remettre les articles en stock
+            <span className="block text-xs text-muted-foreground">
+              Décochez pour une remise ou une erreur de prix : le client garde la marchandise.
+            </span>
+          </span>
+        </label>
+      )}
 
       <div className="p-3 rounded-xl bg-secondary/40 border border-border space-y-2 text-sm">
         <div className="flex justify-between text-xs text-muted-foreground">
@@ -323,7 +352,7 @@ export function CreditNoteFormBody({
               disabled={!onApplyCssChange}
               className="h-3.5 w-3.5"
             />
-            <span>CSS ({settings.cssRate || 1}%)</span>
+            <span>CSS ({formatTaxRate(settings.cssRate || 1)})</span>
           </label>
           <span className="tabular-nums text-foreground">{applyCss ? formatCurrency(computedTotals.cssAmount) : "0 FCFA"}</span>
         </div>
@@ -336,7 +365,7 @@ export function CreditNoteFormBody({
               disabled={!onApplyTpsChange}
               className="h-3.5 w-3.5"
             />
-            <span>TPS ({settings.tpsRate || 9.5}%)</span>
+            <span>TPS ({formatTaxRate(settings.tpsRate || 9.5)})</span>
           </label>
           <span className="tabular-nums text-foreground">{applyTps ? formatCurrency(computedTotals.tpsAmount) : "0 FCFA"}</span>
         </div>
@@ -349,22 +378,22 @@ export function CreditNoteFormBody({
               disabled={!onApplyTvaChange}
               className="h-3.5 w-3.5"
             />
-            <span>TVA ({settings.tvaRate || 18}%)</span>
+            <span>TVA ({formatTaxRate(settings.tvaRate || 18)})</span>
           </label>
           <span className="tabular-nums text-foreground">
-            {applyTva && computedTotals.tvaAmount > 0 ? formatCurrency(computedTotals.tvaAmount) : "0 FCFA (Exonéré)"}
+            {applyTva ? formatCurrency(computedTotals.tvaAmount) : "0 FCFA"}
           </span>
         </div>
 
         <div className="flex justify-between font-bold text-foreground pt-1.5 border-t border-border/60">
-          <span>Total Avoir TTC</span>
+          <span>Total TTC de l&apos;avoir</span>
           <span className="tabular-nums text-primary">{formatCurrency(computedTotals.total)}</span>
         </div>
         {isExceedingCeiling && (
           <div className="flex items-center justify-between gap-2 text-xs text-destructive pt-1.5 border-t border-destructive/20">
             <div className="flex items-center gap-1.5 min-w-0">
               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Le total TTC dépasse le plafond remboursable ({formatCurrency(maxRefundableTtc)}).</span>
+              <span>L&apos;avoir ne peut pas dépasser {formatCurrency(maxRefundableTtc)}.</span>
             </div>
             {onAdjustToRemaining && (
               <Button
@@ -374,12 +403,13 @@ export function CreditNoteFormBody({
                 onClick={onAdjustToRemaining}
                 className="h-6 text-[11px] px-2.5 shrink-0 cursor-pointer shadow-xs"
               >
-                Ajuster au plafond
+                Ramener au maximum
               </Button>
             )}
           </div>
         )}
       </div>
+      </>)}
     </div>
   )
 }
