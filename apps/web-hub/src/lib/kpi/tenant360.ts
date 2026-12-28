@@ -2,16 +2,26 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { requireSuperadmin } from "@/lib/auth/dal";
+import { localDay } from "@/lib/format";
+import { loadDocuments } from "@/lib/kpi/documents";
+import { fetchAll, unwrap } from "@/lib/kpi/fetch-all";
+import {
+  addBalance, emptyTotals, invoiceBalances, isDraftStatus, isLive, licenceState,
+  type LicenceState, type TenantStatus,
+} from "@/lib/kpi/rules";
 
 export interface TenantListItem {
   id: string;
   name: string;
-  status: "active" | "trial" | "suspended" | "expired";
-  planCode: string;
-  planName: string;
+  /** Statut enregistré ; l'état affiché est `licence.state` (échéance comprise). */
+  status: TenantStatus;
+  licence: LicenceState;
+  planId: string | null;
+  planName: string | null;
   priceXaf: number;
-  country: string;
-  licenseExpiresAt: string | null;
+  billingPeriod: string | null;
+  country: string | null;
+  /** Utilisateurs actifs, comme le quota de la formule. */
   usersCount: number;
   devicesCount: number;
   createdAt: string;
@@ -21,8 +31,9 @@ export interface Tenant360Data {
   tenant: {
     id: string;
     name: string;
-    status: "active" | "trial" | "suspended" | "expired";
-    country: string;
+    status: TenantStatus;
+    licence: LicenceState;
+    country: string | null;
     trialEndsAt: string | null;
     licenseExpiresAt: string | null;
     suspendedReason: string | null;
@@ -37,8 +48,8 @@ export interface Tenant360Data {
     name: string;
     priceXaf: number;
     billingPeriod: string;
-    maxUsers: number;
-    maxDevices: number;
+    maxUsers: number | null;
+    maxDevices: number | null;
   } | null;
   users: Array<{
     id: string;
@@ -72,6 +83,8 @@ export interface Tenant360Data {
     totalRevenueXaf: number;
     totalPaidXaf: number;
     pendingXaf: number;
+    overdueCount: number;
+    overdueXaf: number;
   };
   auditLogs: Array<{
     id: string;
@@ -81,6 +94,8 @@ export interface Tenant360Data {
     createdAt: string;
     metadata: Record<string, unknown>;
   }>;
+  /** Nombre total d'entrées d'audit de l'entreprise (seules les 50 dernières sont chargées). */
+  auditTotal: number;
 }
 
 /**
@@ -88,37 +103,29 @@ export interface Tenant360Data {
  */
 async function fetchTenantsListRaw(): Promise<TenantListItem[]> {
   const supabase = createAdminClient();
+  const now = Date.now();
+  const rows = await fetchAll<any>("entreprises", (from, to, count) =>
+    supabase
+      .from("tenants")
+      .select(
+        "id, name, status, country, license_expires_at, trial_ends_at, created_at, plan_id, plans(name, price_xaf, billing_period), profiles(count), sync_devices(count)",
+        count,
+      )
+      .eq("profiles.is_active", true)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, to));
 
-  const { data, error } = await supabase
-    .from("tenants")
-    .select(`
-      id,
-      name,
-      status,
-      country,
-      license_expires_at,
-      created_at,
-      plan_id,
-      plans(code, name, price_xaf),
-      profiles(count),
-      sync_devices(count)
-    `)
-    .order("created_at", { ascending: false });
-
-  if (error || !data) {
-    console.error("[getTenantsList] Erreur de récupération :", error?.message);
-    return [];
-  }
-
-  return data.map((t: any) => ({
+  return rows.map((t) => ({
     id: t.id,
-    name: t.name,
-    status: (t.status || "active").toLowerCase() as any,
-    planCode: t.plans?.code || "starter",
-    planName: t.plans?.name || "Aucun plan",
+    name: t.name || "Entreprise sans nom",
+    status: (t.status || "active").toLowerCase(),
+    licence: licenceState({ status: t.status, licenseExpiresAt: t.license_expires_at, trialEndsAt: t.trial_ends_at }, now),
+    planId: t.plan_id || null,
+    planName: t.plans?.name || null,
     priceXaf: Number(t.plans?.price_xaf || 0),
-    country: t.country || "Cameroun",
-    licenseExpiresAt: t.license_expires_at,
+    billingPeriod: t.plans?.billing_period || null,
+    country: t.country || null,
     usersCount: t.profiles?.[0]?.count || 0,
     devicesCount: t.sync_devices?.[0]?.count || 0,
     createdAt: t.created_at,
@@ -135,31 +142,14 @@ const getCachedTenantsList = unstable_cache(
 );
 
 /**
- * Récupère la liste filtrable et triable des entreprises clientes.
- * Mémoïsé par requête via React.cache() et préchargé dans le Data Cache en 0ms.
+ * Récupère la liste des entreprises clientes. Mémoïsé par requête via React.cache().
  */
-export const getTenantsList = cache(async (filters?: {
-  search?: string;
-  status?: string;
-  planId?: string;
-}): Promise<TenantListItem[]> => {
+export const getTenantsList = cache(async (): Promise<TenantListItem[]> => {
   await requireSuperadmin();
-  const allTenants = await getCachedTenantsList();
-  if (!filters) return allTenants;
-
-  let filtered = allTenants;
-  if (filters.status && filters.status !== "all") {
-    filtered = filtered.filter((t) => t.status === filters.status);
-  }
-  if (filters.planId && filters.planId !== "all") {
-    filtered = filtered.filter((t) => t.planCode === filters.planId);
-  }
-  if (filters.search && filters.search.trim().length > 0) {
-    const s = filters.search.trim().toLowerCase();
-    filtered = filtered.filter((t) => t.name.toLowerCase().includes(s));
-  }
-  return filtered;
+  return getCachedTenantsList();
 });
+
+const AUDIT_SHOWN = 50;
 
 /**
  * Récupère la vue 360° exhaustive d'un tenant pour le Super Admin.
@@ -168,87 +158,64 @@ export const getTenant360 = cache(async (tenantId: string): Promise<Tenant360Dat
   await requireSuperadmin();
   const supabase = createAdminClient();
 
-  // 1. Informations du tenant
-  const { data: tenant, error: tenantErr } = await supabase
-    .from("tenants")
-    .select(`
-      *,
-      plans(*)
-    `)
-    .eq("id", tenantId)
-    .single();
-
-  if (tenantErr || !tenant) {
-    return null;
+  // 1. Entreprise. Un identifiant inconnu ou mal formé donne « entreprise introuvable », une panne donne l'écran d'erreur.
+  const { data: tenant, error: tenantErr } = await supabase.from("tenants").select("*, plans(*)").eq("id", tenantId).single();
+  if (tenantErr && tenantErr.code !== "PGRST116" && tenantErr.code !== "22P02") {
+    throw new Error(`Lecture impossible (entreprise) : ${tenantErr.message}`);
   }
+  if (!tenant) return null;
 
   // 2 à 6. Exécution simultanée de tous les sous-enregistrements sans aucun waterfall
-  const [
-    { data: usersData },
-    { data: devicesData },
-    { data: syncRunsData },
-    { data: invoicesData },
-    { data: paymentsData },
-    { data: quotesData },
-    { data: auditData },
-  ] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("id, email, full_name, role, is_active, created_at")
-      .eq("tenant_id", tenantId)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("sync_devices")
-      .select("device_id, device_name, os, app_version, last_seen_at, last_sync_at, last_status")
-      .eq("tenant_id", tenantId)
-      .order("last_seen_at", { ascending: false }),
+  const [usersData, devicesData, runsResult, documents, auditResult] = await Promise.all([
+    fetchAll<any>("utilisateurs", (from, to, count) =>
+      supabase
+        .from("profiles")
+        .select("id, email, full_name, role, is_active, created_at", count)
+        .eq("tenant_id", tenantId)
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to)),
+    fetchAll<any>("postes", (from, to, count) =>
+      supabase
+        .from("sync_devices")
+        .select("device_id, device_name, os, app_version, last_seen_at, last_sync_at, last_status", count)
+        .eq("tenant_id", tenantId)
+        .order("last_seen_at", { ascending: false })
+        .order("device_id")
+        .range(from, to)),
     supabase
       .from("sync_runs")
       .select("id, device_id, duration_ms, pushed, pulled, error_count, created_at")
       .eq("tenant_id", tenantId)
       .order("created_at", { ascending: false })
       .limit(10),
-    supabase
-      .from("invoices")
-      .select("total, status")
-      .eq("tenant_id", tenantId)
-      .is("deleted_at", null),
-    supabase
-      .from("payments")
-      .select("amount")
-      .eq("tenant_id", tenantId)
-      .is("deleted_at", null),
-    supabase
-      .from("quotes")
-      .select("id")
-      .eq("tenant_id", tenantId)
-      .is("deleted_at", null),
+    loadDocuments(supabase, tenantId),
     supabase
       .from("hub_audit_logs")
-      .select("id, actor_email, action, reason, created_at, metadata")
+      .select("id, actor_email, action, reason, created_at, metadata", { count: "exact" })
       .or(`tenant_id.eq.${tenantId},target_id.eq.${tenantId}`)
       .order("created_at", { ascending: false })
-      .limit(20),
+      .limit(AUDIT_SHOWN),
   ]);
+  const syncRunsData = unwrap<any[]>("dernières synchronisations", runsResult);
+  const auditData = unwrap<any[]>("journal d'audit", auditResult);
 
-  let totalRevenueXaf = 0;
-  invoicesData?.forEach((inv: any) => {
-    totalRevenueXaf += Number(inv.total) || 0;
-  });
-
-  let totalPaidXaf = 0;
-  paymentsData?.forEach((p: any) => {
-    totalPaidXaf += Number(p.amount) || 0;
-  });
-
-  const pendingXaf = Math.max(0, totalRevenueXaf - totalPaidXaf);
+  // ADR-0106 : mêmes règles que le poste (ni brouillon ni annulée, avoirs déduits).
+  const totals = emptyTotals();
+  let overdueXaf = 0;
+  for (const b of invoiceBalances(documents.invoices, documents.payments, documents.creditNotes, localDay())) {
+    addBalance(totals, b);
+    if (b.overdue) overdueXaf += b.outstanding;
+  }
+  const status = String(tenant.status || "active").toLowerCase() as TenantStatus;
 
   return {
     tenant: {
       id: tenant.id,
       name: tenant.name,
-      status: (tenant.status || "active").toLowerCase() as any,
-      country: tenant.country || "Cameroun",
+      status,
+      licence: licenceState({ status, licenseExpiresAt: tenant.license_expires_at, trialEndsAt: tenant.trial_ends_at }),
+      country: tenant.country || null,
       trialEndsAt: tenant.trial_ends_at,
       licenseExpiresAt: tenant.license_expires_at,
       suspendedReason: tenant.suspended_reason,
@@ -264,8 +231,8 @@ export const getTenant360 = cache(async (tenantId: string): Promise<Tenant360Dat
           name: tenant.plans.name,
           priceXaf: Number(tenant.plans.price_xaf || 0),
           billingPeriod: tenant.plans.billing_period,
-          maxUsers: tenant.plans.max_users,
-          maxDevices: tenant.plans.max_devices,
+          maxUsers: tenant.plans.max_users ?? null,
+          maxDevices: tenant.plans.max_devices ?? null,
         }
       : null,
     users: (usersData || []).map((u) => ({
@@ -283,7 +250,7 @@ export const getTenant360 = cache(async (tenantId: string): Promise<Tenant360Dat
       appVersion: d.app_version,
       lastSeenAt: d.last_seen_at,
       lastSyncAt: d.last_sync_at,
-      lastStatus: d.last_status,
+      lastStatus: d.last_status || "pending",
     })),
     recentSyncRuns: (syncRunsData || []).map((r) => ({
       id: r.id,
@@ -295,11 +262,13 @@ export const getTenant360 = cache(async (tenantId: string): Promise<Tenant360Dat
       createdAt: r.created_at,
     })),
     finance: {
-      invoicesCount: invoicesData?.length || 0,
-      quotesCount: quotesData?.length || 0,
-      totalRevenueXaf,
-      totalPaidXaf,
-      pendingXaf,
+      invoicesCount: totals.count,
+      quotesCount: documents.quotes.filter((q) => isLive(q) && !isDraftStatus(q.status)).length,
+      totalRevenueXaf: totals.net,
+      totalPaidXaf: totals.paid,
+      pendingXaf: totals.outstanding,
+      overdueCount: totals.overdue,
+      overdueXaf,
     },
     auditLogs: (auditData || []).map((a) => ({
       id: a.id,
@@ -309,5 +278,6 @@ export const getTenant360 = cache(async (tenantId: string): Promise<Tenant360Dat
       createdAt: a.created_at,
       metadata: (a.metadata || {}) as Record<string, unknown>,
     })),
+    auditTotal: auditResult.count ?? (auditData || []).length,
   };
 });

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createFakeSupabase } from "./helpers/fake-supabase";
 
 // Mock DAL requireSuperadmin
 vi.mock("@/lib/auth/dal", () => ({
@@ -174,46 +175,28 @@ vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
 }));
 
-// Audit 27/12 (ADR-0104) : les RPC appelées par les pages (ex. hub_evaluate_alerts) sont observables.
-const rpcMock = vi.fn(async (_fn: string) => ({ data: 0, error: null }));
-
-const mockSupabaseQueryChain = () => ({
-  rpc: rpcMock,
-  from: (table: string) => {
-    let chain: any = {
-      select: vi.fn(() => chain),
-      order: vi.fn(() => chain),
-      limit: vi.fn(() => chain),
-      is: vi.fn(() => chain),
-      eq: vi.fn(() => chain),
-      gte: vi.fn(() => chain),
-      or: vi.fn(() => chain),
-      ilike: vi.fn(() => chain),
-      single: vi.fn(() => chain),
-      then: (resolve: any) => {
-        if (table === "tenants") return resolve({ data: fixtureTenants, error: null });
-        if (table === "sync_devices") return resolve({ data: fixtureDevices, error: null });
-        if (table === "sync_runs") return resolve({ data: fixtureSyncRuns, error: null });
-        if (table === "invoices") return resolve({ data: fixtureInvoices, error: null });
-        if (table === "payments") return resolve({ data: fixturePayments, error: null });
-        if (table === "quotes") return resolve({ data: fixtureQuotes, error: null });
-        if (table === "alerts") return resolve({ data: fixtureAlerts, error: null });
-        if (table === "plans") return resolve({ data: [{ id: "plan-pro-id", code: "pro", name: "Pro", price_xaf: 35000, billing_period: "monthly", max_users: 10, max_devices: 5, features: {}, is_active: true }], error: null });
-        if (table === "hub_audit_logs") return resolve({ data: fixtureAuditLogs, error: null });
-        if (table === "announcements") return resolve({ data: fixtureAnnouncements, error: null });
-        return resolve({ data: [], error: null });
-      },
-    };
-    return chain;
-  },
+// ADR-0106 : les filtres, le tri et la pagination sont réellement appliqués aux lignes d'essai.
+const supabase = createFakeSupabase({
+  tenants: fixtureTenants,
+  sync_devices: fixtureDevices,
+  sync_runs: fixtureSyncRuns,
+  invoices: fixtureInvoices,
+  payments: fixturePayments,
+  quotes: fixtureQuotes,
+  alerts: fixtureAlerts,
+  plans: [{ id: "plan-pro-id", code: "pro", name: "Pro", price_xaf: 35000, billing_period: "monthly", max_users: 10, max_devices: 5, features: {}, is_active: true }],
+  hub_audit_logs: fixtureAuditLogs,
+  announcements: fixtureAnnouncements,
 });
+// Audit 27/12 (ADR-0104) : les RPC appelées par les pages (ex. hub_evaluate_alerts) sont observables.
+const rpcMock = supabase.client.rpc;
 
 vi.mock("@/utils/supabase/server", () => ({
-  createClient: vi.fn(async () => mockSupabaseQueryChain()),
+  createClient: vi.fn(async () => supabase.client),
 }));
 
 vi.mock("@/utils/supabase/admin", () => ({
-  createAdminClient: vi.fn(() => mockSupabaseQueryChain()),
+  createAdminClient: vi.fn(() => supabase.client),
 }));
 
 describe("Test d'Intégration Global de Tous les Modules du Hub Super Admin", () => {
@@ -231,6 +214,9 @@ describe("Test d'Intégration Global de Tous les Modules du Hub Super Admin", ()
     expect(overview.mrrEstimateXaf).toBe(35000);
     expect(overview.fleet.totalDevices).toBe(1);
     expect(overview.fleet.activeLast24h).toBe(1);
+    // ADR-0106 : les règles sont évaluées ici aussi, sinon le compteur restait à 0 jusqu'à l'ouverture de la page des alertes.
+    expect(rpcMock).toHaveBeenCalledWith("hub_evaluate_alerts");
+    expect(overview.alerts.totalOpen).toBe(1);
     // Audit 24/12 (H1) : tendance réelle sur 7 jours, jours sans donnée à 0 (plus de coefficient ni de valeur inventée).
     expect(overview.trend).toHaveLength(7);
     expect(overview.trend.every((t) => t.revenueXaf >= 0 && t.syncRuns >= 0)).toBe(true);
@@ -241,9 +227,10 @@ describe("Test d'Intégration Global de Tous les Modules du Hub Super Admin", ()
     const tenants = await getTenantsList();
 
     expect(tenants.length).toBe(2);
-    expect(tenants[0].name).toBe("SARL Alpha BTP");
-    expect(tenants[0].planName).toBe("Plan Pro PME");
-    expect(tenants[0].priceXaf).toBe(35000);
+    // De la plus récente à la plus ancienne.
+    expect(tenants.map((t) => t.name)).toEqual(["ETS Beta Commerce", "SARL Alpha BTP"]);
+    expect(tenants[1].planName).toBe("Plan Pro PME");
+    expect(tenants[1].priceXaf).toBe(35000);
   });
 
   it("3. [H4] Module Parc & Synchro (/admin/sync) : getDetailedSyncFleet calcule le SLA p95", async () => {
@@ -265,7 +252,8 @@ describe("Test d'Intégration Global de Tous les Modules du Hub Super Admin", ()
     expect(finance.summary.totalPaidXaf).toBe(2500000); // 2.5M
     expect(finance.summary.outstandingXaf).toBe(1500000); // 1.5M restant
     expect(finance.summary.recoveryRate).toBe(62.5); // 62.5%
-    expect(finance.summary.totalQuotesXaf).toBe(4800000);
+    expect(finance.summary.pendingQuotesXaf).toBe(4800000);
+    expect(finance.summary.pendingQuotesCount).toBe(1);
     expect(finance.topTenants.length).toBe(1);
     expect(finance.topTenants[0].tenantName).toBe("SARL Alpha BTP");
   });

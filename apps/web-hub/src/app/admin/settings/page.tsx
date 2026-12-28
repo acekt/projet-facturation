@@ -6,14 +6,15 @@ import {
   CardHeader,
   CardTitle,
 } from "@workspace/ui/components/card";
-import { ShieldCheck, Database, Cpu, Globe, CheckCircle2, AlertTriangle } from "lucide-react";
-import { Badge } from "@workspace/ui/components/badge";
+import { ShieldCheck, Database, Cpu, RefreshCw, CheckCircle2, AlertTriangle, Settings } from "lucide-react";
+import { HubPageHeader } from "@/components/admin/page-header";
+import { ToneBadge } from "@/components/admin/tone-badge";
 import { requireSuperadmin } from "@/lib/auth/dal";
 import hubPackage from "../../../../package.json";
 
 export const metadata: Metadata = {
-  title: "Paramètres Hub & Configuration Plateforme | Facturier Hub",
-  description: "Configuration réellement chargée par le serveur du Hub Super Admin.",
+  title: "Paramètres",
+  description: "Session et configuration du Hub.",
 };
 
 export const instant = false;
@@ -31,8 +32,8 @@ function ConfigRow({ label, value, ok }: { label: string; value: string; ok?: bo
       <span
         className={
           ok === false
-            ? "font-medium text-amber-600 dark:text-amber-400 flex items-center gap-1 text-right"
-            : "font-mono font-medium text-foreground text-[11px] truncate max-w-[260px] text-right"
+            ? "font-medium text-amber-700 dark:text-amber-400 flex items-center gap-1 text-right"
+            : "font-mono font-medium text-foreground text-[11px] text-right break-all"
         }
       >
         {ok === false && <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
@@ -56,89 +57,77 @@ export default async function AdminSettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-2xl bg-card border border-border shadow-sm">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">Paramètres Hub & Système</h1>
-            <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 text-xs font-mono">
-              v{hubPackage.version}
-            </Badge>
-          </div>
-          <p className="text-xs sm:text-sm text-muted-foreground">
-            Configuration chargée par le serveur du Hub au démarrage (variables d&apos;environnement).
-          </p>
-        </div>
-        <Badge
-          className={
-            missing.length === 0
-              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 px-3 py-1 text-xs font-medium"
-              : "bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 px-3 py-1 text-xs font-medium"
-          }
-        >
+      <HubPageHeader
+        icon={Settings}
+        title="Paramètres"
+        badge={<ToneBadge tone="neutral">Version {hubPackage.version}</ToneBadge>}
+        description="Configuration lue par le serveur du Hub au démarrage. Elle se change dans les variables d'environnement, pas ici."
+      >
+        <ToneBadge tone={missing.length === 0 ? "success" : "warning"}>
           {missing.length === 0 ? "Configuration complète" : `Configuration incomplète : ${missing.join(", ")}`}
-        </Badge>
-      </div>
+        </ToneBadge>
+      </HubPageHeader>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card className="bg-card border-border shadow-sm">
-          <CardHeader className="pb-4">
-            <CardTitle className="text-base font-semibold text-foreground flex items-center gap-2">
+        <Card className="gap-4 bg-card border-border shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
               <Database className="h-4 w-4 text-primary" />
               Supabase
             </CardTitle>
             <CardDescription className="text-xs text-muted-foreground">
-              Base Cloud des organisations, des documents synchronisés et de la télémétrie.
+              Base Cloud des entreprises, de leurs documents synchronisés et de l&apos;activité des postes.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3 pt-0 text-xs">
+          <CardContent className="space-y-3 text-xs">
             <ConfigRow label="Instance Supabase" value={supabaseUrl || "Non configurée"} ok={supabaseUrl ? undefined : false} />
             <ConfigRow label="Clé publique (anon)" value={hasAnonKey ? "Configurée" : "Absente"} ok={hasAnonKey} />
             <ConfigRow label="Clé de service" value={hasServiceKey ? "Configurée" : "Absente"} ok={hasServiceKey} />
-            <ConfigRow label="Isolation des données" value="RLS par organisation (tenant_id)" />
+            <ConfigRow label="Isolation des données" value="Chaque entreprise ne lit que les siennes (RLS)" />
           </CardContent>
         </Card>
 
-        <Card className="bg-card border-border shadow-sm">
-          <CardHeader className="pb-4">
-            <CardTitle className="text-base font-semibold text-foreground flex items-center gap-2">
-              <Globe className="h-4 w-4 text-sky-500" />
-              Synchronisation Desktop
+        <Card className="gap-4 bg-card border-border shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
+              <RefreshCw className="h-4 w-4 text-primary" />
+              Synchronisation des postes
             </CardTitle>
             <CardDescription className="text-xs text-muted-foreground">
-              Les postes Desktop envoient et reçoivent leurs données directement auprès de Supabase.
+              Les postes envoient et reçoivent leurs données directement auprès de Supabase.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3 pt-0 text-xs">
+          <CardContent className="space-y-3 text-xs">
             <ConfigRow label="Mode" value="API Supabase, cycle de 5 minutes" />
-            <ConfigRow label="Conflits" value="Dernière écriture gagnante (horodatage serveur)" />
-            <ConfigRow label="Numérotation" value="Numéro unique par organisation" />
+            <ConfigRow label="Conflits" value="La dernière modification l'emporte" />
+            <ConfigRow label="Numérotation" value="Numéro unique par entreprise" />
             <ConfigRow label="Passerelle PowerSync" value={powersyncUrl || "Non configurée"} />
           </CardContent>
         </Card>
 
-        <Card className="bg-card border-border shadow-sm">
-          <CardHeader className="pb-4">
-            <CardTitle className="text-base font-semibold text-foreground flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-emerald-500" />
+        <Card className="gap-4 bg-card border-border shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-primary" />
               Sécurité
             </CardTitle>
             <CardDescription className="text-xs text-muted-foreground">Règles appliquées par le Hub.</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3 pt-0 text-xs">
-            <ConfigRow label="Accès Hub" value="Administrateur plateforme + MFA TOTP (AAL2)" />
-            <ConfigRow label="Suppression" value="Suppression logique (deletedAt)" />
+          <CardContent className="space-y-3 text-xs">
+            <ConfigRow label="Accès Hub" value="Super-administrateur et double facteur" />
+            <ConfigRow label="Suppression" value="Documents masqués, jamais effacés" />
           </CardContent>
         </Card>
 
-        <Card className="bg-card border-border shadow-sm">
-          <CardHeader className="pb-4">
-            <CardTitle className="text-base font-semibold text-foreground flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-amber-500" />
+        <Card className="gap-4 bg-card border-border shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
+              <Cpu className="h-4 w-4 text-primary" />
               Environnement serveur
             </CardTitle>
             <CardDescription className="text-xs text-muted-foreground">Valeurs lues à l&apos;exécution.</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3 pt-0 text-xs">
+          <CardContent className="space-y-3 text-xs">
             <ConfigRow label="Node.js" value={process.version} />
             <ConfigRow label="Mode" value={process.env.NODE_ENV === "production" ? "Production" : "Développement"} />
           </CardContent>

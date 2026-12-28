@@ -1,760 +1,367 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type {
-  AnnouncementsAndAlertsData,
-  AnnouncementItem,
-  AlertItem,
-} from "@/lib/kpi/announcementActions";
-import {
-  createAnnouncementAction,
-  toggleAnnouncementAction,
-  resolveAlertAction,
-} from "@/lib/kpi/announcementActions";
-import { cn } from "@workspace/ui/lib/utils";
-import {
-  Radio,
-  BellRing,
-  AlertTriangle,
-  AlertCircle,
-  Info,
-  CheckCircle2,
-  Clock,
-  Plus,
-  RefreshCw,
-  Building2,
-  ExternalLink,
-  ShieldAlert,
-  Send,
-  ToggleLeft,
-  ToggleRight,
-  Filter,
-  Check,
-} from "lucide-react";
+import { AlertTriangle, BellRing, CheckCircle2, Megaphone, Plus, Send } from "lucide-react";
+import { Button } from "@workspace/ui/components/button";
+import { Input } from "@workspace/ui/components/input";
+import { KpiCard } from "@workspace/ui/components/kpi-card";
+import { EmptyRow, FilterChips, RefreshButton, SectionTabs, usePagedRows } from "@/components/admin/list-controls";
+import { TABLE } from "@/components/admin/table-classes";
+import { HubPageHeader } from "@/components/admin/page-header";
+import { FIELD_CLASS, PanelError, PanelField, SidePanel, TEXTAREA_CLASS } from "@/components/admin/side-panel";
 import { useToast } from "@/components/admin/toast-context";
+import { ToneBadge } from "@/components/admin/tone-badge";
+import { formatDate, formatDateTime, formatNumber, localDay } from "@/lib/format";
 import {
-  Sheet,
-  SheetContent,
-  SheetTitle,
-  SheetDescription,
-  SheetClose,
-} from "@workspace/ui/components/sheet";
+  createAnnouncementAction, resolveAlertAction, toggleAnnouncementAction,
+  type AlertItem, type AnnouncementItem, type AnnouncementsAndAlertsData, type AnnouncementState,
+} from "@/lib/kpi/announcementActions";
+import { ALERT_STATUS, ANNOUNCEMENT_LEVELS, SEVERITY, type Tone } from "@/lib/labels";
+import { useUrlAction } from "@/lib/use-url-action";
 
-interface AnnouncementsAlertsViewProps {
-  initialData: AnnouncementsAndAlertsData;
-}
+type Tab = "alerts" | "announcements";
+type SeverityFilter = "all" | AlertItem["severity"];
+type StatusFilter = "todo" | "all" | AlertItem["status"];
 
-export function AnnouncementsAlertsView({ initialData }: AnnouncementsAlertsViewProps) {
-  const router = useRouter();
-  const toast = useToast();
+const ANNOUNCEMENT_STATE: Record<AnnouncementState, { label: string; tone: Tone }> = {
+  live: { label: "En ligne", tone: "success" },
+  scheduled: { label: "Programmée", tone: "info" },
+  ended: { label: "Terminée", tone: "neutral" },
+  paused: { label: "Retirée", tone: "warning" },
+};
+const CONNECTION_ERROR = "La connexion au serveur a échoué. Vérifiez votre connexion, puis réessayez.";
+
+export function AnnouncementsAlertsView({ initialData }: { initialData: AnnouncementsAndAlertsData }) {
   // Audit 27/12 : lire les props, pas un état figé au premier rendu — sinon router.refresh() (après une action
   // ou « Actualiser ») recevait les nouvelles données du serveur sans jamais les afficher.
-  const data = initialData;
-  const [activeTab, setActiveTab] = useState<"alerts" | "announcements">("alerts");
-  const [isRefreshing, setIsRefreshing] = useState(false);
-
-  // Filtrage des alertes
-  const [severityFilter, setSeverityFilter] = useState<"all" | "critical" | "warning" | "info">("all");
-  const [statusFilter, setStatusFilter] = useState<"all" | "open" | "acknowledged" | "resolved">("all");
-
-  // Modal création annonce
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [isSubmittingAnnouncement, setIsSubmittingAnnouncement] = useState(false);
-  const [announcementError, setAnnouncementError] = useState<string | null>(null);
-
-  // Actions de résolution d'alerte en cours
-  const [pendingAlertId, setPendingAlertId] = useState<string | null>(null);
-  // Action de toggle annonce en cours
-  const [pendingToggleId, setPendingToggleId] = useState<string | null>(null);
-
-  const { summary, announcements, alerts, tenants } = data;
-
-  const handleRefresh = () => {
-    setIsRefreshing(true);
-    router.refresh();
-    setTimeout(() => setIsRefreshing(false), 800);
-  };
-
-  const handleResolveAlert = async (alertId: string, newStatus: "acknowledged" | "resolved") => {
-    setPendingAlertId(alertId);
-    try {
-      const res = await resolveAlertAction(alertId, newStatus);
-      if (res.success) {
-        toast.success(
-          newStatus === "resolved" ? "Alerte clôturée" : "Alerte prise en compte",
-          "L'état de l'alerte a été mis à jour et consigné dans l'audit."
-        );
-        router.refresh();
-      } else {
-        toast.error("Erreur de mise à jour", res.error);
-      }
-    } finally {
-      setPendingAlertId(null);
-    }
-  };
-
-  const handleToggleAnnouncement = async (id: string, currentStatus: boolean) => {
-    setPendingToggleId(id);
-    try {
-      const res = await toggleAnnouncementAction(id, !currentStatus);
-      if (res.success) {
-        toast.info(
-          "Statut de l'annonce mis à jour",
-          `L'annonce est désormais ${!currentStatus ? "active" : "suspendue"}.`
-        );
-        router.refresh();
-      } else {
-        toast.error("Erreur de modification", res.error);
-      }
-    } finally {
-      setPendingToggleId(null);
-    }
-  };
-
-  const handleCreateAnnouncement = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setIsSubmittingAnnouncement(true);
-    setAnnouncementError(null);
-
-    const formData = new FormData(e.currentTarget);
-    const title = String(formData.get("title") || "");
-    const res = await createAnnouncementAction(formData);
-
-    setIsSubmittingAnnouncement(false);
-    if (!res.success) {
-      setAnnouncementError(res.error || "Erreur lors de la diffusion de l'annonce");
-      toast.error("Échec de la diffusion", res.error);
-    } else {
-      toast.success(
-        "Annonce diffusée en temps réel",
-        `L'annonce "${title}" est maintenant active sur les postes ciblés.`
-      );
-      setIsCreateModalOpen(false);
-      router.refresh();
-    }
-  };
-
-  // Filtrage effectif des alertes
-  const filteredAlerts = alerts.filter((a) => {
-    if (severityFilter !== "all" && a.severity !== severityFilter) return false;
-    if (statusFilter !== "all" && a.status !== statusFilter) return false;
-    return true;
+  const { summary, announcements, alerts, tenants } = initialData;
+  const [tab, setTab] = useState<Tab>("alerts");
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  useUrlAction("tab", (value) => setTab(value === "announcements" ? "announcements" : "alerts"));
+  useUrlAction("new", () => {
+    setTab("announcements");
+    setIsCreateOpen(true);
   });
 
-  const getSeverityBadge = (sev: AlertItem["severity"]) => {
-    switch (sev) {
-      case "critical":
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-destructive/10 text-destructive border border-destructive/30">
-            <AlertCircle className="h-3 w-3 text-destructive" />
-            CRITIQUE
-          </span>
-        );
-      case "warning":
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30">
-            <AlertTriangle className="h-3 w-3 text-amber-500" />
-            ATTENTION
-          </span>
-        );
-      case "info":
-      default:
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/10 text-primary border border-primary/30">
-            <Info className="h-3 w-3 text-primary" />
-            INFO
-          </span>
-        );
-    }
-  };
+  return (
+    <div className="space-y-6">
+      <HubPageHeader icon={BellRing} title="Annonces et alertes" description="Alertes de supervision à traiter, et messages affichés sur les postes des entreprises.">
+        <RefreshButton />
+        <Button size="sm" className="text-xs" onClick={() => setIsCreateOpen(true)}>
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          Nouvelle annonce
+        </Button>
+      </HubPageHeader>
 
-  const getStatusBadge = (status: AlertItem["status"]) => {
-    switch (status) {
-      case "open":
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-destructive/10 text-destructive border border-destructive/20">
-            <span className="h-1.5 w-1.5 rounded-full bg-destructive animate-pulse" />
-            Ouverte
-          </span>
-        );
-      case "acknowledged":
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-            <Clock className="h-2.5 w-2.5 text-amber-500" />
-            Prise en compte
-          </span>
-        );
-      case "resolved":
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-accent/10 text-accent border border-accent/20">
-            <CheckCircle2 className="h-2.5 w-2.5 text-accent" />
-            Résolue
-          </span>
-        );
-    }
-  };
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <KpiCard
+          title="Alertes ouvertes"
+          value={formatNumber(summary.openAlerts)}
+          variant={summary.openAlerts > 0 ? "amber" : "emerald"}
+          icon={<BellRing className="h-4 w-4" aria-hidden="true" />}
+          description={summary.openAlerts > 0 ? "Pas encore prises en charge" : "Rien à traiter"}
+        />
+        <KpiCard
+          title="Alertes critiques"
+          value={formatNumber(summary.criticalAlerts)}
+          variant={summary.criticalAlerts > 0 ? "rose" : "emerald"}
+          icon={<AlertTriangle className="h-4 w-4" aria-hidden="true" />}
+          description="Parmi les alertes ouvertes"
+        />
+        <KpiCard title="Annonces en ligne" value={formatNumber(summary.activeAnnouncements)} variant="indigo" icon={<Megaphone className="h-4 w-4" aria-hidden="true" />} description="Affichées en ce moment sur les postes" />
+      </div>
 
-  const getLevelBadge = (lvl: AnnouncementItem["level"]) => {
-    switch (lvl) {
-      case "critical":
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-destructive/10 text-destructive border border-destructive/30">
-            Critique
-          </span>
+      <SectionTabs<Tab>
+        label="Annonces et alertes"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { value: "alerts", label: "Alertes", count: alerts.filter((a) => a.status !== "resolved").length },
+          { value: "announcements", label: "Annonces", count: announcements.length },
+        ]}
+      />
+
+      {tab === "alerts" ? <AlertList alerts={alerts} total={summary.totalAlerts} /> : <AnnouncementTable announcements={announcements} />}
+      <CreateAnnouncementPanel open={isCreateOpen} onOpenChange={setIsCreateOpen} tenants={tenants} onCreated={() => setTab("announcements")} />
+    </div>
+  );
+}
+
+function AlertList({ alerts, total }: { alerts: AlertItem[]; total: number }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [severity, setSeverity] = useState<SeverityFilter>("all");
+  const [status, setStatus] = useState<StatusFilter>("todo");
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const matchesStatus = (a: AlertItem, s: StatusFilter) => s === "all" || (s === "todo" ? a.status !== "resolved" : a.status === s);
+  const rows = alerts.filter((a) => (severity === "all" || a.severity === severity) && matchesStatus(a, status));
+  const { pageRows, pager } = usePagedRows(rows, `${severity}|${status}`, ["alerte", "alertes"]);
+  const count = (s: StatusFilter) => alerts.filter((a) => matchesStatus(a, s)).length;
+
+  const change = async (alert: AlertItem, next: "acknowledged" | "resolved") => {
+    setBusyId(alert.id);
+    try {
+      const res = await resolveAlertAction(alert.id, next);
+      if (res.success) {
+        toast.success(
+          next === "resolved" ? "Alerte clôturée" : "Alerte prise en charge",
+          next === "resolved" ? "Elle ne sera pas recréée avant 24 heures, même si le problème persiste." : "Elle reste affichée jusqu'à sa clôture.",
         );
-      case "maintenance":
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-secondary text-secondary-foreground border border-border">
-            Maintenance
-          </span>
-        );
-      case "warning":
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30">
-            Avertissement
-          </span>
-        );
-      case "info":
-      default:
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-primary/10 text-primary border border-primary/30">
-            Information
-          </span>
-        );
+        router.refresh();
+      } else {
+        toast.error("L'alerte n'a pas été modifiée", res.error);
+      }
+    } catch {
+      toast.error("L'alerte n'a pas été modifiée", CONNECTION_ERROR);
+    } finally {
+      setBusyId(null);
     }
   };
 
   return (
-    <div className="space-y-6">
-      {/* En-tête de section */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-2xl bg-card border border-border shadow-sm">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-xl bg-primary/10 border border-primary/20 text-primary">
-              <Radio className="h-5 w-5 animate-pulse text-primary" />
-            </div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
-              Annonces Globales &amp; Centre d&apos;Alertes
-            </h1>
-          </div>
-          <p className="text-xs md:text-sm text-muted-foreground max-w-2xl">
-            Diffusion de notifications descendantes vers les terminaux Desktop locaux et traitement proactif des alertes système de supervision.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleRefresh}
-            disabled={isRefreshing}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl bg-secondary border border-border hover:bg-secondary/80 text-foreground transition-colors cursor-pointer"
-          >
-            <RefreshCw className={cn("h-3.5 w-3.5", isRefreshing && "animate-spin text-primary")} />
-            Rafraîchir
-          </button>
-
-          <button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm transition-colors cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            Diffuser une Annonce
-          </button>
-        </div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterChips<StatusFilter>
+          label="Filtrer par état"
+          value={status}
+          onChange={setStatus}
+          options={[
+            { value: "todo", label: "À traiter", count: count("todo") },
+            { value: "open", label: "Ouvertes", count: count("open") },
+            { value: "acknowledged", label: "Prises en charge", count: count("acknowledged") },
+            { value: "resolved", label: "Clôturées", count: count("resolved") },
+            { value: "all", label: "Toutes", count: alerts.length },
+          ]}
+        />
+        <FilterChips<SeverityFilter>
+          label="Filtrer par gravité"
+          value={severity}
+          onChange={setSeverity}
+          options={[
+            { value: "all", label: "Toutes gravités" },
+            { value: "critical", label: "Critiques" },
+            { value: "warning", label: "Avertissements" },
+            { value: "info", label: "Informations" },
+          ]}
+        />
       </div>
 
-      {/* Cartes KPI Synthétiques */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Annonces Actives */}
-        <div className="p-4 rounded-xl bg-card border border-border flex items-center justify-between shadow-sm">
-          <div>
-            <p className="text-xs text-muted-foreground font-medium">Annonces Actives</p>
-            <p className="text-2xl font-bold text-foreground mt-1">
-              {summary.activeAnnouncements}
-            </p>
-            <p className="text-[10px] text-primary mt-1 font-medium">Diffusées en temps réel</p>
-          </div>
-          <div className="p-2.5 rounded-lg bg-primary/10 border border-primary/20 text-primary">
-            <Radio className="h-5 w-5" />
-          </div>
+      {rows.length === 0 ? (
+        <div className="rounded-2xl border border-border bg-card py-12 px-4 text-center text-xs text-muted-foreground">
+          <CheckCircle2 className="h-7 w-7 mx-auto mb-2 text-accent" aria-hidden="true" />
+          {status === "todo" && severity === "all" ? "Aucune alerte à traiter." : "Aucune alerte ne correspond à ces filtres."}
         </div>
-
-        {/* Alertes Ouvertes */}
-        <div className="p-4 rounded-xl bg-card border border-amber-500/20 flex items-center justify-between shadow-sm">
-          <div>
-            <p className="text-xs text-muted-foreground font-medium">Alertes Ouvertes</p>
-            <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1">
-              {summary.openAlerts}
-            </p>
-            <p className="text-[10px] text-muted-foreground mt-1">En attente de traitement</p>
-          </div>
-          <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-500">
-            <BellRing className="h-5 w-5" />
-          </div>
-        </div>
-
-        {/* Alertes Critiques */}
-        <div className="p-4 rounded-xl bg-card border border-destructive/20 flex items-center justify-between shadow-sm">
-          <div>
-            <p className="text-xs text-muted-foreground font-medium">Alertes Critiques</p>
-            <p className="text-2xl font-bold text-destructive mt-1">
-              {summary.criticalAlerts}
-            </p>
-            <p className="text-[10px] text-destructive/80 mt-1">Action immédiate requise</p>
-          </div>
-          <div className="p-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive">
-            <AlertCircle className="h-5 w-5" />
-          </div>
-        </div>
-
-        {/* Total Traitées */}
-        <div className="p-4 rounded-xl bg-card border border-border flex items-center justify-between shadow-sm">
-          <div>
-            <p className="text-xs text-muted-foreground font-medium">Total Alertes Enregistrées</p>
-            <p className="text-2xl font-bold text-foreground mt-1">
-              {summary.totalAlerts}
-            </p>
-            <p className="text-[10px] text-accent mt-1 font-medium">Historique de supervision</p>
-          </div>
-          <div className="p-2.5 rounded-lg bg-secondary border border-border text-foreground">
-            <ShieldAlert className="h-5 w-5" />
-          </div>
-        </div>
-      </div>
-
-      {/* Onglets de navigation entre Alertes et Annonces */}
-      <div className="flex border-b border-border gap-6 text-sm font-medium">
-        <button
-          onClick={() => setActiveTab("alerts")}
-          className={cn(
-            "pb-3 flex items-center gap-2 border-b-2 transition-colors relative cursor-pointer",
-            activeTab === "alerts"
-              ? "border-primary text-primary"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          )}
-        >
-          <BellRing className="h-4 w-4" />
-          <span>Flux des Alertes Système</span>
-          {summary.openAlerts > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20 font-semibold">
-              {summary.openAlerts}
-            </span>
-          )}
-        </button>
-
-        <button
-          onClick={() => setActiveTab("announcements")}
-          className={cn(
-            "pb-3 flex items-center gap-2 border-b-2 transition-colors relative cursor-pointer",
-            activeTab === "announcements"
-              ? "border-primary text-primary"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          )}
-        >
-          <Radio className="h-4 w-4" />
-          <span>Annonces Broadcast Desktop</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-secondary text-secondary-foreground border border-border font-semibold">
-            {announcements.length}
-          </span>
-        </button>
-      </div>
-
-      {/* VUE 1 : FLUX DES ALERTES SYSTÈME */}
-      {activeTab === "alerts" && (
-        <div className="space-y-4">
-          {/* Barre de filtres pour alertes */}
-          <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-card border border-border text-xs shadow-sm">
-            <div className="flex items-center gap-2">
-              <Filter className="h-3.5 w-3.5 text-muted-foreground" />
-              <span className="text-muted-foreground font-medium">Sévérité :</span>
-              <div className="flex items-center gap-1">
-                {(["all", "critical", "warning", "info"] as const).map((sev) => (
-                  <button
-                    key={sev}
-                    onClick={() => setSeverityFilter(sev)}
-                    className={cn(
-                      "px-2.5 py-1 rounded-md text-[11px] capitalize transition-colors cursor-pointer",
-                      severityFilter === sev
-                        ? "bg-primary text-primary-foreground font-semibold shadow-sm"
-                        : "bg-secondary/60 text-muted-foreground hover:text-foreground hover:bg-secondary"
-                    )}
-                  >
-                    {sev === "all" ? "Toutes" : sev}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-muted-foreground font-medium">Statut :</span>
-              <div className="flex items-center gap-1">
-                {(["all", "open", "acknowledged", "resolved"] as const).map((st) => (
-                  <button
-                    key={st}
-                    onClick={() => setStatusFilter(st)}
-                    className={cn(
-                      "px-2.5 py-1 rounded-md text-[11px] capitalize transition-colors cursor-pointer",
-                      statusFilter === st
-                        ? "bg-primary text-primary-foreground font-semibold shadow-sm"
-                        : "bg-secondary/60 text-muted-foreground hover:text-foreground hover:bg-secondary"
-                    )}
-                  >
-                    {st === "all"
-                      ? "Tous"
-                      : st === "open"
-                      ? "Ouverte"
-                      : st === "acknowledged"
-                      ? "Prise en compte"
-                      : "Résolue"}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Liste des alertes */}
-          <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm">
-            {filteredAlerts.length === 0 ? (
-              <div className="p-12 text-center text-muted-foreground">
-                <CheckCircle2 className="h-8 w-8 mx-auto mb-2 text-accent" />
-                <p className="text-sm font-medium text-foreground">Aucune alerte correspondante</p>
-                <p className="text-xs text-muted-foreground mt-1">Tous les indicateurs système et métriques de synchronisation sont nominaux.</p>
-              </div>
-            ) : (
-              <div className="divide-y divide-border">
-                {filteredAlerts.map((alt) => (
-                  <div
-                    key={alt.id}
-                    className="p-4 hover:bg-muted/30 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-4"
-                  >
-                    <div className="space-y-1.5 flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {getSeverityBadge(alt.severity)}
-                        {getStatusBadge(alt.status)}
-                        <h4 className="text-sm font-semibold text-foreground truncate">
-                          {alt.title}
-                        </h4>
-                      </div>
-
-                      <p className="text-xs text-muted-foreground leading-relaxed">
-                        {alt.message}
-                      </p>
-
-                      <div className="flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground">
-                        <span className="flex items-center gap-1">
-                          <Clock className="h-3 w-3 text-muted-foreground/70" />
-                          {new Date(alt.createdAt).toLocaleString("fr-FR")}
-                        </span>
-
-                        {alt.tenantName && (
-                          <span className="flex items-center gap-1 text-foreground font-medium">
-                            <Building2 className="h-3 w-3 text-muted-foreground" />
-                            {alt.tenantId ? (
-                              <Link
-                                href={`/admin/tenants/${alt.tenantId}`}
-                                className="text-primary hover:underline flex items-center gap-0.5"
-                              >
-                                {alt.tenantName}
-                                <ExternalLink className="h-2.5 w-2.5" />
-                              </Link>
-                            ) : (
-                              alt.tenantName
-                            )}
-                          </span>
-                        )}
-
-                        {alt.ruleName && (
-                          <span className="text-muted-foreground font-mono text-[10px]">
-                            Règle : {alt.ruleName}
-                          </span>
-                        )}
-
-                        {alt.resolvedAt && (
-                          <span className="text-accent text-[10px] font-medium">
-                            Clôturée le {new Date(alt.resolvedAt).toLocaleString("fr-FR")}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Actions de prise en charge et clôture */}
-                    <div className="flex items-center gap-2 shrink-0">
-                      {alt.status === "open" && (
-                        <button
-                          onClick={() => handleResolveAlert(alt.id, "acknowledged")}
-                          disabled={pendingAlertId === alt.id}
-                          className="px-3 py-1.5 text-xs font-medium rounded-lg bg-secondary hover:bg-secondary/80 text-foreground border border-border transition-colors cursor-pointer"
-                        >
-                          {pendingAlertId === alt.id ? "Traitement..." : "Prendre en compte"}
-                        </button>
-                      )}
-
-                      {alt.status !== "resolved" && (
-                        <button
-                          onClick={() => handleResolveAlert(alt.id, "resolved")}
-                          disabled={pendingAlertId === alt.id}
-                          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-accent text-accent-foreground hover:bg-accent/90 shadow-sm transition-colors cursor-pointer"
-                        >
-                          {pendingAlertId === alt.id ? "Traitement..." : "Clôturer l'alerte"}
-                        </button>
-                      )}
-                    </div>
+      ) : (
+        <>
+          <ul className={`${TABLE.wrap} divide-y divide-border/60`}>
+            {pageRows.map((a) => (
+              <li key={a.id} className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ToneBadge tone={SEVERITY[a.severity]?.tone ?? "info"}>{SEVERITY[a.severity]?.label ?? a.severity}</ToneBadge>
+                    <h3 className="text-sm font-semibold text-foreground">{a.title}</h3>
+                    {a.status !== "open" && <ToneBadge tone={ALERT_STATUS[a.status].tone}>{ALERT_STATUS[a.status].label}</ToneBadge>}
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+                  <p className="text-xs text-foreground">{a.message}</p>
+                  <p className="text-xs text-muted-foreground flex flex-wrap gap-x-3 gap-y-1">
+                    {a.tenantId && a.tenantName && (
+                      <Link href={`/admin/tenants/${a.tenantId}`} className="font-medium text-foreground hover:text-primary hover:underline">{a.tenantName}</Link>
+                    )}
+                    <span>Déclenchée le {formatDateTime(a.createdAt)}</span>
+                    {a.resolvedAt && <span>Clôturée le {formatDateTime(a.resolvedAt)}</span>}
+                  </p>
+                </div>
+                {a.status !== "resolved" && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    {a.status === "open" && (
+                      <Button size="sm" variant="outline" className="text-xs" disabled={busyId === a.id} onClick={() => change(a, "acknowledged")}>Prendre en charge</Button>
+                    )}
+                    <Button size="sm" className="text-xs" disabled={busyId === a.id} onClick={() => change(a, "resolved")}>Clôturer</Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          {pager}
+        </>
       )}
-
-      {/* VUE 2 : ANNONCES BROADCAST */}
-      {activeTab === "announcements" && (
-        <div className="space-y-4">
-          <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-muted/40 text-muted-foreground font-medium border-b border-border">
-                  <tr>
-                    <th className="py-3 px-4">Annonce &amp; Contenu</th>
-                    <th className="py-3 px-4">Niveau</th>
-                    <th className="py-3 px-4">Cible</th>
-                    <th className="py-3 px-4">Période de Validité</th>
-                    <th className="py-3 px-4">Statut</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border text-foreground">
-                  {announcements.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-12 text-center text-muted-foreground">
-                        Aucune annonce diffusée actuellement.
-                      </td>
-                    </tr>
-                  ) : (
-                    announcements.map((a) => (
-                      <tr key={a.id} className="hover:bg-muted/30 transition-colors">
-                        <td className="py-3 px-4 max-w-sm">
-                          <p className="font-semibold text-foreground">{a.title}</p>
-                          <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">
-                            {a.body}
-                          </p>
-                        </td>
-
-                        <td className="py-3 px-4">
-                          {getLevelBadge(a.level)}
-                        </td>
-
-                        <td className="py-3 px-4">
-                          <span className={cn(
-                            "inline-flex items-center gap-1 font-medium",
-                            a.targetTenantId ? "text-primary" : "text-accent"
-                          )}>
-                            <Building2 className="h-3 w-3" />
-                            {a.targetTenantName}
-                          </span>
-                        </td>
-
-                        <td className="py-3 px-4 font-mono text-[11px] text-muted-foreground">
-                          <div>Du : {new Date(a.startsAt).toLocaleDateString("fr-FR")}</div>
-                          <div>
-                            {a.endsAt
-                              ? `Au : ${new Date(a.endsAt).toLocaleDateString("fr-FR")}`
-                              : "Sans expiration"}
-                          </div>
-                        </td>
-
-                        <td className="py-3 px-4">
-                          <span
-                            className={cn(
-                              "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold border",
-                              a.isActive
-                                ? "bg-accent/10 text-accent border-accent/20"
-                                : "bg-secondary text-muted-foreground border-border"
-                            )}
-                          >
-                            <span
-                              className={cn(
-                                "h-1.5 w-1.5 rounded-full",
-                                a.isActive ? "bg-accent animate-pulse" : "bg-muted-foreground/60"
-                              )}
-                            />
-                            {a.isActive ? "Active (En ligne)" : "Désactivée"}
-                          </span>
-                        </td>
-
-                        <td className="py-3 px-4 text-right">
-                          <button
-                            onClick={() => handleToggleAnnouncement(a.id, a.isActive)}
-                            disabled={pendingToggleId === a.id}
-                            className={cn(
-                              "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer",
-                              a.isActive
-                                ? "bg-destructive/10 text-destructive border-destructive/20 hover:bg-destructive/20"
-                                : "bg-accent/10 text-accent border-accent/20 hover:bg-accent/20"
-                            )}
-                          >
-                            {a.isActive ? (
-                              <>
-                                <ToggleRight className="h-4 w-4" />
-                                Suspendre
-                              </>
-                            ) : (
-                              <>
-                                <ToggleLeft className="h-4 w-4" />
-                                Activer
-                              </>
-                            )}
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+      {(status === "resolved" || status === "all") && total > alerts.length && (
+        <p className="text-xs text-muted-foreground">Seules les alertes clôturées les plus récentes sont affichées ({formatNumber(total)} alertes au total).</p>
       )}
-
-      {/* Tiroir Latéral (Side Sheet) : Nouvelle Annonce Broadcast */}
-      <Sheet open={isCreateModalOpen} onOpenChange={setIsCreateModalOpen}>
-        <SheetContent
-          side="right"
-          showCloseButton={false}
-          className="w-full sm:max-w-lg lg:max-w-xl p-0 gap-0 overflow-hidden"
-        >
-          <form onSubmit={handleCreateAnnouncement} className="flex flex-col h-full">
-            <div className="flex items-start justify-between p-6 border-b border-border bg-card shrink-0">
-              <div className="flex items-start gap-3">
-                <div className="h-10 w-10 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
-                  <Send className="h-5 w-5" />
-                </div>
-                <div className="space-y-1">
-                  <SheetTitle className="text-lg font-bold text-foreground tracking-tight">
-                    Diffuser une Annonce Broadcast
-                  </SheetTitle>
-                  <SheetDescription className="text-xs text-muted-foreground">
-                    Notification prioritaire affichée sur les terminaux Desktop locaux connectés.
-                  </SheetDescription>
-                </div>
-              </div>
-              <SheetClose asChild>
-                <button
-                  type="button"
-                  className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground hover:bg-secondary transition cursor-pointer"
-                  aria-label="Fermer"
-                >
-                  ✕
-                </button>
-              </SheetClose>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-6 space-y-5 focus:outline-none">
-              {announcementError && (
-                <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs">
-                  {announcementError}
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-foreground uppercase tracking-wider block">
-                  Titre de l&apos;annonce *
-                </label>
-                <input
-                  type="text"
-                  name="title"
-                  placeholder="Ex : Maintenance planifiée du Hub Cloud ce samedi"
-                  required
-                  className="w-full h-10 px-3.5 bg-secondary/50 border border-border rounded-xl text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-foreground uppercase tracking-wider block">
-                  Contenu détaillé du message *
-                </label>
-                <textarea
-                  name="body"
-                  rows={4}
-                  placeholder="Ex : Une mise à jour de sécurité sera déployée entre 22h et 23h UTC. Vos terminaux locaux continueront de fonctionner en mode hors-ligne."
-                  required
-                  className="w-full p-3 bg-secondary/50 border border-border rounded-xl text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 leading-relaxed"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-foreground uppercase tracking-wider block">
-                    Niveau d&apos;importance *
-                  </label>
-                  <select
-                    name="level"
-                    defaultValue="info"
-                    className="w-full h-10 px-3 bg-secondary/50 border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  >
-                    <option value="info">Information (Générale)</option>
-                    <option value="warning">Avertissement (Important)</option>
-                    <option value="maintenance">Maintenance Planifiée</option>
-                    <option value="critical">Critique / Sécurité</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-foreground uppercase tracking-wider block">
-                    Date de fin (Optionnel)
-                  </label>
-                  <input
-                    type="date"
-                    name="endsAt"
-                    className="w-full h-10 px-3 bg-secondary/50 border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-foreground uppercase tracking-wider block">
-                  Cible de diffusion
-                </label>
-                <select
-                  name="targetTenantId"
-                  defaultValue=""
-                  className="w-full h-10 px-3 bg-secondary/50 border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                >
-                  <option value="">Tous les tenants (Diffusion globale)</option>
-                  {tenants?.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      Entreprise : {t.name}
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[11px] text-muted-foreground">
-                  Laissez sur &quot;Tous les tenants&quot; pour toucher l&apos;ensemble du parc Desktop connecté.
-                </p>
-              </div>
-            </div>
-
-            <div className="p-4 border-t border-border bg-card shrink-0 flex items-center justify-end gap-3">
-              <SheetClose asChild>
-                <button
-                  type="button"
-                  className="px-4 py-2.5 rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary border border-border transition-colors cursor-pointer"
-                >
-                  Annuler
-                </button>
-              </SheetClose>
-              <button
-                type="submit"
-                disabled={isSubmittingAnnouncement}
-                className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-primary hover:bg-primary-hover text-primary-foreground shadow-sm transition-all disabled:opacity-50 flex items-center gap-2 cursor-pointer"
-              >
-                <Send className="h-3.5 w-3.5" />
-                {isSubmittingAnnouncement ? "Diffusion en cours..." : "Diffuser immédiatement"}
-              </button>
-            </div>
-          </form>
-        </SheetContent>
-      </Sheet>
     </div>
+  );
+}
+
+function AnnouncementTable({ announcements }: { announcements: AnnouncementItem[] }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const { pageRows, pager } = usePagedRows(announcements, "", ["annonce", "annonces"]);
+
+  const toggle = async (a: AnnouncementItem) => {
+    setBusyId(a.id);
+    try {
+      const res = await toggleAnnouncementAction(a.id, !a.isActive);
+      if (res.success) {
+        toast.success(
+          a.isActive ? "Annonce retirée" : "Annonce remise en ligne",
+          a.isActive ? "Elle disparaît des postes à leur prochaine synchronisation." : "Elle s'affiche sur les postes à leur prochaine synchronisation.",
+        );
+        router.refresh();
+      } else {
+        toast.error("L'annonce n'a pas été modifiée", res.error);
+      }
+    } catch {
+      toast.error("L'annonce n'a pas été modifiée", CONNECTION_ERROR);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className={TABLE.wrap}>
+        <div className={TABLE.scroll}>
+          <table className={TABLE.table}>
+            <thead>
+              <tr className={TABLE.head}>
+                <th className={TABLE.th}>Annonce</th>
+                <th className={TABLE.th}>Niveau</th>
+                <th className={TABLE.th}>Destinataires</th>
+                <th className={TABLE.th}>Période</th>
+                <th className={TABLE.th}>État</th>
+                <th className={TABLE.thRight}>Actions</th>
+              </tr>
+            </thead>
+            <tbody className={TABLE.body}>
+              {pageRows.map((a) => {
+                const level = ANNOUNCEMENT_LEVELS[a.level] ?? ANNOUNCEMENT_LEVELS.info;
+                const state = ANNOUNCEMENT_STATE[a.state];
+                return (
+                  <tr key={a.id} className={TABLE.row}>
+                    <td className={`${TABLE.td} min-w-[240px] max-w-md`}>
+                      <p className="font-semibold text-foreground break-words">{a.title}</p>
+                      <p className="text-muted-foreground mt-0.5 break-words whitespace-pre-line">{a.body}</p>
+                    </td>
+                    <td className={TABLE.td}><ToneBadge tone={level.tone}>{level.label}</ToneBadge></td>
+                    <td className={TABLE.td}>
+                      {a.targetTenantId && a.targetTenantName ? (
+                        <Link href={`/admin/tenants/${a.targetTenantId}`} className="text-foreground hover:text-primary hover:underline">{a.targetTenantName}</Link>
+                      ) : (
+                        "Toutes les entreprises"
+                      )}
+                    </td>
+                    <td className={`${TABLE.td} text-muted-foreground whitespace-nowrap`}>
+                      <div>Depuis le {formatDate(a.startsAt)}</div>
+                      <div>{a.endsAt ? `Jusqu'au ${formatDate(a.endsAt)} inclus` : "Sans date de fin"}</div>
+                    </td>
+                    <td className={TABLE.td}><ToneBadge tone={state.tone}>{state.label}</ToneBadge></td>
+                    <td className={TABLE.tdRight}>
+                      {a.state === "ended" ? (
+                        <span className="text-muted-foreground">—</span>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="text-xs h-7 px-2.5"
+                          disabled={busyId === a.id}
+                          aria-label={`${a.isActive ? "Retirer" : "Remettre en ligne"} l'annonce « ${a.title} »`}
+                          onClick={() => toggle(a)}
+                        >
+                          {a.isActive ? "Retirer" : "Remettre en ligne"}
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {announcements.length === 0 && <EmptyRow colSpan={6}>Aucune annonce. Créez la première avec « Nouvelle annonce ».</EmptyRow>}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {announcements.length > 0 && pager}
+    </div>
+  );
+}
+
+function CreateAnnouncementPanel({ open, onOpenChange, tenants, onCreated }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  tenants: AnnouncementsAndAlertsData["tenants"];
+  onCreated: () => void;
+}) {
+  const router = useRouter();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [target, setTarget] = useState("");
+  useEffect(() => {
+    if (open) {
+      setError(null);
+      setTarget("");
+    }
+  }, [open]);
+
+  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
+    const formData = new FormData(e.currentTarget);
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await createAnnouncementAction(formData);
+      if (!res.success) {
+        setError(res.error || "La diffusion a échoué.");
+        return;
+      }
+      toast.success("Annonce diffusée", "Elle s'affiche sur les postes à leur prochaine synchronisation (toutes les 5 minutes environ).");
+      onCreated();
+      onOpenChange(false);
+      router.refresh();
+    } catch {
+      setError(CONNECTION_ERROR);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SidePanel
+      open={open}
+      onOpenChange={onOpenChange}
+      icon={Send}
+      title="Nouvelle annonce"
+      description="Le message s'affiche en haut de l'application des entreprises choisies."
+      onSubmit={submit}
+      submitLabel={target ? "Diffuser à cette entreprise" : "Diffuser à toutes les entreprises"}
+      busyLabel="Diffusion…"
+      busy={busy}
+    >
+      <PanelField id="announcement-title" label="Titre" required>
+        <Input id="announcement-title" name="title" required minLength={3} maxLength={120} autoFocus placeholder="Ex : maintenance ce samedi" className={FIELD_CLASS} />
+      </PanelField>
+      <PanelField id="announcement-body" label="Message" required>
+        <textarea id="announcement-body" name="body" required minLength={5} maxLength={1000} rows={5} placeholder="Ex : la synchronisation sera coupée de 22 h à 23 h. Vous pouvez continuer à facturer pendant ce temps." className={TEXTAREA_CLASS} />
+      </PanelField>
+      <PanelField id="announcement-target" label="Destinataires">
+        <select id="announcement-target" name="targetTenantId" value={target} onChange={(e) => setTarget(e.target.value)} className={FIELD_CLASS}>
+          <option value="">{tenants.length > 0 ? `Toutes les entreprises (${tenants.length})` : "Toutes les entreprises"}</option>
+          {tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+      </PanelField>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <PanelField id="announcement-level" label="Niveau">
+          <select id="announcement-level" name="level" defaultValue="info" className={FIELD_CLASS}>
+            {Object.entries(ANNOUNCEMENT_LEVELS).map(([value, l]) => <option key={value} value={value}>{l.label}</option>)}
+          </select>
+        </PanelField>
+        <PanelField id="announcement-end" label="Dernier jour d'affichage" hint="Facultatif">
+          <Input id="announcement-end" name="endsAt" type="date" min={localDay()} aria-describedby="announcement-end-hint" className={FIELD_CLASS} />
+        </PanelField>
+      </div>
+      <PanelError>{error}</PanelError>
+    </SidePanel>
   );
 }

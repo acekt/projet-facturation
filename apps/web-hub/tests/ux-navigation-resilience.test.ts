@@ -1,28 +1,17 @@
 import { describe, it, expect } from "vitest";
+import { existsSync } from "node:fs";
+import path from "node:path";
 
 describe("ADR-0014: Excellence UX, Navigation et Résilience App Router du Hub", () => {
-  it("1. Le composant Breadcrumb fournit les libellés adéquats selon la route", async () => {
-    // Vérification que les labels français sont définis pour toutes les sections
-    const ROUTE_LABELS: Record<string, string> = {
-      admin: "Centre de Contrôle",
-      tenants: "Tenants & Clients",
-      sync: "Parc & Synchronisation",
-      finance: "Finance & Volumes",
-      adoption: "Adoption & Funnel",
-      security: "Piste d'Audit",
-      licences: "Plans & Licences",
-      announcements: "Annonces & Alertes",
-      settings: "Paramètres Hub",
-    };
-
-    expect(ROUTE_LABELS.admin).toBe("Centre de Contrôle");
-    expect(ROUTE_LABELS.tenants).toBe("Tenants & Clients");
-    expect(ROUTE_LABELS.sync).toBe("Parc & Synchronisation");
-    expect(ROUTE_LABELS.finance).toBe("Finance & Volumes");
-    expect(ROUTE_LABELS.adoption).toBe("Adoption & Funnel");
-    expect(ROUTE_LABELS.security).toBe("Piste d'Audit");
-    expect(ROUTE_LABELS.licences).toBe("Plans & Licences");
-    expect(ROUTE_LABELS.announcements).toBe("Annonces & Alertes");
+  it("1. Une seule liste de rubriques sert au menu, au fil d'Ariane et à la recherche, et chaque rubrique a sa page", async () => {
+    // L'ancien test comparait un objet écrit dans le test à lui-même : il ne vérifiait rien.
+    const { HUB_SECTIONS } = await import("@/lib/navigation");
+    const hrefs = HUB_SECTIONS.map((s) => s.href);
+    expect(new Set(hrefs).size).toBe(hrefs.length);
+    expect(new Set(HUB_SECTIONS.map((s) => s.title)).size).toBe(hrefs.length);
+    for (const href of hrefs) {
+      expect(existsSync(path.resolve(__dirname, "../src/app", `.${href}`, "page.tsx")), href).toBe(true);
+    }
   });
 
   it("2. Le ToastContext expose le Provider et le Hook useToast", async () => {

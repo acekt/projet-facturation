@@ -1,4 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
+import { UNREADABLE_RIGHTS } from "@/lib/auth/refusal";
+import { fetchWithTimeout } from "@/utils/supabase/fetch";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function updateSession(request: NextRequest) {
@@ -10,6 +12,7 @@ export async function updateSession(request: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      global: { fetch: fetchWithTimeout },
       cookies: {
         getAll() {
           return request.cookies.getAll();
@@ -81,7 +84,8 @@ export async function updateSession(request: NextRequest) {
   if (!isPlatformAdmin) {
     const url = request.nextUrl.clone();
     url.pathname = "/forbidden";
-    url.search = "";
+    // Une panne n'est pas un refus : l'écran le dit, mais l'accès reste fermé.
+    url.search = statusError ? `?${UNREADABLE_RIGHTS.name}=${UNREADABLE_RIGHTS.value}` : "";
     return NextResponse.redirect(url);
   }
 

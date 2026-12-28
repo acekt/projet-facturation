@@ -4,8 +4,10 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { Menu, X, ShieldCheck, LogOut, Radio, User } from "lucide-react";
+import { Menu, ShieldCheck, LogOut, User } from "lucide-react";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@workspace/ui/components/sheet";
 import { cn } from "@workspace/ui/lib/utils";
+import { isActiveSection } from "@/lib/navigation";
 import { ADMIN_NAV_ITEMS } from "./sidebar";
 
 interface MobileNavProps {
@@ -55,70 +57,29 @@ export function MobileNav({
                 className="object-contain"
               />
             </div>
-            <span className="font-bold text-xs text-foreground tracking-tight">Hub Super Admin</span>
+            <span className="font-bold text-xs text-foreground tracking-tight">Facturier Hub</span>
           </Link>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-primary/10 border border-primary/20 text-primary font-mono">
-            <Radio className="h-2.5 w-2.5 animate-pulse" />
-            Live
-          </span>
         </div>
       </div>
 
-      {/* Tiroir coulissant (Drawer) */}
-      {isOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm animate-in fade-in duration-200"
-          onClick={() => setIsOpen(false)}
-        >
-          <div
-            className="w-72 max-w-[85vw] h-full bg-card border-r border-border flex flex-col p-4 space-y-4 animate-in slide-in-from-left duration-200 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* En-tête du tiroir */}
-            <div className="flex items-center justify-between pb-3 border-b border-border">
-              <div className="flex items-center gap-2">
-                <div className="relative h-7 w-7 rounded-lg bg-white dark:bg-card border border-border shadow-xs overflow-hidden shrink-0 flex items-center justify-center p-0.5">
-                  <Image
-                    src="/logo.png"
-                    alt="Logo Facturier"
-                    width={24}
-                    height={24}
-                    className="object-contain"
-                  />
-                </div>
-                <div>
-                  <h3 className="text-xs font-bold text-foreground">Hub Facturier</h3>
-                  <p className="text-[10px] text-muted-foreground">Super Admin Console</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsOpen(false)}
-                className="p-1 rounded-md text-muted-foreground hover:text-foreground"
-                aria-label="Fermer le menu"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
+      {/* Tiroir : Échap, clic dehors, et focus gardé dans le menu tant qu'il est ouvert (composant partagé). */}
+      <Sheet open={isOpen} onOpenChange={setIsOpen}>
+        <SheetContent side="left" className="w-72 max-w-[85vw] sm:max-w-[85vw] flex flex-col p-4 gap-4 md:hidden">
+          <div className="pb-3 border-b border-border">
+            <SheetTitle className="text-sm font-bold">Facturier Hub</SheetTitle>
+            <SheetDescription className="text-[11px]">Super-administration</SheetDescription>
+          </div>
             {/* Liste des liens de navigation */}
-            <nav className="flex-1 overflow-y-auto space-y-1 pr-1">
+            <nav aria-label="Rubriques du Hub" className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1">
               {ADMIN_NAV_ITEMS.map((item) => {
-                const isActive =
-                  item.href === "/admin"
-                    ? currentPath === "/admin"
-                    : currentPath.startsWith(item.href);
+                const isActive = isActiveSection(item.href, currentPath);
 
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
                     prefetch={true}
+                    aria-current={isActive ? "page" : undefined}
                     onClick={() => {
                       setOptimisticPath(item.href);
                       setIsOpen(false);
@@ -134,11 +95,6 @@ export function MobileNav({
                       <item.icon className={cn("h-4 w-4", isActive ? "text-primary" : "text-muted-foreground")} />
                       <span>{item.title}</span>
                     </div>
-                    {item.badge && (
-                      <span className="px-1.5 py-0.2 rounded text-[9px] font-mono font-semibold bg-accent/10 text-accent border border-accent/20">
-                        {item.badge}
-                      </span>
-                    )}
                   </Link>
                 );
               })}
@@ -154,9 +110,9 @@ export function MobileNav({
                   <p className="text-xs font-semibold text-foreground truncate">
                     {userFullName || userEmail}
                   </p>
-                  <span className="inline-flex items-center gap-1 text-[9px] font-mono text-accent">
-                    <ShieldCheck className="h-2.5 w-2.5" />
-                    MFA {mfaLevel}
+                  <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-400">
+                    <ShieldCheck className="h-2.5 w-2.5" aria-hidden="true" />
+                    {mfaLevel === "AAL2" ? "Double authentification active" : "Double authentification requise"}
                   </span>
                 </div>
               </div>
@@ -171,9 +127,8 @@ export function MobileNav({
                 </button>
               </form>
             </div>
-          </div>
-        </div>
-      )}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

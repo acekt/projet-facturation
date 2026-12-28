@@ -2,6 +2,13 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { requireSuperadmin } from "@/lib/auth/dal";
+import { lastLocalDays, localDay } from "@/lib/format";
+import { loadDocuments } from "@/lib/kpi/documents";
+import { fetchAll } from "@/lib/kpi/fetch-all";
+import {
+  addBalance, countedPayments, documentDay, emptyTotals, invoiceBalances, isPendingQuote, licenceState,
+  paymentMethodLabel, recoveryRate, tenantMonthlyRevenue, type Totals,
+} from "@/lib/kpi/rules";
 
 export interface TopTenantRevenue {
   tenantId: string;
@@ -11,7 +18,8 @@ export interface TopTenantRevenue {
   invoicedXaf: number;
   paidXaf: number;
   outstandingXaf: number;
-  recoveryRate: number;
+  /** null : aucune facture émise. */
+  recoveryRate: number | null;
 }
 
 export interface PaymentMethodBreakdown {
@@ -33,8 +41,11 @@ export interface FinancialOverviewData {
     totalInvoicedXaf: number;
     totalPaidXaf: number;
     outstandingXaf: number;
-    recoveryRate: number;
-    totalQuotesXaf: number;
+    overdueXaf: number;
+    recoveryRate: number | null;
+    /** Devis encore ouverts : ni brouillon, ni converti, ni refusé, ni expiré. */
+    pendingQuotesXaf: number;
+    pendingQuotesCount: number;
     invoicesCount: number;
     paidInvoicesCount: number;
     overdueInvoicesCount: number;
@@ -46,215 +57,102 @@ export interface FinancialOverviewData {
 }
 
 /**
- * Normalise le libellé d'un mode de règlement pour la présentation.
- */
-function normalizePaymentMethod(method: string | null): string {
-  if (!method) return "Autre / Non spécifié";
-  const m = method.toLowerCase().trim();
-  if (m.includes("cash") || m.includes("espece") || m.includes("espèce")) return "Espèces";
-  if (m.includes("virement") || m.includes("bank") || m.includes("transfer")) return "Virement Bancaire";
-  if (m.includes("momo") || m.includes("mtn") || m.includes("mobile") || m.includes("orange") || m.includes("om")) return "Mobile Money";
-  if (m.includes("cheque") || m.includes("chèque")) return "Chèque";
-  if (m.includes("carte") || m.includes("card")) return "Carte Bancaire";
-  return method;
-}
-
-/**
  * Récupération brute des données financières avec Service Role et exécution parallèle Promise.all.
  * Fonction pure sans accès aux cookies pour permettre la mise en cache multi-requêtes via unstable_cache.
+ * ADR-0106 : mêmes règles que le poste (ni brouillon ni annulée, avoirs déduits, retard calculé sur l'échéance).
  */
 async function fetchFinancialOverviewRaw(): Promise<FinancialOverviewData> {
   const supabase = createAdminClient();
+  const now = Date.now();
 
-  // Exécution parallèle sans waterfall des 4 requêtes Supabase Cloud
-  const [
-    { data: tenantsData },
-    { data: invoicesData },
-    { data: paymentsData },
-    { data: quotesData },
-  ] = await Promise.all([
-    supabase
-      .from("tenants")
-      .select(`
-        id,
-        name,
-        status,
-        plans (
-          name,
-          price_xaf
-        )
-      `),
-    supabase
-      .from("invoices")
-      .select("id, tenant_id, number, client_name, total, status, date, created_at, deleted_at")
-      .is("deleted_at", null),
-    supabase
-      .from("payments")
-      .select("id, tenant_id, invoice_id, amount, payment_method, date, created_at, deleted_at")
-      .is("deleted_at", null),
-    supabase
-      .from("quotes")
-      .select("id, tenant_id, total, status, deleted_at")
-      .is("deleted_at", null),
+  const [tenantRows, documents] = await Promise.all([
+    fetchAll<any>("entreprises", (from, to, count) =>
+      supabase
+        .from("tenants")
+        .select("id, name, status, license_expires_at, trial_ends_at, plans(name, price_xaf, billing_period)", count)
+        .order("id")
+        .range(from, to)),
+    loadDocuments(supabase),
   ]);
 
-  const tenantMap = new Map<string, { name: string; planName: string; priceXaf: number }>();
   let mrrEstimateXaf = 0;
+  const tenantMap = new Map<string, { name: string; planName: string }>();
+  for (const t of tenantRows) {
+    tenantMap.set(t.id, { name: t.name || "Entreprise sans nom", planName: t.plans?.name || "Sans formule" });
+    const { state } = licenceState({ status: t.status, licenseExpiresAt: t.license_expires_at, trialEndsAt: t.trial_ends_at }, now);
+    mrrEstimateXaf += tenantMonthlyRevenue(t.status, state, t.plans);
+  }
 
-  (tenantsData || []).forEach((t: any) => {
-    const planName = t.plans?.name || "Sans abonnement";
-    const priceXaf = Number(t.plans?.price_xaf) || 0;
-    tenantMap.set(t.id, { name: t.name || "Entreprise", planName, priceXaf });
-    if ((t.status || "active").toLowerCase() === "active") {
-      mrrEstimateXaf += priceXaf;
-    }
-  });
+  const balances = invoiceBalances(documents.invoices, documents.payments, documents.creditNotes, localDay(now));
+  const payments = countedPayments(documents.payments, balances);
+  const totals = emptyTotals();
+  const byTenant = new Map<string, Totals>();
+  const days = new Map(lastLocalDays(30, now).map((d) => [d, { invoicedXaf: 0, paidXaf: 0 }]));
+  let overdueXaf = 0;
+  for (const b of balances) {
+    addBalance(totals, b);
+    byTenant.set(b.tenantId, addBalance(byTenant.get(b.tenantId) || emptyTotals(), b));
+    if (b.overdue) overdueXaf += b.outstanding;
+    const day = days.get(b.day);
+    if (day) day.invoicedXaf += b.net;
+  }
 
-  // Calculs globaux des factures
-  let totalInvoicedXaf = 0;
-  let invoicesCount = 0;
-  let paidInvoicesCount = 0;
-  let overdueInvoicesCount = 0;
+  const methods = new Map<string, { total: number; count: number }>();
+  for (const p of payments) {
+    const amount = Math.round(Number(p.amount) || 0);
+    const label = paymentMethodLabel(p.payment_method);
+    const cur = methods.get(label) || { total: 0, count: 0 };
+    methods.set(label, { total: cur.total + amount, count: cur.count + 1 });
+    const day = days.get(documentDay(p));
+    if (day) day.paidXaf += amount;
+  }
 
-  const tenantFinancials = new Map<
-    string,
-    { invoiced: number; paid: number; count: number }
-  >();
-
-  (invoicesData || []).forEach((inv: any) => {
-    const amount = Number(inv.total) || 0;
-    totalInvoicedXaf += amount;
-    invoicesCount++;
-
-    const status = (inv.status || "").toLowerCase();
-    if (status === "paid") paidInvoicesCount++;
-    if (status === "overdue") overdueInvoicesCount++;
-
-    const tId = inv.tenant_id;
-    if (tId) {
-      const cur = tenantFinancials.get(tId) || { invoiced: 0, paid: 0, count: 0 };
-      cur.invoiced += amount;
-      cur.count++;
-      tenantFinancials.set(tId, cur);
-    }
-  });
-
-  // Calculs globaux des paiements
-  let totalPaidXaf = 0;
-  const methodsMap = new Map<string, { total: number; count: number }>();
-
-  (paymentsData || []).forEach((p: any) => {
-    const amount = Number(p.amount) || 0;
-    totalPaidXaf += amount;
-
-    const tId = p.tenant_id;
-    if (tId) {
-      const cur = tenantFinancials.get(tId) || { invoiced: 0, paid: 0, count: 0 };
-      cur.paid += amount;
-      tenantFinancials.set(tId, cur);
-    }
-
-    const normMethod = normalizePaymentMethod(p.payment_method);
-    const mCur = methodsMap.get(normMethod) || { total: 0, count: 0 };
-    mCur.total += amount;
-    mCur.count++;
-    methodsMap.set(normMethod, mCur);
-  });
-
-  // Calculs globaux des devis
-  let totalQuotesXaf = 0;
-  (quotesData || []).forEach((q: any) => {
-    totalQuotesXaf += Number(q.total) || 0;
-  });
-
-  const outstandingXaf = Math.max(0, totalInvoicedXaf - totalPaidXaf);
-  const recoveryRate =
-    totalInvoicedXaf > 0
-      ? Math.round((totalPaidXaf / totalInvoicedXaf) * 1000) / 10
-      : 0;
-
-  // Classement des 10 premiers contributeurs
-  const topTenants: TopTenantRevenue[] = Array.from(tenantFinancials.entries())
-    .map(([tId, fin]) => {
-      const info = tenantMap.get(tId) || { name: `Tenant ${tId.slice(0, 8)}`, planName: "Inconnu", priceXaf: 0 };
-      const recRate = fin.invoiced > 0 ? Math.round((fin.paid / fin.invoiced) * 1000) / 10 : 0;
+  const topTenants: TopTenantRevenue[] = [...byTenant.entries()]
+    .map(([tenantId, t]) => {
+      const info = tenantMap.get(tenantId) || { name: `Entreprise ${tenantId.slice(0, 8)}`, planName: "Inconnue" };
       return {
-        tenantId: tId,
+        tenantId,
         tenantName: info.name,
         planName: info.planName,
-        invoicesCount: fin.count,
-        invoicedXaf: fin.invoiced,
-        paidXaf: fin.paid,
-        outstandingXaf: Math.max(0, fin.invoiced - fin.paid),
-        recoveryRate: recRate,
+        invoicesCount: t.count,
+        invoicedXaf: t.net,
+        paidXaf: t.paid,
+        outstandingXaf: t.outstanding,
+        recoveryRate: recoveryRate(t),
       };
     })
     .sort((a, b) => b.invoicedXaf - a.invoicedXaf)
     .slice(0, 10);
 
-  // Ventilation des modes de règlement
-  const paymentMethods: PaymentMethodBreakdown[] = Array.from(methodsMap.entries())
-    .map(([method, data]) => ({
-      method,
-      label: method,
-      totalXaf: data.total,
-      count: data.count,
-      percentage: totalPaidXaf > 0 ? Math.round((data.total / totalPaidXaf) * 1000) / 10 : 0,
+  const paymentMethods: PaymentMethodBreakdown[] = [...methods.entries()]
+    .map(([label, m]) => ({
+      method: label,
+      label,
+      totalXaf: m.total,
+      count: m.count,
+      percentage: totals.paid > 0 ? Math.round((m.total / totals.paid) * 1000) / 10 : 0,
     }))
     .sort((a, b) => b.totalXaf - a.totalXaf);
 
-  // Construction de la série temporelle (derniers 30 jours)
-  // On regroupe par date
-  const dateMap = new Map<string, { invoiced: number; paid: number }>();
-
-  // Générer les 30 derniers jours
-  const now = new Date();
-  for (let i = 29; i >= 0; i--) {
-    const d = new Date(now);
-    d.setDate(d.getDate() - i);
-    const key = d.toISOString().split("T")[0];
-    dateMap.set(key, { invoiced: 0, paid: 0 });
-  }
-
-  (invoicesData || []).forEach((inv: any) => {
-    const dateStr = (inv.date || inv.created_at || "").slice(0, 10);
-    if (dateMap.has(dateStr)) {
-      const cur = dateMap.get(dateStr)!;
-      cur.invoiced += Number(inv.total) || 0;
-    }
-  });
-
-  (paymentsData || []).forEach((p: any) => {
-    const dateStr = (p.date || p.created_at || "").slice(0, 10);
-    if (dateMap.has(dateStr)) {
-      const cur = dateMap.get(dateStr)!;
-      cur.paid += Number(p.amount) || 0;
-    }
-  });
-
-  const timeSeries: RevenueTimeSeriesPoint[] = Array.from(dateMap.entries()).map(
-    ([date, vals]) => ({
-      date,
-      invoicedXaf: vals.invoiced,
-      paidXaf: vals.paid,
-    })
-  );
+  const pendingQuotes = documents.quotes.filter((q) => isPendingQuote(q, localDay(now)));
 
   return {
     summary: {
-      totalInvoicedXaf,
-      totalPaidXaf,
-      outstandingXaf,
-      recoveryRate,
-      totalQuotesXaf,
-      invoicesCount,
-      paidInvoicesCount,
-      overdueInvoicesCount,
-      mrrEstimateXaf,
+      totalInvoicedXaf: totals.net,
+      totalPaidXaf: totals.paid,
+      outstandingXaf: totals.outstanding,
+      overdueXaf,
+      recoveryRate: recoveryRate(totals),
+      pendingQuotesXaf: pendingQuotes.reduce((sum, q) => sum + Math.round(Number(q.total) || 0), 0),
+      pendingQuotesCount: pendingQuotes.length,
+      invoicesCount: totals.count,
+      paidInvoicesCount: totals.settled,
+      overdueInvoicesCount: totals.overdue,
+      mrrEstimateXaf: Math.round(mrrEstimateXaf),
     },
     topTenants,
     paymentMethods,
-    timeSeries,
+    timeSeries: [...days.entries()].map(([date, v]) => ({ date, ...v })),
   };
 }
 

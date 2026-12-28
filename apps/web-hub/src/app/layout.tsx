@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Hub Super Admin | Facturier",
-  description: "Console de supervision, gouvernance multi-tenant et gestion du SaaS financier Facturier.",
+  title: { default: "Facturier Hub", template: "%s | Facturier Hub" },
+  description: "Super-administration de Facturier : entreprises clientes, licences, postes et alertes.",
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },

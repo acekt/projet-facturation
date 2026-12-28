@@ -1,12 +1,13 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { HubPageSkeleton } from "@/components/admin/page-skeleton";
 import { getDetailedSyncFleet } from "@/lib/kpi/fleetQueries";
 import { SyncFleetView } from "@/components/admin/sync-fleet-view";
 import { Laptop } from "lucide-react";
 
 export const metadata: Metadata = {
-  title: "Supervision du Parc & Synchronisation | Hub Facturier",
-  description: "Suivi en direct du parc Desktop SQLite, des latences SLA et détection des postes dormants.",
+  title: "Postes et synchronisation",
+  description: "Postes installés, synchronisations et erreurs.",
 };
 
 export const instant = false;
@@ -16,24 +17,10 @@ async function SyncFleetLoader() {
   return <SyncFleetView initialData={data} />;
 }
 
-function SyncFleetSkeleton() {
-  return (
-    <div className="space-y-6 animate-pulse">
-      <div className="h-28 rounded-2xl bg-card border border-border" />
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        {[...Array(5)].map((_, i) => (
-          <div key={i} className="h-28 rounded-xl bg-card border border-border" />
-        ))}
-      </div>
-      <div className="h-96 rounded-2xl bg-card border border-border" />
-    </div>
-  );
-}
-
 export default function AdminSyncPage() {
   return (
     <div className="space-y-6">
-      <Suspense fallback={<SyncFleetSkeleton />}>
+      <Suspense fallback={<HubPageSkeleton label="Chargement des postes" cards={4} />}>
         <SyncFleetLoader />
       </Suspense>
     </div>

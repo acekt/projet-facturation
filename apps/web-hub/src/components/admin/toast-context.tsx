@@ -34,10 +34,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       const id = `${Date.now()}-${Math.random()}`;
       setToasts((prev) => [...prev, { id, type, title, message }]);
 
-      // Auto-suppression après 4.5s
+      // Durée selon la longueur du texte : un message de deux phrases disparaissait avant d'être lu.
+      const length = title.length + (message?.length ?? 0);
       setTimeout(() => {
         removeToast(id);
-      }, 4500);
+      }, Math.min(15_000, (type === "error" ? 6_000 : 4_000) + length * 45));
     },
     [removeToast]
   );
@@ -62,11 +63,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {/* Rendu des toasts flottants */}
       <div
         aria-live="polite"
-        className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"
+        className="fixed bottom-4 right-4 left-4 sm:left-auto z-[60] flex flex-col gap-2 max-w-sm w-full pointer-events-none"
       >
         {toasts.map((t) => (
           <div
             key={t.id}
+            role={t.type === "error" ? "alert" : undefined}
             className={cn(
               "pointer-events-auto p-4 rounded-2xl border shadow-xl flex items-start gap-3 backdrop-blur-md animate-in slide-in-from-bottom-5 duration-200 bg-card text-foreground",
               t.type === "success" && "border-accent/40 bg-accent/5",
@@ -84,6 +86,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             </div>
 
             <button
+              type="button"
               onClick={() => removeToast(t.id)}
               className="text-muted-foreground hover:text-foreground shrink-0 p-0.5 rounded focus:outline-none cursor-pointer"
               aria-label="Fermer la notification"

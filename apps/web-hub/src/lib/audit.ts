@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { createClient } from "@/utils/supabase/server";
 
 export interface LogHubAuditParams {
@@ -12,12 +13,31 @@ export interface LogHubAuditParams {
 }
 
 /**
+ * Adresse IP et navigateur de la requête en cours. Le journal les affichait et le bris de glace les annonçait, mais
+ * aucune action ne les transmettait : ils restaient toujours vides (ADR-0106). Hors requête (tests) : rien.
+ */
+export async function requestOrigin(): Promise<{ ipAddress: string | null; userAgent: string | null }> {
+  try {
+    const h = await headers();
+    return {
+      ipAddress: h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || null,
+      userAgent: h.get("user-agent")?.slice(0, 400) || null,
+    };
+  } catch {
+    return { ipAddress: null, userAgent: null };
+  }
+}
+
+/**
  * Enregistre une action sensible du Super Admin dans le journal immuable hub_audit_logs.
  * Utilise la RPC sécurisée log_hub_action en priorité, avec fallback en insertion directe.
  */
 export async function logHubAudit(params: LogHubAuditParams): Promise<string | null> {
   try {
     const supabase = await createClient();
+    const origin = await requestOrigin();
+    const ipAddress = params.ipAddress ?? origin.ipAddress;
+    const userAgent = params.userAgent ?? origin.userAgent;
 
     // 1. Appel via la RPC PostgreSQL
     const { data: rpcLogId, error: rpcError } = await supabase.rpc(
@@ -29,8 +49,8 @@ export async function logHubAudit(params: LogHubAuditParams): Promise<string | n
         p_tenant_id: params.tenantId || null,
         p_reason: params.reason || null,
         p_metadata: params.metadata || {},
-        p_ip: params.ipAddress || null,
-        p_user_agent: params.userAgent || null,
+        p_ip: ipAddress,
+        p_user_agent: userAgent,
       }
     );
 
@@ -59,8 +79,8 @@ export async function logHubAudit(params: LogHubAuditParams): Promise<string | n
         tenant_id: params.tenantId,
         reason: params.reason,
         metadata: params.metadata || {},
-        ip_address: params.ipAddress,
-        user_agent: params.userAgent,
+        ip_address: ipAddress,
+        user_agent: userAgent,
       })
       .select("id")
       .single();

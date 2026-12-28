@@ -28,6 +28,7 @@ async function run(path: string) {
   return {
     status: res.status,
     redirectPath: location ? new URL(location).pathname : null,
+    redirectSearch: location ? new URL(location).search : null,
   };
 }
 
@@ -56,6 +57,7 @@ describe("C4 — middleware du Hub : accès réservé aux administrateurs platef
     mockRpc.mockResolvedValue({ data: "none", error: null });
     const r = await run("/admin/tenants");
     expect(r.redirectPath).toBe("/forbidden");
+    expect(r.redirectSearch).toBe("");
     expect(mockRpc).toHaveBeenCalledWith("platform_admin_status");
   });
 
@@ -64,6 +66,8 @@ describe("C4 — middleware du Hub : accès réservé aux administrateurs platef
     mockRpc.mockResolvedValue({ data: null, error: { message: "function not found" } });
     const r = await run("/admin");
     expect(r.redirectPath).toBe("/forbidden");
+    // Accès fermé, mais l'écran parle d'une panne et non d'un compte refusé.
+    expect(r.redirectSearch).toBe("?cause=verification");
   });
 
   it("4. Réponse inattendue de la RPC (ex. 'superadmin') -> /forbidden", async () => {

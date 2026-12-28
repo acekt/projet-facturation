@@ -2,6 +2,7 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { requireSuperadmin } from "@/lib/auth/dal";
+import { fetchAll, unwrap } from "@/lib/kpi/fetch-all";
 
 export interface SyncDeviceDetail {
   deviceId: string;
@@ -51,10 +52,13 @@ export interface DetailedSyncFleetData {
     errorsLast24h: number;
     totalPushedLast24h: number;
     totalPulledLast24h: number;
-    successRate24h: number;
+    /** null : aucune synchronisation sur 24 h (et non « 100 % de réussite »). */
+    successRate24h: number | null;
   };
   devices: SyncDeviceDetail[];
+  /** Les 100 dernières synchronisations, toutes entreprises. */
   recentRuns: SyncRunDetail[];
+  /** Les 100 dernières synchronisations en erreur des 7 derniers jours. */
   recentErrors: SyncRunDetail[];
 }
 
@@ -71,95 +75,14 @@ export function calculateP95(durations: number[]): number {
   return Math.round(sorted[index]);
 }
 
-/**
- * Récupération brute de l'état du parc sans accès aux cookies.
- * Exécution parallèle simultanée des tables sync_devices et sync_runs via Service Role.
- */
-async function fetchDetailedSyncFleetRaw(): Promise<DetailedSyncFleetData> {
-  const supabase = createAdminClient();
+const RUN_COLUMNS =
+  "id, tenant_id, device_id, started_at, completed_at, duration_ms, pushed, pulled, deleted, skipped, error_count, errors, app_version, os, created_at, tenants(name)";
 
-  const now = Date.now();
-  const h24Ago = now - 24 * 60 * 60 * 1000;
-  const d7Ago = now - 7 * 24 * 60 * 60 * 1000;
-
-  // 1 & 2. Récupération simultanée des postes et exécutions récentes
-  const [{ data: devicesData }, { data: runsData }] = await Promise.all([
-    supabase
-      .from("sync_devices")
-      .select(`
-        device_id,
-        tenant_id,
-        device_name,
-        os,
-        app_version,
-        first_seen_at,
-        last_seen_at,
-        last_sync_at,
-        last_status,
-        metadata,
-        tenants (
-          name
-        )
-      `)
-      .order("last_seen_at", { ascending: false }),
-    supabase
-      .from("sync_runs")
-      .select(`
-        id,
-        tenant_id,
-        device_id,
-        started_at,
-        completed_at,
-        duration_ms,
-        pushed,
-        pulled,
-        deleted,
-        skipped,
-        error_count,
-        errors,
-        app_version,
-        os,
-        created_at,
-        tenants (
-          name
-        )
-      `)
-      .order("created_at", { ascending: false })
-      .limit(100),
-  ]);
-
-  const devices: SyncDeviceDetail[] = (devicesData || []).map((d: any) => {
-    const seenMs = new Date(d.last_seen_at).getTime();
-    const daysSince = Math.max(0, Math.floor((now - seenMs) / (24 * 60 * 60 * 1000)));
-
-    let stalenessCategory: "active_24h" | "moderate_7d" | "stale_gt_7d" = "active_24h";
-    if (seenMs < d7Ago) {
-      stalenessCategory = "stale_gt_7d";
-    } else if (seenMs < h24Ago) {
-      stalenessCategory = "moderate_7d";
-    }
-
-    return {
-      deviceId: d.device_id,
-      tenantId: d.tenant_id,
-      tenantName: d.tenants?.name || "Entreprise inconnue",
-      deviceName: d.device_name || null,
-      os: d.os || null,
-      appVersion: d.app_version || null,
-      firstSeenAt: d.first_seen_at,
-      lastSeenAt: d.last_seen_at,
-      lastSyncAt: d.last_sync_at || null,
-      lastStatus: (d.last_status as any) || "success",
-      metadata: d.metadata || {},
-      stalenessCategory,
-      daysSinceLastSeen: daysSince,
-    };
-  });
-
-  const recentRuns: SyncRunDetail[] = (runsData || []).map((r: any) => ({
+function toRun(r: any): SyncRunDetail {
+  return {
     id: r.id,
     tenantId: r.tenant_id,
-    tenantName: r.tenants?.name || "Entreprise",
+    tenantName: r.tenants?.name || "Entreprise inconnue",
     deviceId: r.device_id,
     startedAt: r.started_at,
     completedAt: r.completed_at,
@@ -173,71 +96,76 @@ async function fetchDetailedSyncFleetRaw(): Promise<DetailedSyncFleetData> {
     appVersion: r.app_version || null,
     os: r.os || null,
     createdAt: r.created_at,
-  }));
+  };
+}
 
-  // 3. Calcul des métriques SLA & 24h
-  let activeLast24h = 0;
-  let active1to7d = 0;
-  let stale7d = 0;
-  let errorDevices = 0;
+/**
+ * Récupération brute de l'état du parc sans accès aux cookies.
+ * ADR-0106 : les indicateurs « 24 h » étaient calculés sur les 100 dernières synchronisations seulement ; ils portent
+ * maintenant sur toutes celles des dernières 24 heures.
+ */
+async function fetchDetailedSyncFleetRaw(): Promise<DetailedSyncFleetData> {
+  const supabase = createAdminClient();
+  const now = Date.now();
+  const since24h = new Date(now - 86_400_000).toISOString();
+  const since7d = new Date(now - 7 * 86_400_000).toISOString();
 
-  devices.forEach((d) => {
-    if (d.stalenessCategory === "active_24h") activeLast24h++;
-    else if (d.stalenessCategory === "moderate_7d") active1to7d++;
-    else if (d.stalenessCategory === "stale_gt_7d") stale7d++;
+  const [deviceRows, runs24h, recentResult, errorResult] = await Promise.all([
+    fetchAll<any>("postes", (from, to, count) =>
+      supabase
+        .from("sync_devices")
+        .select("device_id, tenant_id, device_name, os, app_version, first_seen_at, last_seen_at, last_sync_at, last_status, metadata, tenants(name)", count)
+        .order("last_seen_at", { ascending: false })
+        .order("device_id")
+        .order("tenant_id")
+        .range(from, to)),
+    fetchAll<any>("synchronisations des 24 dernières heures", (from, to, count) =>
+      supabase.from("sync_runs").select("id, duration_ms, pushed, pulled, error_count", count).gte("created_at", since24h).order("id").range(from, to)),
+    supabase.from("sync_runs").select(RUN_COLUMNS).order("created_at", { ascending: false }).limit(100),
+    supabase.from("sync_runs").select(RUN_COLUMNS).gt("error_count", 0).gte("created_at", since7d).order("created_at", { ascending: false }).limit(100),
+  ]);
 
-    if (d.lastStatus === "error") errorDevices++;
+  const devices: SyncDeviceDetail[] = deviceRows.map((d) => {
+    const age = Math.max(0, now - new Date(d.last_seen_at).getTime());
+    return {
+      deviceId: d.device_id,
+      tenantId: d.tenant_id,
+      tenantName: d.tenants?.name || "Entreprise inconnue",
+      deviceName: d.device_name || null,
+      os: d.os || null,
+      appVersion: d.app_version || null,
+      firstSeenAt: d.first_seen_at,
+      lastSeenAt: d.last_seen_at,
+      lastSyncAt: d.last_sync_at || null,
+      lastStatus: d.last_status || "pending",
+      metadata: d.metadata || {},
+      stalenessCategory: age > 7 * 86_400_000 ? "stale_gt_7d" : age > 86_400_000 ? "moderate_7d" : "active_24h",
+      daysSinceLastSeen: Math.floor(age / 86_400_000),
+    };
   });
 
-  const validDurations = recentRuns.map((r) => r.durationMs).filter((d) => d > 0);
-  const avgDurationMs =
-    validDurations.length > 0
-      ? Math.round(validDurations.reduce((sum, d) => sum + d, 0) / validDurations.length)
-      : 0;
-  const p95DurationMs = calculateP95(validDurations);
-
-  let runsLast24h = 0;
-  let errorsLast24h = 0;
-  let totalPushedLast24h = 0;
-  let totalPulledLast24h = 0;
-
-  recentRuns.forEach((r) => {
-    const runTime = new Date(r.createdAt).getTime();
-    if (runTime >= h24Ago) {
-      runsLast24h++;
-      if (r.errorCount > 0) errorsLast24h++;
-      totalPushedLast24h += r.pushed;
-      totalPulledLast24h += r.pulled;
-    }
-  });
-
-  const successRate24h =
-    runsLast24h > 0
-      ? Math.round(((runsLast24h - errorsLast24h) / runsLast24h) * 100)
-      : 100;
-
-  const recentErrors = recentRuns.filter(
-    (r) => r.errorCount > 0 || (r.errors && r.errors.length > 0)
-  );
+  const durations = runs24h.map((r) => Number(r.duration_ms) || 0).filter((d) => d > 0);
+  const errorsLast24h = runs24h.filter((r) => Number(r.error_count) > 0).length;
+  const sum = (key: "pushed" | "pulled") => runs24h.reduce((s, r) => s + (Number(r[key]) || 0), 0);
 
   return {
     summary: {
       totalDevices: devices.length,
-      activeLast24h,
-      active1to7d,
-      stale7d,
-      errorDevices,
-      avgDurationMs,
-      p95DurationMs,
-      runsLast24h,
+      activeLast24h: devices.filter((d) => d.stalenessCategory === "active_24h").length,
+      active1to7d: devices.filter((d) => d.stalenessCategory === "moderate_7d").length,
+      stale7d: devices.filter((d) => d.stalenessCategory === "stale_gt_7d").length,
+      errorDevices: devices.filter((d) => d.lastStatus === "error").length,
+      avgDurationMs: durations.length > 0 ? Math.round(durations.reduce((s, d) => s + d, 0) / durations.length) : 0,
+      p95DurationMs: calculateP95(durations),
+      runsLast24h: runs24h.length,
       errorsLast24h,
-      totalPushedLast24h,
-      totalPulledLast24h,
-      successRate24h,
+      totalPushedLast24h: sum("pushed"),
+      totalPulledLast24h: sum("pulled"),
+      successRate24h: runs24h.length > 0 ? Math.round(((runs24h.length - errorsLast24h) / runs24h.length) * 100) : null,
     },
     devices,
-    recentRuns,
-    recentErrors,
+    recentRuns: (unwrap("dernières synchronisations", recentResult) || []).map(toRun),
+    recentErrors: (unwrap("synchronisations en erreur", errorResult) || []).map(toRun).filter((r) => r.errorCount > 0),
   };
 }
 

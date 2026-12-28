@@ -1,6 +1,6 @@
 export default function AdminLoading() {
   return (
-    <div className="space-y-6 animate-pulse p-1" aria-busy="true" aria-live="polite">
+    <div className="space-y-6 animate-pulse motion-reduce:animate-none" role="status" aria-label="Chargement de la page">
       {/* En-tête de page skeleton */}
       <div className="p-6 rounded-2xl bg-card border border-border flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
         <div className="space-y-2">

@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { fetchWithTimeout } from "@/utils/supabase/fetch";
 
 /**
  * Client Supabase avec droits Service Role (accès direct haute performance sans surcharge RLS).
@@ -23,5 +24,6 @@ export function createAdminClient() {
       persistSession: false,
       autoRefreshToken: false,
     },
+    global: { fetch: fetchWithTimeout },
   });
 }

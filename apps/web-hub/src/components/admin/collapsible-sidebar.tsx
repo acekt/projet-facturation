@@ -6,8 +6,6 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { cn } from "@workspace/ui/lib/utils";
 import {
-  Layers,
-  Sparkles,
   ChevronLeft,
   ChevronRight,
   ShieldCheck,
@@ -15,6 +13,7 @@ import {
   LogOut,
 } from "lucide-react";
 import { ADMIN_NAV_ITEMS } from "./sidebar";
+import { isActiveSection } from "@/lib/navigation";
 
 interface CollapsibleSidebarProps {
   collapsed: boolean;
@@ -84,29 +83,16 @@ export function CollapsibleSidebar({
 
         {!collapsed && (
           <div className="min-w-0 flex-1 animate-in fade-in duration-200">
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold tracking-tight text-foreground text-sm truncate">
-                Facturier Hub
-              </span>
-              <span className="text-[9px] uppercase font-mono font-semibold px-1 py-0.2 rounded bg-primary/10 text-primary border border-primary/20">
-                v1.0
-              </span>
-            </div>
-            <div className="flex items-center gap-1 text-[10px] text-muted-foreground truncate">
-              <Sparkles className="h-2.5 w-2.5 text-primary shrink-0" />
-              <span>Super Admin Cloud</span>
-            </div>
+            <span className="block font-bold tracking-tight text-foreground text-sm truncate">Facturier Hub</span>
+            <span className="block text-[11px] text-muted-foreground truncate">Super-administration</span>
           </div>
         )}
       </div>
 
       {/* Navigation principale */}
-      <nav className="flex-1 overflow-y-auto space-y-1 p-2.5">
+      <nav aria-label="Rubriques du Hub" className="flex-1 overflow-y-auto space-y-1 p-2.5">
         {ADMIN_NAV_ITEMS.map((item) => {
-          const isActive =
-            item.href === "/admin"
-              ? currentPath === "/admin"
-              : currentPath.startsWith(item.href);
+          const isActive = isActiveSection(item.href, currentPath);
 
           return (
             <Link
@@ -114,8 +100,9 @@ export function CollapsibleSidebar({
               href={item.href}
               prefetch={true}
               onClick={() => setOptimisticPath(item.href)}
-              onMouseDown={() => setOptimisticPath(item.href)}
               title={collapsed ? item.title : undefined}
+              aria-label={collapsed ? item.title : undefined}
+              aria-current={isActive ? "page" : undefined}
               className={cn(
                 "flex items-center rounded-xl text-xs font-medium transition-all group relative",
                 collapsed
@@ -139,12 +126,6 @@ export function CollapsibleSidebar({
                   <span className="truncate">{item.title}</span>
                 )}
               </div>
-
-              {!collapsed && item.badge && (
-                <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-accent/10 text-accent border border-accent/20 shrink-0">
-                  {item.badge}
-                </span>
-              )}
 
               {/* Indicateur actif discret en mode replié */}
               {collapsed && isActive && (
@@ -175,25 +156,25 @@ export function CollapsibleSidebar({
               </div>
               <div className="flex items-center gap-1 mt-0.5">
                 <ShieldCheck className="h-2.5 w-2.5 text-accent" />
-                <span className="text-[10px] font-mono text-accent">
-                  MFA {mfaLevel}
+                <span className="text-[10px] text-emerald-700 dark:text-emerald-400">
+                  {mfaLevel === "AAL2" ? "Double authentification active" : "Double authentification requise"}
                 </span>
               </div>
             </div>
           )}
         </div>
 
-        {!collapsed && (
-          <form action={logoutAction}>
-            <button
-              type="submit"
-              className="w-full flex items-center justify-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium border border-border bg-secondary hover:bg-destructive/10 hover:border-destructive/30 text-destructive transition-colors"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Se déconnecter
-            </button>
-          </form>
-        )}
+        <form action={logoutAction}>
+          <button
+            type="submit"
+            title={collapsed ? "Se déconnecter" : undefined}
+            aria-label="Se déconnecter"
+            className="w-full flex items-center justify-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium border border-border bg-secondary hover:bg-destructive/10 hover:border-destructive/30 text-destructive transition-colors cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            {!collapsed && "Se déconnecter"}
+          </button>
+        </form>
       </div>
     </aside>
   );

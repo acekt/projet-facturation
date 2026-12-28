@@ -2,6 +2,13 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { requireSuperadmin } from "@/lib/auth/dal";
+import { localDay } from "@/lib/format";
+import { loadDocuments } from "@/lib/kpi/documents";
+import { fetchAll } from "@/lib/kpi/fetch-all";
+import {
+  addBalance, countedPayments, emptyTotals, invoiceBalances, isDraftStatus, isLive, isOperational, licenceState,
+  recoveryRate, type TenantState, type Totals,
+} from "@/lib/kpi/rules";
 
 export type HealthCategory = "champion" | "stable" | "watch" | "churn_risk";
 
@@ -18,19 +25,24 @@ export interface HealthScoreResult {
 export interface TenantHealthDetail {
   tenantId: string;
   tenantName: string;
-  status: string;
+  /** État réel de l'abonnement (échéance comprise). */
+  state: TenantState;
   planName: string;
   createdAt: string;
   devicesCount: number;
   lastSeenAt: string | null;
-  daysSinceLastSeen: number;
+  /** null : aucun poste ne s'est jamais connecté. */
+  daysSinceLastSeen: number | null;
   invoicesCount: number;
   invoicesLast30d: number;
   totalInvoicedXaf: number;
   totalPaidXaf: number;
-  recoveryRate: number;
+  /** null : aucune facture émise. */
+  recoveryRate: number | null;
+  /** Synchronisations des 30 derniers jours. */
   syncRunsCount: number;
-  syncSuccessRate: number;
+  /** null : aucune synchronisation sur 30 jours. */
+  syncSuccessRate: number | null;
   health: HealthScoreResult;
 }
 
@@ -181,217 +193,113 @@ export function computeHealthScore(params: {
 }
 
 /**
- * Récupération brute des données d'Adoption et Health Score avec Service Role.
- * Exécution parallèle Promise.all des 6 requêtes sans accès aux cookies.
+ * Récupération brute des données d'adoption avec Service Role, sans accès aux cookies.
+ * ADR-0106 : mêmes règles que le poste pour les factures ; synchronisations des 30 derniers jours comptées par la base
+ * (toute la table était lue, puis coupée à 1 000 lignes) ; étapes du parcours cumulatives (une étape ne peut plus
+ * dépasser la précédente).
  */
 async function fetchAdoptionFunnelDataRaw(): Promise<AdoptionFunnelData> {
   const supabase = createAdminClient();
-
   const now = Date.now();
-  const d30Ago = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const since30d = new Date(now - 30 * 86_400_000).toISOString();
+  const day30 = localDay(since30d);
 
-  // Exécution parallèle des 6 tables d'analyse sans aucun waterfall
-  const [
-    { data: tenantsData },
-    { data: devicesData },
-    { data: invoicesData },
-    { data: quotesData },
-    { data: paymentsData },
-    { data: syncRunsData },
-  ] = await Promise.all([
-    supabase
-      .from("tenants")
-      .select(`
-        id,
-        name,
-        status,
-        created_at,
-        plans (
-          name,
-          price_xaf
+  const [tenants, deviceRows, documents] = await Promise.all([
+    fetchAll<any>("entreprises", (from, to, count) =>
+      supabase
+        .from("tenants")
+        .select(
+          "id, name, status, created_at, license_expires_at, trial_ends_at, plans(name), sync_total:sync_runs(count), sync_failed:sync_runs(count)",
+          count,
         )
-      `)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("sync_devices")
-      .select("device_id, tenant_id, last_seen_at"),
-    supabase
-      .from("invoices")
-      .select("id, tenant_id, total, created_at")
-      .is("deleted_at", null),
-    supabase
-      .from("quotes")
-      .select("id, tenant_id")
-      .is("deleted_at", null),
-    supabase
-      .from("payments")
-      .select("id, tenant_id, amount")
-      .is("deleted_at", null),
-    supabase
-      .from("sync_runs")
-      .select("tenant_id, error_count"),
+        .gte("sync_total.created_at", since30d)
+        .gte("sync_failed.created_at", since30d)
+        .gt("sync_failed.error_count", 0)
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to)),
+    fetchAll<any>("postes", (from, to, count) =>
+      supabase.from("sync_devices").select("device_id, tenant_id, last_seen_at", count).order("device_id").order("tenant_id").range(from, to)),
+    loadDocuments(supabase),
   ]);
-
-  const tenants = tenantsData || [];
   const totalTenants = tenants.length;
 
-  const devicesByTenant = new Map<
-    string,
-    { count: number; lastSeenAt: string | null }
-  >();
-
-  (devicesData || []).forEach((d: any) => {
+  const devicesByTenant = new Map<string, { count: number; lastSeenAt: string | null }>();
+  for (const d of deviceRows) {
     const cur = devicesByTenant.get(d.tenant_id) || { count: 0, lastSeenAt: null };
     cur.count++;
-    if (!cur.lastSeenAt || new Date(d.last_seen_at) > new Date(cur.lastSeenAt)) {
-      cur.lastSeenAt = d.last_seen_at;
-    }
+    if (!cur.lastSeenAt || new Date(d.last_seen_at) > new Date(cur.lastSeenAt)) cur.lastSeenAt = d.last_seen_at;
     devicesByTenant.set(d.tenant_id, cur);
-  });
+  }
 
-  const invoicesByTenant = new Map<
-    string,
-    { count: number; last30d: number; totalXaf: number }
-  >();
+  const balances = invoiceBalances(documents.invoices, documents.payments, documents.creditNotes, localDay(now));
+  const totalsByTenant = new Map<string, Totals & { last30d: number }>();
+  for (const b of balances) {
+    const cur = totalsByTenant.get(b.tenantId) || { ...emptyTotals(), last30d: 0 };
+    addBalance(cur, b);
+    if (b.day >= day30) cur.last30d++;
+    totalsByTenant.set(b.tenantId, cur);
+  }
+  const withQuotes = new Set(documents.quotes.filter((q) => isLive(q) && !isDraftStatus(q.status)).map((q) => q.tenant_id));
+  const withPayments = new Set(countedPayments(documents.payments, balances).map((p) => p.tenant_id));
 
-  (invoicesData || []).forEach((inv: any) => {
-    const tId = inv.tenant_id;
-    const cur = invoicesByTenant.get(tId) || { count: 0, last30d: 0, totalXaf: 0 };
-    cur.count++;
-    cur.totalXaf += Number(inv.total) || 0;
-    if (inv.created_at && inv.created_at >= d30Ago) {
-      cur.last30d++;
-    }
-    invoicesByTenant.set(tId, cur);
-  });
-
-  const quotesByTenant = new Set<string>();
-  (quotesData || []).forEach((q: any) => quotesByTenant.add(q.tenant_id));
-
-  const paymentsByTenant = new Map<string, { count: number; totalXaf: number }>();
-  (paymentsData || []).forEach((p: any) => {
-    const tId = p.tenant_id;
-    const cur = paymentsByTenant.get(tId) || { count: 0, totalXaf: 0 };
-    cur.count++;
-    cur.totalXaf += Number(p.amount) || 0;
-    paymentsByTenant.set(tId, cur);
-  });
-
-  const syncRunsByTenant = new Map<string, { runs: number; errors: number }>();
-  (syncRunsData || []).forEach((r: any) => {
-    const cur = syncRunsByTenant.get(r.tenant_id) || { runs: 0, errors: 0 };
-    cur.runs++;
-    if (Number(r.error_count) > 0) cur.errors++;
-    syncRunsByTenant.set(r.tenant_id, cur);
-  });
-
-  // Calcul du Health Score pour chaque tenant
+  // Score de santé de chaque entreprise
   const allTenantsHealth: TenantHealthDetail[] = tenants.map((t: any) => {
-    const dInfo = devicesByTenant.get(t.id) || { count: 0, lastSeenAt: null };
-    const invInfo = invoicesByTenant.get(t.id) || { count: 0, last30d: 0, totalXaf: 0 };
-    const payInfo = paymentsByTenant.get(t.id) || { count: 0, totalXaf: 0 };
-    const syncInfo = syncRunsByTenant.get(t.id) || { runs: 0, errors: 0 };
-
-    const daysSince = dInfo.lastSeenAt
-      ? Math.max(0, Math.floor((now - new Date(dInfo.lastSeenAt).getTime()) / (24 * 3600 * 1000)))
-      : 999;
-
-    const recoveryRate =
-      invInfo.totalXaf > 0
-        ? Math.round((payInfo.totalXaf / invInfo.totalXaf) * 1000) / 10
-        : 0;
-
-    const syncSuccessRate =
-      syncInfo.runs > 0
-        ? Math.round(((syncInfo.runs - syncInfo.errors) / syncInfo.runs) * 100)
-        : 100;
-
-    const health = computeHealthScore({
-      createdAt: t.created_at,
-      lastSeenAt: dInfo.lastSeenAt,
-      invoicesLast30d: invInfo.last30d,
-      syncRunsCount: syncInfo.runs,
-      syncErrorsCount: syncInfo.errors,
-      totalInvoicedXaf: invInfo.totalXaf,
-      totalPaidXaf: payInfo.totalXaf,
-      nowMs: now,
-    });
+    const devices = devicesByTenant.get(t.id) || { count: 0, lastSeenAt: null };
+    const totals = totalsByTenant.get(t.id) || { ...emptyTotals(), last30d: 0 };
+    const runs = Number(t.sync_total?.[0]?.count) || 0;
+    const errors = Number(t.sync_failed?.[0]?.count) || 0;
 
     return {
       tenantId: t.id,
-      tenantName: t.name || "Entreprise",
-      status: t.status || "active",
-      planName: t.plans?.name || "Sans abonnement",
+      tenantName: t.name || "Entreprise sans nom",
+      state: licenceState({ status: t.status, licenseExpiresAt: t.license_expires_at, trialEndsAt: t.trial_ends_at }, now).state,
+      planName: t.plans?.name || "Sans formule",
       createdAt: t.created_at,
-      devicesCount: dInfo.count,
-      lastSeenAt: dInfo.lastSeenAt,
-      daysSinceLastSeen: daysSince,
-      invoicesCount: invInfo.count,
-      invoicesLast30d: invInfo.last30d,
-      totalInvoicedXaf: invInfo.totalXaf,
-      totalPaidXaf: payInfo.totalXaf,
-      recoveryRate,
-      syncRunsCount: syncInfo.runs,
-      syncSuccessRate,
-      health,
+      devicesCount: devices.count,
+      lastSeenAt: devices.lastSeenAt,
+      daysSinceLastSeen: devices.lastSeenAt ? Math.max(0, Math.floor((now - new Date(devices.lastSeenAt).getTime()) / 86_400_000)) : null,
+      invoicesCount: totals.count,
+      invoicesLast30d: totals.last30d,
+      totalInvoicedXaf: totals.net,
+      totalPaidXaf: totals.paid,
+      recoveryRate: recoveryRate(totals),
+      syncRunsCount: runs,
+      syncSuccessRate: runs > 0 ? Math.round(((runs - errors) / runs) * 100) : null,
+      health: computeHealthScore({
+        createdAt: t.created_at,
+        lastSeenAt: devices.lastSeenAt,
+        invoicesLast30d: totals.last30d,
+        syncRunsCount: runs,
+        syncErrorsCount: errors,
+        totalInvoicedXaf: totals.net,
+        totalPaidXaf: totals.net - totals.outstanding,
+        nowMs: now,
+      }),
     };
   });
 
-  // Calcul du Funnel d'Adoption
-  // Étape 1 : Tous les tenants
-  const step1Count = totalTenants;
-  // Étape 2 : Tenants avec au moins 1 device
-  const step2Count = allTenantsHealth.filter((t) => t.devicesCount > 0).length;
-  // Étape 3 : Tenants avec au moins 1 document (facture ou devis)
-  const step3Count = allTenantsHealth.filter(
-    (t) => t.invoicesCount > 0 || quotesByTenant.has(t.tenantId)
-  ).length;
-  // Étape 4 : Tenants avec au moins 1 paiement
-  const step4Count = allTenantsHealth.filter(
-    (t) => (paymentsByTenant.get(t.tenantId)?.count || 0) > 0
-  ).length;
-
-  const funnelSteps: FunnelStep[] = [
-    {
-      id: "step_1_created",
-      label: "1. Entreprises Inscrites",
-      count: step1Count,
-      conversionRate: 100,
-      overallRate: 100,
-      dropOffRate: 0,
-      description: "Comptes tenants enregistrés dans la plateforme Hub",
-    },
-    {
-      id: "step_2_device",
-      label: "2. Premier Desktop Connecté",
-      count: step2Count,
-      conversionRate: step1Count > 0 ? Math.round((step2Count / step1Count) * 100) : 0,
-      overallRate: step1Count > 0 ? Math.round((step2Count / step1Count) * 100) : 0,
-      dropOffRate:
-        step1Count > 0 ? Math.round(((step1Count - step2Count) / step1Count) * 100) : 0,
-      description: "Installation et premier démarrage de l'app Electron Desktop",
-    },
-    {
-      id: "step_3_document",
-      label: "3. Première Facture / Devis",
-      count: step3Count,
-      conversionRate: step2Count > 0 ? Math.round((step3Count / step2Count) * 100) : 0,
-      overallRate: step1Count > 0 ? Math.round((step3Count / step1Count) * 100) : 0,
-      dropOffRate:
-        step2Count > 0 ? Math.round(((step2Count - step3Count) / step2Count) * 100) : 0,
-      description: "Création et émission d'une première pièce commerciale",
-    },
-    {
-      id: "step_4_payment",
-      label: "4. Premier Règlement Encaissé",
-      count: step4Count,
-      conversionRate: step3Count > 0 ? Math.round((step4Count / step3Count) * 100) : 0,
-      overallRate: step1Count > 0 ? Math.round((step4Count / step1Count) * 100) : 0,
-      dropOffRate:
-        step3Count > 0 ? Math.round(((step3Count - step4Count) / step3Count) * 100) : 0,
-      description: "Enregistrement d'un premier encaissement réel sur facture",
-    },
+  // Parcours d'adoption : une étape est atteinte si elle, ou une étape suivante, est constatée.
+  const reached = (t: TenantHealthDetail): number =>
+    withPayments.has(t.tenantId) ? 4 : t.invoicesCount > 0 || withQuotes.has(t.tenantId) ? 3 : t.devicesCount > 0 ? 2 : 1;
+  const counts = [1, 2, 3, 4].map((step) => allTenantsHealth.filter((t) => reached(t) >= step).length);
+  const rate = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
+  const STEPS = [
+    { id: "step_1_created", label: "1. Entreprises inscrites", description: "Entreprises enregistrées dans le Hub" },
+    { id: "step_2_device", label: "2. Premier poste connecté", description: "Application installée et première synchronisation faite" },
+    { id: "step_3_document", label: "3. Première facture ou premier devis", description: "Au moins une facture ou un devis émis (hors brouillons)" },
+    { id: "step_4_payment", label: "4. Premier règlement encaissé", description: "Au moins un règlement enregistré sur une facture émise" },
   ];
+  const funnelSteps: FunnelStep[] = STEPS.map((step, i) => {
+    const conversionRate = i === 0 ? rate(counts[0], totalTenants) : rate(counts[i], counts[i - 1]);
+    return {
+      ...step,
+      count: counts[i],
+      conversionRate,
+      overallRate: rate(counts[i], totalTenants),
+      dropOffRate: i === 0 || counts[i - 1] === 0 ? 0 : 100 - conversionRate,
+    };
+  });
 
   // Synthèse & Distribution Health Score
   const distribution = {
@@ -403,60 +311,36 @@ async function fetchAdoptionFunnelDataRaw(): Promise<AdoptionFunnelData> {
 
   let totalScoreSum = 0;
   let activeTenants = 0;
-
-  allTenantsHealth.forEach((t) => {
-    if (t.status === "active" || t.status === "trial") activeTenants++;
+  for (const t of allTenantsHealth) {
+    if (isOperational(t.state)) activeTenants++;
     totalScoreSum += t.health.totalScore;
     if (t.health.category === "champion") distribution.champions++;
     else if (t.health.category === "stable") distribution.stable++;
     else if (t.health.category === "watch") distribution.watch++;
-    else if (t.health.category === "churn_risk") distribution.churnRisk++;
-  });
+    else distribution.churnRisk++;
+  }
+  const averageHealthScore = totalTenants > 0 ? Math.round(totalScoreSum / totalTenants) : 0;
+  const globalActivationRate = rate(counts[3], totalTenants);
 
-  const averageHealthScore =
-    totalTenants > 0 ? Math.round(totalScoreSum / totalTenants) : 0;
-  const globalActivationRate =
-    step1Count > 0 ? Math.round((step4Count / step1Count) * 100) : 0;
-
-  // Adoption des fonctionnalités avancées
   const multiDeviceCount = allTenantsHealth.filter((t) => t.devicesCount > 1).length;
-  const quotesCount = quotesByTenant.size;
-  const regularSyncCount = allTenantsHealth.filter((t) => t.daysSinceLastSeen <= 1).length;
-
+  const quotesCount = allTenantsHealth.filter((t) => withQuotes.has(t.tenantId)).length;
+  const dailySyncCount = allTenantsHealth.filter((t) => t.lastSeenAt && now - new Date(t.lastSeenAt).getTime() <= 86_400_000).length;
+  const feature = (featureKey: string, label: string, badge: string, adoptedCount: number): FeatureAdoptionMetric => ({
+    featureKey, label, badge, adoptedCount, totalCount: totalTenants, percentage: rate(adoptedCount, totalTenants),
+  });
   const featuresAdoption: FeatureAdoptionMetric[] = [
-    {
-      featureKey: "multi_device",
-      label: "Parc Multi-Postes (≥ 2 postes)",
-      adoptedCount: multiDeviceCount,
-      totalCount: totalTenants,
-      percentage: totalTenants > 0 ? Math.round((multiDeviceCount / totalTenants) * 100) : 0,
-      badge: "Architecture Hub & Spoke",
-    },
-    {
-      featureKey: "quotes",
-      label: "Module Devis & Proformas",
-      adoptedCount: quotesCount,
-      totalCount: totalTenants,
-      percentage: totalTenants > 0 ? Math.round((quotesCount / totalTenants) * 100) : 0,
-      badge: "Cycle Commercial",
-    },
-    {
-      featureKey: "continuous_sync",
-      label: "Synchronisation Quotidienne (< 24h)",
-      adoptedCount: regularSyncCount,
-      totalCount: totalTenants,
-      percentage: totalTenants > 0 ? Math.round((regularSyncCount / totalTenants) * 100) : 0,
-      badge: "Local-First Cloud Sync",
-    },
+    feature("multi_device", "Plusieurs postes (2 ou plus)", "Postes", multiDeviceCount),
+    feature("quotes", "Devis", "Ventes", quotesCount),
+    feature("continuous_sync", "Synchronisation de moins de 24 h", "Synchronisation", dailySyncCount),
   ];
 
-  // Tenants prioritaires à risque de Churn (score < 50 ou inactifs depuis > 14 jours)
+  // Entreprises à suivre : score faible ou aucun poste vu depuis plus de 14 jours, hors 7 premiers jours.
   const churnRiskTenants = allTenantsHealth
     .filter(
       (t) =>
         (t.health.category === "churn_risk" ||
           t.health.category === "watch" ||
-          t.daysSinceLastSeen > 14) &&
+          (t.daysSinceLastSeen !== null && t.daysSinceLastSeen > 14)) &&
         !t.health.isGracePeriod
     )
     .sort((a, b) => a.health.totalScore - b.health.totalScore);

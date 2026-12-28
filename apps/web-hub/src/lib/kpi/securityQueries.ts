@@ -2,6 +2,7 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { requireSuperadmin } from "@/lib/auth/dal";
+import { unwrap } from "@/lib/kpi/fetch-all";
 
 export interface HubAuditItem {
   id: string;
@@ -19,8 +20,12 @@ export interface HubAuditItem {
   userAgent: string | null;
 }
 
+/** Entrées chargées pour l'écran : les compteurs et les filtres portent tous sur ces lignes. */
+export const AUDIT_LOG_LIMIT = 1000;
+
 export interface SecurityAuditOverviewData {
   summary: {
+    /** Nombre total d'entrées en base, même au-delà des lignes chargées. */
     totalLogs: number;
     breakGlassCount: number;
     suspensionsCount: number;
@@ -34,10 +39,10 @@ export interface SecurityAuditOverviewData {
 /**
  * Récupération brute du journal d'audit avec Service Role sans accès aux cookies.
  */
-async function fetchSecurityAuditLogsRaw(limit: number = 200): Promise<SecurityAuditOverviewData> {
+async function fetchSecurityAuditLogsRaw(limit: number = AUDIT_LOG_LIMIT): Promise<SecurityAuditOverviewData> {
   const supabase = createAdminClient();
 
-  let query = supabase
+  const result = await supabase
     .from("hub_audit_logs")
     .select(`
       id,
@@ -55,16 +60,12 @@ async function fetchSecurityAuditLogsRaw(limit: number = 200): Promise<SecurityA
       tenants (
         name
       )
-    `)
+    `, { count: "exact" })
     .order("created_at", { ascending: false })
     .limit(limit);
 
-  const { data: logsData, error } = await query;
-  if (error) {
-    console.error("[getSecurityAuditLogs] Erreur de récupération :", error.message);
-  }
-
-  const rawLogs = logsData || [];
+  // ADR-0106 : une erreur de lecture donnait un journal vide, comme si rien n'avait été tracé.
+  const rawLogs = unwrap("journal d'audit", result) || [];
 
   let breakGlassCount = 0;
   let suspensionsCount = 0;
@@ -78,7 +79,9 @@ async function fetchSecurityAuditLogsRaw(limit: number = 200): Promise<SecurityA
     // comparaison en majuscules, sinon suspensions et bris de glace restaient toujours à 0.
     const action = String(item.action || "").toUpperCase();
 
-    if (action.includes("BREAK_GLASS")) breakGlassCount++;
+    // ADR-0105 : chaque consultation pendant un bris de glace est aussi journalisée (BREAK_GLASS_VIEW…) ;
+    // le compteur ne retient que les ouvertures d'accès.
+    if (action.includes("BREAK_GLASS_ACCESS")) breakGlassCount++;
     if (action.includes("SUSPEND")) suspensionsCount++;
     if (action.includes("PLAN")) planUpdatesCount++;
     if (action.includes("LICENSE") || action.includes("EXTEND")) licenseExtensionsCount++;
@@ -102,7 +105,7 @@ async function fetchSecurityAuditLogsRaw(limit: number = 200): Promise<SecurityA
 
   return {
     summary: {
-      totalLogs: logs.length,
+      totalLogs: result.count ?? logs.length,
       breakGlassCount,
       suspensionsCount,
       planUpdatesCount,
@@ -132,7 +135,7 @@ export const getSecurityAuditLogs = cache(async (filters?: {
   limit?: number;
 }): Promise<SecurityAuditOverviewData> => {
   await requireSuperadmin();
-  const base = await getCachedSecurityAuditLogs(filters?.limit || 200);
+  const base = await getCachedSecurityAuditLogs(filters?.limit || AUDIT_LOG_LIMIT);
   if (!filters) return base;
 
   let filteredLogs = base.logs;
