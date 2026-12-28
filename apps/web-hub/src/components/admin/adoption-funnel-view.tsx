@@ -33,7 +33,9 @@ interface AdoptionFunnelViewProps {
 
 export function AdoptionFunnelView({ initialData }: AdoptionFunnelViewProps) {
   const router = useRouter();
-  const [data] = useState(initialData);
+  // Audit 27/12 : lire les props, pas un état figé au premier rendu — sinon router.refresh() (après une action
+  // ou « Actualiser ») recevait les nouvelles données du serveur sans jamais les afficher.
+  const data = initialData;
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<"all" | HealthCategory>("all");

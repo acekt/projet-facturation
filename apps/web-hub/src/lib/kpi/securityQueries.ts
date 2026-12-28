@@ -74,7 +74,9 @@ async function fetchSecurityAuditLogsRaw(limit: number = 200): Promise<SecurityA
 
   const logs: HubAuditItem[] = rawLogs.map((item: any) => {
     uniqueActors.add(item.actor_email);
-    const action = item.action || "";
+    // Audit 27/12 : les actions sont journalisées dans deux styles (« tenant.suspend », « LICENSE_EXTEND ») :
+    // comparaison en majuscules, sinon suspensions et bris de glace restaient toujours à 0.
+    const action = String(item.action || "").toUpperCase();
 
     if (action.includes("BREAK_GLASS")) breakGlassCount++;
     if (action.includes("SUSPEND")) suspensionsCount++;

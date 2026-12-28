@@ -8,7 +8,9 @@ import {
   toggleTenantStatusAction,
   updateTenantNotesAction,
   breakGlassAccessAction,
+  updateTenantPlanAction,
 } from "@/app/admin/tenants/actions";
+import { extendLicenseAction } from "@/lib/kpi/licenceActions";
 import {
   Building2,
   ArrowLeft,
@@ -48,7 +50,16 @@ import {
 import { Label } from "@workspace/ui/components/label";
 import { Input } from "@workspace/ui/components/input";
 
-export function Tenant360View({ data }: { data: Tenant360Data }) {
+export interface Tenant360PlanOption {
+  id: string;
+  name: string;
+  priceXaf: number;
+  billingPeriod: string;
+}
+
+const EXTEND_OPTIONS = [30, 90, 180, 365];
+
+export function Tenant360View({ data, plans = [] }: { data: Tenant360Data; plans?: Tenant360PlanOption[] }) {
   const router = useRouter();
   const { tenant, plan, users, devices, recentSyncRuns, finance, auditLogs } = data;
 
@@ -58,6 +69,45 @@ export function Tenant360View({ data }: { data: Tenant360Data }) {
   const [notes, setNotes] = useState(tenant.notes || "");
   const [isSavingNotes, setIsSavingNotes] = useState(false);
   const [notesMessage, setNotesMessage] = useState<string | null>(null);
+
+  // Audit 27/12 : contrat — changement de formule et prolongation de licence (les actions serveur existaient
+  // sans écran : une organisation créée sans plan, ou sans échéance, ne pouvait plus être modifiée).
+  const [selectedPlanId, setSelectedPlanId] = useState(plan?.id ?? "");
+  const [planLoading, setPlanLoading] = useState(false);
+  const [extendDays, setExtendDays] = useState(365);
+  const [extendReason, setExtendReason] = useState("");
+  const [extendLoading, setExtendLoading] = useState(false);
+  const [contractMessage, setContractMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleChangePlan = async () => {
+    if (!selectedPlanId || selectedPlanId === plan?.id) return;
+    setPlanLoading(true);
+    setContractMessage(null);
+    const res = await updateTenantPlanAction({ tenantId: tenant.id, planId: selectedPlanId });
+    setPlanLoading(false);
+    if (res.success) {
+      const name = plans.find((p) => p.id === selectedPlanId)?.name ?? "nouvelle formule";
+      setContractMessage({ ok: true, text: `Formule « ${name} » appliquée.` });
+      router.refresh();
+    } else {
+      setContractMessage({ ok: false, text: res.error || "Le changement de formule a échoué." });
+    }
+  };
+
+  const handleExtendLicense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setExtendLoading(true);
+    setContractMessage(null);
+    const res = await extendLicenseAction(tenant.id, extendDays, extendReason);
+    setExtendLoading(false);
+    if (res.success) {
+      setContractMessage({ ok: true, text: `Licence prolongée de ${extendDays} jours.` });
+      setExtendReason("");
+      router.refresh();
+    } else {
+      setContractMessage({ ok: false, text: res.error || "La prolongation a échoué." });
+    }
+  };
 
   // Modal Bris de Glace
   const [isBreakGlassOpen, setIsBreakGlassOpen] = useState(false);
@@ -310,6 +360,95 @@ export function Tenant360View({ data }: { data: Tenant360Data }) {
                     </div>
                   </div>
                 </div>
+              </CardContent>
+            </Card>
+
+            {/* Audit 27/12 : contrat (formule et licence) */}
+            <Card className="bg-card border-border md:col-span-2 shadow-xs">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base text-foreground">Contrat & licence</CardTitle>
+                <CardDescription className="text-xs text-muted-foreground">
+                  Changement de formule et prolongation de l&apos;échéance, consignés dans le journal d&apos;audit
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-5 text-xs">
+                <div className="space-y-2">
+                  <Label htmlFor="tenant-plan" className="text-xs text-muted-foreground">Formule</Label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      id="tenant-plan"
+                      value={selectedPlanId}
+                      onChange={(e) => setSelectedPlanId(e.target.value)}
+                      disabled={plans.length === 0 || planLoading}
+                      className="h-9 min-w-56 rounded-md border border-border bg-background px-3 text-xs text-foreground"
+                    >
+                      {!plan && <option value="">Aucun plan attribué</option>}
+                      {plans.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {`${p.name} — ${p.priceXaf.toLocaleString("fr-FR")} XAF/${p.billingPeriod === "monthly" ? "mois" : "an"}`}
+                        </option>
+                      ))}
+                    </select>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={handleChangePlan}
+                      disabled={planLoading || !selectedPlanId || selectedPlanId === plan?.id}
+                      className="text-xs cursor-pointer"
+                    >
+                      {planLoading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                      Appliquer la formule
+                    </Button>
+                  </div>
+                  {plans.length === 0 && (
+                    <p className="text-muted-foreground">Aucun plan actif au catalogue : créez-en un dans « Plans & Licences ».</p>
+                  )}
+                </div>
+
+                <form onSubmit={handleExtendLicense} className="space-y-2">
+                  <Label htmlFor="extend-reason" className="text-xs text-muted-foreground">Prolonger la licence</Label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {EXTEND_OPTIONS.map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setExtendDays(d)}
+                        aria-pressed={extendDays === d}
+                        className={`h-8 rounded-md border px-3 text-xs cursor-pointer ${
+                          extendDays === d ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground"
+                        }`}
+                      >
+                        {d} jours
+                      </button>
+                    ))}
+                  </div>
+                  <Input
+                    id="extend-reason"
+                    value={extendReason}
+                    onChange={(e) => setExtendReason(e.target.value)}
+                    placeholder="Motif (ex : renouvellement annuel réglé, facture n°…)"
+                    className="text-xs"
+                  />
+                  <p className="text-muted-foreground">
+                    La nouvelle échéance part de la plus tardive entre aujourd&apos;hui et l&apos;échéance actuelle. Une
+                    prolongation réactive aussi une organisation suspendue ou expirée.
+                  </p>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={extendLoading || extendReason.trim().length < 5}
+                    className="text-xs cursor-pointer"
+                  >
+                    {extendLoading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Calendar className="mr-1.5 h-3.5 w-3.5" />}
+                    Prolonger de {extendDays} jours
+                  </Button>
+                </form>
+
+                {contractMessage && (
+                  <div role="status" className={contractMessage.ok ? "text-accent font-medium" : "text-destructive font-medium"}>
+                    {contractMessage.text}
+                  </div>
+                )}
               </CardContent>
             </Card>
 

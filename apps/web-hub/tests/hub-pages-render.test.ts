@@ -174,7 +174,11 @@ vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
 }));
 
+// Audit 27/12 (ADR-0104) : les RPC appelées par les pages (ex. hub_evaluate_alerts) sont observables.
+const rpcMock = vi.fn(async (_fn: string) => ({ data: 0, error: null }));
+
 const mockSupabaseQueryChain = () => ({
+  rpc: rpcMock,
   from: (table: string) => {
     let chain: any = {
       select: vi.fn(() => chain),
@@ -291,6 +295,26 @@ describe("Test d'Intégration Global de Tous les Modules du Hub Super Admin", ()
     expect(security.logs[0].actorEmail).toBe("superadmin@hub.com");
   });
 
+  it("6b. [ADR-0104] Compteurs d'audit : les actions réellement journalisées (« tenant.suspend », « tenant.break_glass_access », « tenant.update_plan ») sont comptées", async () => {
+    const realActions = ["tenant.suspend", "tenant.break_glass_access", "tenant.update_plan", "LICENSE_EXTEND"].map((action, i) => ({
+      ...fixtureAuditLogs[0],
+      id: `audit-real-${i}`,
+      action,
+    }));
+    fixtureAuditLogs.push(...realActions);
+    try {
+      const { getSecurityAuditLogs } = await import("@/lib/kpi/securityQueries");
+      const { summary } = await getSecurityAuditLogs();
+      expect(summary.totalLogs).toBe(5);
+      expect(summary.breakGlassCount).toBe(2);
+      expect(summary.suspensionsCount).toBe(1);
+      expect(summary.planUpdatesCount).toBe(1);
+      expect(summary.licenseExtensionsCount).toBe(1);
+    } finally {
+      fixtureAuditLogs.splice(1);
+    }
+  });
+
   it("7. [H6] Module Plans & Licences (/admin/licences) : getPlansAndLicences calcule les souscriptions et revenus", async () => {
     const { getPlansAndLicences } = await import("@/lib/kpi/licenceActions");
     const licences = await getPlansAndLicences();
@@ -308,6 +332,7 @@ describe("Test d'Intégration Global de Tous les Modules du Hub Super Admin", ()
 
     expect(comms.summary.activeAnnouncements).toBe(1);
     expect(comms.summary.openAlerts).toBe(1);
+    expect(rpcMock).toHaveBeenCalledWith("hub_evaluate_alerts");
     expect(comms.announcements.length).toBe(1);
     expect(comms.announcements[0].title).toBe("Maintenance Hub Cloud");
     expect(comms.alerts.length).toBe(1);

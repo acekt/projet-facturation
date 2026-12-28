@@ -49,7 +49,9 @@ interface AnnouncementsAlertsViewProps {
 export function AnnouncementsAlertsView({ initialData }: AnnouncementsAlertsViewProps) {
   const router = useRouter();
   const toast = useToast();
-  const [data] = useState(initialData);
+  // Audit 27/12 : lire les props, pas un état figé au premier rendu — sinon router.refresh() (après une action
+  // ou « Actualiser ») recevait les nouvelles données du serveur sans jamais les afficher.
+  const data = initialData;
   const [activeTab, setActiveTab] = useState<"alerts" | "announcements">("alerts");
   const [isRefreshing, setIsRefreshing] = useState(false);
 

@@ -170,15 +170,22 @@ export function CommandPaletteTrigger({ onClick }: { onClick: () => void }) {
 interface CommandPaletteProps {
   isOpen?: boolean;
   onClose?: () => void;
+  /** Ouverture demandée par la palette elle-même (raccourci ⌘K / Ctrl+K) quand l'état est contrôlé par le parent. */
+  onOpen?: () => void;
 }
 
-export function CommandPalette({ isOpen: propIsOpen, onClose: propOnClose }: CommandPaletteProps = {}) {
+export function CommandPalette({ isOpen: propIsOpen, onClose: propOnClose, onOpen: propOnOpen }: CommandPaletteProps = {}) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const isOpen = propIsOpen !== undefined ? propIsOpen : internalIsOpen;
   const setIsOpen = (open: boolean) => {
     setInternalIsOpen(open);
+    // Audit 27/12 : en mode contrôlé (en-tête), seul le parent décide de l'ouverture. Sans ce rappel, le
+    // raccourci ⌘K / Ctrl+K ne modifiait que l'état interne, ignoré : la palette ne s'ouvrait qu'à la souris.
+    if (open && propOnOpen) {
+      propOnOpen();
+    }
     if (!open && propOnClose) {
       propOnClose();
     }

@@ -78,7 +78,7 @@ export function PrintableDocument({ document, type }: PrintableDocumentProps) {
         </div>
         <div className="border-r border-black p-2 text-center">
             <p className="text-[7pt] font-bold uppercase mb-1">Net HT</p>
-            <p className="font-bold text-xs">{formatCurrency(document.taxBase - document.cssAmount).replace(' XAF', '')}</p>
+            <p className="font-bold text-xs">{formatCurrency(Math.max(0, (document.subtotal || 0) - (document.discount || 0))).replace(' XAF', '')}</p>
         </div>
         <div className="border-r border-black p-2 text-center">
             <p className="text-[7pt] font-bold uppercase mb-1">CSS</p>

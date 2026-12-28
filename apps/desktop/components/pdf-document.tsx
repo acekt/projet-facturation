@@ -29,6 +29,19 @@ export function formatCurrencyPDF(amount: number): string {
 }
 
 /**
+ * Net HT imprimé (audit 27/12) : HT brut moins remise, comme l'aperçu A4, les détails et les exports.
+ * L'ancien calcul `taxBase − CSS` faussait les factures enregistrées avant que la CSS n'entre dans la
+ * base taxable (taxBase = HT) : 210 000 FCFA s'imprimait 207 900. Un avoir n'a pas de remise propre, et
+ * son `subtotal` reprend le brut de la facture : il garde `taxBase − CSS`.
+ */
+export function computePdfNetHT(doc: DocumentData): number {
+  if ("discount" in doc) {
+    return Math.max(0, (Number(doc.subtotal) || 0) - (Number((doc as Invoice | Quote).discount) || 0));
+  }
+  return Math.max(0, (Number(doc.taxBase ?? doc.subtotal) || 0) - (Number(doc.cssAmount) || 0));
+}
+
+/**
  * Empreinte interne du document (contrôle de cohérence local). Ce n'est PAS un code de certification
  * fiscale : l'ancien préfixe « DGI-VAL » laissait croire à une validation par l'administration.
  */
@@ -66,7 +79,7 @@ export const PDFDocument = ({
   const companyCity = deriveCompanyCity(settings.address);
 
   const discount = "discount" in document ? Number((document as any).discount) || 0 : 0;
-  const netHT = (document.taxBase ?? document.subtotal) - (document.cssAmount ?? 0);
+  const netHT = computePdfNetHT(document);
   const tpsAmt = document.tpsAmount ?? 0;
   const dueDate = "dueDate" in document ? (document as Invoice).dueDate : undefined;
   const validUntil = "validUntil" in document ? (document as Quote).validUntil : undefined;

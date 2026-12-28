@@ -111,7 +111,7 @@ export function AdminHeader({ user, logoutAction }: AdminHeaderProps = {}) {
       </header>
 
       {/* Palette de commande modale */}
-      <CommandPalette isOpen={isCommandOpen} onClose={() => setIsCommandOpen(false)} />
+      <CommandPalette isOpen={isCommandOpen} onOpen={() => setIsCommandOpen(true)} onClose={() => setIsCommandOpen(false)} />
     </>
   );
 }

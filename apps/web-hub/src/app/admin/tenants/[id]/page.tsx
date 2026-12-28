@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTenant360 } from "@/lib/kpi/tenant360";
+import { getPlansAndLicences } from "@/lib/kpi/licenceActions";
 import { Tenant360View } from "@/components/admin/tenant-360-view";
 import { ArrowLeft, Building2 } from "lucide-react";
 import { Button } from "@workspace/ui/components/button";
@@ -13,7 +14,7 @@ export default async function TenantDetailsPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const data = await getTenant360(id);
+  const [data, catalogue] = await Promise.all([getTenant360(id), getPlansAndLicences()]);
 
   if (!data) {
     return (
@@ -37,5 +38,10 @@ export default async function TenantDetailsPage({
     );
   }
 
-  return <Tenant360View data={data} />;
+  // Audit 27/12 : plans actifs proposés au changement de formule depuis la vue 360.
+  const plans = catalogue.plans
+    .filter((p) => p.isActive)
+    .map((p) => ({ id: p.id, name: p.name, priceXaf: p.priceXaf, billingPeriod: p.billingPeriod }));
+
+  return <Tenant360View data={data} plans={plans} />;
 }

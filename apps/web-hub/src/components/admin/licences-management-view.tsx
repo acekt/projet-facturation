@@ -35,7 +35,9 @@ interface LicencesManagementViewProps {
 export function LicencesManagementView({ initialData }: LicencesManagementViewProps) {
   const router = useRouter();
   const toast = useToast();
-  const [data] = useState(initialData);
+  // Audit 27/12 : lire les props, pas un état figé au premier rendu — sinon router.refresh() (après une action
+  // ou « Actualiser ») recevait les nouvelles données du serveur sans jamais les afficher.
+  const data = initialData;
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [selectedTenantToExtend, setSelectedTenantToExtend] = useState<ExpiringTenantLicense | null>(null);

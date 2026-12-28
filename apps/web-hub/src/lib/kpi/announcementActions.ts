@@ -51,6 +51,14 @@ export async function getAnnouncementsAndAlerts(): Promise<AnnouncementsAndAlert
   await requireSuperadmin();
   const supabase = createAdminClient();
 
+  // Audit 27/12 (ADR-0104) : évaluer les règles avant de lire les alertes. Sans pg_cron, rien d'autre ne
+  // déclenche hub_evaluate_alerts (migration 20261227120000) et le Centre d'alertes restait vide. Un échec
+  // (migration absente) n'empêche pas l'affichage.
+  const { error: evalError } = await supabase.rpc("hub_evaluate_alerts");
+  if (evalError) {
+    console.warn("[getAnnouncementsAndAlerts] Évaluation des alertes impossible :", evalError.message);
+  }
+
   // 1, 2 & 3. Récupération simultanée des annonces, des alertes et des tenants
   const [
     { data: rawAnnouncements },

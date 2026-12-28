@@ -18,12 +18,40 @@ import { DEFAULT_COMPANY_LOGO_DATA_URI } from './constants/company-logo'
 
 
 /**
+ * Texte CSS de toutes les feuilles de style de la page (renderer uniquement). Une feuille d'une autre
+ * origine refuse la lecture de `cssRules` : elle est ignorée.
+ */
+export function collectDocumentCss(): string {
+  if (typeof document === 'undefined') return ''
+  const chunks: string[] = []
+  for (const sheet of Array.from(document.styleSheets)) {
+    let rules: CSSRuleList
+    try {
+      rules = sheet.cssRules
+    } catch {
+      continue
+    }
+    for (const rule of Array.from(rules)) chunks.push(rule.cssText)
+  }
+  return chunks.join('\n').replace(/<\/style/gi, '<\\/style')
+}
+
+function documentBaseHref(): string {
+  if (typeof window === 'undefined') return ''
+  const { protocol, origin } = window.location
+  return protocol === 'http:' || protocol === 'https:' ? `<base href="${origin}/">` : ''
+}
+
+/**
  * Enveloppe un fragment HTML (outerHTML d'un <DocumentA4 />) dans un
  * squelette HTML complet prêt à être chargé dans une fenêtre Chromium cachée.
  *
  * Points clés :
- *  - Tailwind CDN est chargé pour que les classes arbitraires (ex: w-[210mm])
- *    soient disponibles sans accès au bundle Next.js.
+ *  - Les styles sont ceux de l'application, lus dans `document.styleSheets` (Tailwind v4 compilé et le
+ *    <style> du gabarit A4). Vérification du 27/12 (ADR-0104) : l'ancien Tailwind CDN v3 ignorait les
+ *    classes v4 (`h-15` du logo : image pleine taille, bas de facture rogné) et, hors ligne, laissait le
+ *    PDF sans aucun style — voire échouait au délai de chargement.
+ *  - `<base>` pointe vers le serveur local, pour les polices et images à URL relative.
  *  - `print-color-adjust: exact` est forcé sur body pour que Chromium
  *    préserve les fonds de couleur (économie d'encre désactivée).
  *  - Le script window.print() n'est inclus que pour l'impression ;
@@ -52,6 +80,9 @@ export function buildPrintHtml(contentHtml: string, includePrintScript = true): 
   </script>`
     : ''
 
+  const appCss = collectDocumentCss()
+  const baseHref = documentBaseHref()
+
   const sanitizedContent = (contentHtml || '')
     .replace(/src=["']\/logo\.png["']/g, `src="${DEFAULT_COMPANY_LOGO_DATA_URI}"`)
     .replace(/src=["']logo\.png["']/g, `src="${DEFAULT_COMPANY_LOGO_DATA_URI}"`);
@@ -63,23 +94,10 @@ export function buildPrintHtml(contentHtml: string, includePrintScript = true): 
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Document</title>
 
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            brand: {
-              primary: '#003399',
-              secondary: '#002277',
-              accent: '#2CA02C',
-              muted: '#E6F0FF'
-            }
-          }
-        }
-      }
-    }
-  </script>
+  ${baseHref}
+  <style>
+${appCss}
+  </style>
 
   <style>
     /* Polyfill pour les variables CSS (au cas où Chromium cache ne parse pas Tailwind v4 nativement via CDN v3) */
@@ -106,6 +124,8 @@ export function buildPrintHtml(contentHtml: string, includePrintScript = true): 
     }
 
     @media print {
+      /* La feuille A4 est le seul contenu : le masquage global du thème (body * hidden) ne s'applique pas. */
+      body, body * { visibility: visible !important; }
       html, body {
         background: white !important;
         margin: 0 !important;
