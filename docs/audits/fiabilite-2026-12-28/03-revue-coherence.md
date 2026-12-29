@@ -76,3 +76,14 @@ Non vérifié :
 - Quelques composants du poste et du Hub ne sont plus utilisés ; ils sont conservés en attendant une décision.
 - Une alerte clôturée à la main n'est pas recréée pendant 24 heures, même si le problème persiste (choix de l'ADR-0104).
 - Un super-administrateur peut toujours lire les tables métier par une requête faite à la main ; l'accès support ne trace que ce que l'écran montre.
+
+## 6. Complément du 29/12
+
+Défauts trouvés en photographiant tous les écrans, puis corrigés :
+
+| Défaut | Correction |
+|---|---|
+| Une entreprise suspendue ou échue émettait encore en reprenant un brouillon, en convertissant un devis ou en annulant une facture | Même refus que pour un document neuf ; aucun numéro consommé |
+| « Envoyer au client » s'ouvrait derrière l'aperçu A4 : l'écran semblait bloqué | La fenêtre d'envoi s'ouvre devant l'aperçu |
+| La confirmation « WhatsApp est ouvert » restait affichée au-dessus d'un numéro refusé | Elle disparaît à chaque nouvel essai |
+| Hub : le message de confirmation recouvrait le bouton du tiroir ouvert juste après | Ouvrir un tiroir ferme les confirmations ; une erreur reste, au-dessus des boutons |

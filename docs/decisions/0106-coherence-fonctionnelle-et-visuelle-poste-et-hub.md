@@ -77,6 +77,9 @@ La revue a montré une cause commune à la plupart des défauts : la même notio
   - Créer une entreprise avec la formule d'essai la met à l'essai, avec une date de fin.
   - Lever une suspension rend l'état d'avant. Une formule payante transforme un essai en cliente, sans perdre l'échéance.
   - Une annonce ou une alerte retirée dans le Hub disparaît du poste.
+  - Complément du 29/12 : en consultation seule, aucun document n'est émis, quel que soit le chemin. Le même refus (`licenseCreationRefusal`) couvre la création, la reprise d'un brouillon de facture ou de devis, la conversion d'un devis, l'avoir et l'annulation d'une facture, qui émet un avoir. Consulter, exporter et supprimer un brouillon restent permis.
+- **Fenêtres superposées** (complément du 29/12) : l'aperçu A4 est posé sur `<body>`, au même niveau que les fenêtres du design system ; la dernière ouverte passe devant.
+- **Hub, messages** (complément du 29/12) : ouvrir un tiroir ferme les confirmations affichées, qui recouvraient ses boutons. Une erreur reste, au-dessus du pied du tiroir, et la fermer ne ferme pas le tiroir.
 - **Hub, chiffres** :
   - Toutes les lectures de tables passent par `fetchAll`, qui lit toutes les pages. Une erreur de lecture affiche l'écran d'erreur, jamais un « 0 ».
   - Une formule annuelle compte pour un douzième dans le revenu mensuel ; un essai et une licence expirée comptent pour zéro.
