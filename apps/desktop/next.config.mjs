@@ -45,8 +45,9 @@ const nextConfig = {
   //  - clé 'next-server' : chemins relatifs à la racine du monorepo (outputFileTracingRoot) ;
   //  - clé '/**' (routes) : chemins relatifs au dossier de l'application.
   outputFileTracingExcludes: {
-    'next-server': ['apps/desktop/dist/**', 'apps/desktop/build/**'],
-    '/**': ['./dist/**', './build/**'],
+    // data/ : bases du poste de développement, embarquées dans l'installateur de septembre 2026.
+    'next-server': ['apps/desktop/dist/**', 'apps/desktop/build/**', 'apps/desktop/data/**', 'apps/desktop/facturier.db'],
+    '/**': ['./dist/**', './build/**', './data/**', './facturier.db'],
   },
   serverExternalPackages: ['better-sqlite3', '@react-pdf/renderer', 'nodemailer'],
   compress: false,           // Electron gère la compression nativement

@@ -1,6 +1,6 @@
 {
   "name": "facturier-desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Facturier — Logiciel de Gestion et Facturation Desktop",
   "author": "acekt <apindaemmanuel@gmail.com>",
   "private": true,
@@ -23,7 +23,7 @@
     "patch-standalone": "node -e \"const fs = require('fs'); const candidates = ['.next/standalone/server.js', '.next/standalone/apps/desktop/server.js']; for (const file of candidates) { if (fs.existsSync(file)) { let content = fs.readFileSync(file, 'utf8'); content = content.replace('process.chdir(__dirname)', 'process.cwd = () => __dirname;'); fs.writeFileSync(file, content); console.log('[patch-standalone] Patché :', file); } } if (!fs.existsSync('.next/standalone/server.js') && fs.existsSync('.next/standalone/apps/desktop/server.js')) { fs.copyFileSync('.next/standalone/apps/desktop/server.js', '.next/standalone/server.js'); console.log('[patch-standalone] Miroir racine créé.'); }\"",
     "prepare-standalone": "node scripts/prepare-standalone.js",
     "sync-sqlite": "node -e \"const fs=require('fs'); const p=require('path'); const src=p.join(p.dirname(require.resolve('better-sqlite3/package.json')), 'build/Release/better_sqlite3.node'); const dst=p.resolve('.next/standalone/node_modules/better-sqlite3/build/Release/better_sqlite3.node'); fs.mkdirSync(p.dirname(dst),{recursive:true}); fs.copyFileSync(src,dst); console.log('[sync-sqlite] Binaire natif synchronisé :', dst);\"",
-    "build:electron": "cross-env NEXT_TELEMETRY_DISABLED=1 NEXT_BUILD=1 npm run rebuild:node && next build --webpack && npm run rebuild:electron && npm run sync-sqlite && npm run patch-standalone && npm run prepare-standalone && node scripts/generate-icons.js",
+    "build:electron": "cross-env NEXT_TELEMETRY_DISABLED=1 NEXT_BUILD=1 npm run rebuild:node && next build --webpack && npm run rebuild:electron && npm run sync-sqlite && npm run patch-standalone && npm run prepare-standalone && node scripts/generate-icons.js && node scripts/verify-standalone.js",
     "dist": "npm run build:electron && electron-builder",
     "dist:win": "npm run build:electron && electron-builder --win",
     "pack": "electron-builder"
@@ -41,7 +41,8 @@
       {
         "provider": "github",
         "owner": "acekt",
-        "repo": "projet-facturation"
+        "repo": "projet-facturation",
+        "releaseType": "draft"
       }
     ],
     "asar": true,
@@ -59,6 +60,7 @@
       "node_modules/builder-util-runtime/**/*",
       "node_modules/lazy-val/**/*",
       "node_modules/tiny-typed-emitter/**/*",
+      "!packages/**/*",
       "!**/*.ts",
       "!**/*.tsx",
       "!**/*.map",

@@ -1,5 +1,12 @@
 name: Build and Release Facturier
 
+# Publication d'une version du poste (ADR-0107).
+#   1. augmenter "version" dans apps/desktop/package.json ;
+#   2. pousser le tag correspondant (v1.1.0 pour la version 1.1.0) ;
+#   3. ce workflow teste, construit et dépose l'installateur dans une release GitHub en BROUILLON ;
+#   4. tester l'installateur, puis cliquer sur « Publish release » : c'est ce clic qui propose la mise à jour aux postes.
+# Lancé à la main (workflow_dispatch), il construit sans rien publier : l'installateur est joint à l'exécution.
+
 on:
   push:
     tags:
@@ -12,6 +19,16 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+
+      - name: Check Tag Matches App Version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Le tag $GITHUB_REF_NAME ne correspond pas à la version $version de apps/desktop/package.json."
+            exit 1
+          fi
 
       - name: Setup Node.js (v24)
         uses: actions/setup-node@v4
@@ -42,6 +59,12 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: '1'
       NEXT_BUILD: '1'
+      # Figées dans l'application à la construction : adresse et clé PUBLIQUES du projet Supabase, à créer dans
+      # Settings > Secrets and variables > Actions > Variables. Jamais la clé service_role ici.
+      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      # verify-standalone.js refuse l'empaquetage si l'une des deux manque.
+      REQUIRE_CLOUD_CONFIG: '1'
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -59,7 +82,22 @@ jobs:
       - name: Build Electron Standalone Package
         run: npm run build:electron
 
-      - name: Package and Publish Electron App
+      - name: Package and Upload Draft Release
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --win --publish always
+
+      - name: Package Without Publishing
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: npx electron-builder --win --publish never
+
+      - name: Keep Installer With This Run
+        uses: actions/upload-artifact@v4
+        with:
+          name: facturier-installateur
+          path: |
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.blockmap
+            apps/desktop/dist/latest.yml
+          retention-days: 14

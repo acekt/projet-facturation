@@ -2,6 +2,9 @@
 # electron-builder.yml — Configuration de Packaging "Facturier"
 # =============================================================================
 #
+# ATTENTION : FICHIER NON UTILISÉ (ADR-0107). electron-builder lit d'abord la section « build » de package.json et
+# n'ouvre ce fichier que si elle est absente (app-builder-lib, loadConfig). Tout réglage se fait dans package.json.
+#
 # ARCHITECTURE STANDALONE APLATIE (Audit Phase 4) :
 #   Le contenu de .next/standalone/ est copié à la RACINE du dossier app.
 #   Ainsi, server.js se retrouve côte à côte avec main.js, ce qui correspond
@@ -136,9 +139,6 @@ linux:
         - x64
 
 # ── Publication : GitHub Releases (mises à jour automatiques electron-updater) ──
-# Audit 24/12 (D11) : ce fichier prime sur la section « build » de package.json. La publication y était
-# commentée alors que package.json déclare GitHub : l'installateur était construit sans app-update.yml et
-# l'application installée ne pouvait vérifier aucune mise à jour. Même cible que package.json.
 publish:
   - provider: github
     owner: acekt

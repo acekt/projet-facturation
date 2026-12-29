@@ -1,3 +1,4 @@
+import pkg from '../../package.json';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getOrCreateDeviceId, getDeviceInfo } from '@/lib/device/deviceId';
 import { sendSyncTelemetry } from '@/lib/sync/TelemetryReporter';
@@ -23,7 +24,7 @@ describe('H1 Télémétrie Flotte Desktop & Porte de Licence', () => {
 
     expect(info.deviceId).toBeDefined();
     expect(info.os).toBeDefined();
-    expect(info.appVersion).toBe('1.0.0');
+    expect(info.appVersion).toBe(pkg.version);
     expect(info.deviceName).toBeDefined();
   });
 

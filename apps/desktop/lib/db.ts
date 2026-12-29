@@ -37,7 +37,15 @@ function resolveDatabasePath(): string {
     }
   }
 
-  // ── NIVEAU 2 : Environnement local / Workspace (dev ou build)
+  // ── CONSTRUCTION (`next build`) : base en mémoire, propre à chaque processus (ADR-0107). Next lance plusieurs
+  // processus qui importent ce module en même temps : sans dossier data/ (serveur GitHub neuf), ils créaient et
+  // migraient le même fichier, et la construction échouait (« database is locked »). Avec un dossier data/, le poste
+  // de développement servait de base à la construction.
+  if (process.env['NEXT_PHASE'] === 'phase-production-build') {
+    return ':memory:';
+  }
+
+  // ── NIVEAU 2 : Environnement local / Workspace (dev)
   const cwd = process.cwd();
   const candidateDirs = [
     path.join(cwd, 'data'),
