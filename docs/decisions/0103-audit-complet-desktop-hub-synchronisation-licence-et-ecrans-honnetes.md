@@ -22,7 +22,7 @@ Accepted
 ## Documentation Source
 
 - Context7 source : `/supabase/supabase` (auth-mfa : `mfa.listFactors`, `mfa.unenroll`).
-- Official fallback source : documentation electron-builder (le fichier `electron-builder.yml` prime sur la clé `build` de `package.json`) ; React 19 `useActionState` (connaissances du modèle, non revérifié via Context7).
+- Official fallback source : documentation electron-builder (le fichier `electron-builder.yml` prime sur la clé `build` de `package.json` : **inexact, corrigé par l'ADR-0107**) ; React 19 `useActionState` (connaissances du modèle, non revérifié via Context7).
 - Date checked: 2026-12-24
 
 ## Context
