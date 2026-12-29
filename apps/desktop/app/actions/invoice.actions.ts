@@ -11,7 +11,7 @@ import { InvoiceRepository } from '@/lib/repositories/InvoiceRepository';
 import { invoiceSchema, invoiceUpdateDraftSchema } from '@/lib/validations';
 import crypto from 'crypto';
 import { peekNextNumber } from '@/lib/api/numbering';
-import { assertLicenseAllowsCreation, LicenseRestrictedError } from '@/lib/api/license';
+import { licenseCreationRefusal } from '@/lib/api/license';
 import { getErrorMessage } from '@/lib/utils/action-error';
 import { Permissions, isDocumentOwner, isRecognizedRole } from '@/lib/permissions';
 import type {
@@ -137,15 +137,8 @@ export async function createInvoice(data: InvoiceCreateRequest): Promise<ActionR
     const validData = validation.data;
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
 
-    // Contrôle de licence : bloquer la création si le tenant est en lecture seule
-    try {
-      assertLicenseAllowsCreation(activeTenantId);
-    } catch (licErr: unknown) {
-      if (licErr instanceof LicenseRestrictedError) {
-        return { success: false, error: licErr.message };
-      }
-      throw licErr;
-    }
+    const licenseRefusal = licenseCreationRefusal(activeTenantId);
+    if (licenseRefusal) return { success: false, error: licenseRefusal };
 
     try {
       const result = InvoiceService.createInvoice(validData, session.userId, session.role, activeTenantId);
@@ -177,6 +170,10 @@ export async function updateInvoice(id: string, data: InvoiceCreateRequest): Pro
 
     const validData = validation.data;
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
+
+    // Un brouillon repris peut être émis : même refus que pour une facture neuve.
+    const licenseRefusal = licenseCreationRefusal(activeTenantId);
+    if (licenseRefusal) return { success: false, error: licenseRefusal };
 
     try {
       const result = InvoiceService.updateDraftInvoice(id, validData, session.userId, session.role, activeTenantId);
@@ -231,6 +228,9 @@ export async function deleteInvoice(id: string, deleteQuote: boolean = false): P
     if (deleteQuote && invoice.quoteId && !Permissions.deleteQuote(session.role)) {
       return { success: false, error: "Seul un administrateur peut supprimer le devis d'origine." };
     }
+    // Annuler une facture émise émet un avoir ; supprimer un brouillon n'émet rien et reste permis.
+    const licenseRefusal = isDraft ? null : licenseCreationRefusal(activeTenantId);
+    if (licenseRefusal) return { success: false, error: licenseRefusal };
 
     const deleteTx = db.transaction((): ActionResponse<boolean> => {
       if (isDraft) {

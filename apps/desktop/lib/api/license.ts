@@ -221,3 +221,18 @@ export function assertLicenseAllowsCreation(tenantId?: string | null): void {
     throw new LicenseRestrictedError(errorMsg, license.status === 'suspended' ? 'suspended' : 'expired');
   }
 }
+
+/**
+ * Même garde, sous forme de message : le refus à afficher, ou `null` si l'action est permise.
+ * Toute action qui crée, modifie, convertit ou annule une facture, un devis ou un avoir passe par ici (ADR-0106) :
+ * reprendre un brouillon, convertir un devis ou annuler une facture émet aussi un document.
+ */
+export function licenseCreationRefusal(tenantId?: string | null): string | null {
+  try {
+    assertLicenseAllowsCreation(tenantId);
+    return null;
+  } catch (error) {
+    if (error instanceof LicenseRestrictedError) return error.message;
+    throw error;
+  }
+}

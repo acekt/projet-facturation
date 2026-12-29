@@ -3,7 +3,8 @@
 /**
  * FullScreenDocumentViewer
  * ──────────────────────────────────────────────────────────────────────────
- * Expérience "Lecteur PDF" plein écran, fixed inset-0 z-[100].
+ * Expérience "Lecteur PDF" plein écran, posée sur <body> au même niveau (z-50) que les fenêtres du design system.
+ * La dernière ouverte passe donc devant : à z-[100], « Envoyer au client » s'ouvrait derrière l'aperçu.
  *
  * Ce composant est AUTONOME pour l'export PDF :
  *  - Il lit #fsdv-print-container (clone caché en taille native 210×297mm)
@@ -23,6 +24,7 @@
  */
 
 import * as React from "react"
+import { createPortal } from "react-dom"
 import { getErrorMessage } from "@/lib/utils/action-error"
 import { X, Printer, Download, FileText, Loader2, ZoomIn, ZoomOut, Send } from "lucide-react"
 import { ShareDocumentModal } from "@/components/features/share/ShareDocumentModal"
@@ -177,12 +179,12 @@ export function FullScreenDocumentViewer({
   const typeLabel = docProps.type === 'facture' ? 'Facture' : docProps.type === 'devis' ? 'Devis' : 'Avoir'
   const displayTitle = title ?? `${typeLabel} N° ${displayDocumentNumber(docNumber)}`
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={displayTitle}
-      className="fixed inset-0 z-[100] w-screen h-screen bg-gray-200 flex flex-col"
+      className="fixed inset-0 z-50 w-screen h-screen bg-gray-200 flex flex-col"
     >
 
       {/* ── TOPBAR ─────────────────────────────────────────────────────── */}
@@ -351,6 +353,7 @@ export function FullScreenDocumentViewer({
         />
       )}
 
-    </div>
+    </div>,
+    document.body
   )
 }

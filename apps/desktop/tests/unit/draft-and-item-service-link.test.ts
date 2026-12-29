@@ -21,8 +21,7 @@ vi.mock('@/lib/api/auth', () => ({
 }));
 
 vi.mock('@/lib/api/license', () => ({
-  assertLicenseAllowsCreation: vi.fn(),
-  LicenseRestrictedError: class extends Error {},
+  licenseCreationRefusal: vi.fn(() => null),
 }));
 
 import { QuoteRepository } from '@/lib/repositories/QuoteRepository';

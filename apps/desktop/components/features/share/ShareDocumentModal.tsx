@@ -212,6 +212,8 @@ function ShareForm({
   };
 
   const sendByWhatsApp = async () => {
+    // La confirmation affichée est celle de l'essai précédent : elle restait verte au-dessus d'un numéro refusé.
+    setConfirmation(null);
     if (!normalizedPhone) {
       setPhoneError("Saisissez un numéro WhatsApp valide, par exemple 077 12 34 56.");
       return;

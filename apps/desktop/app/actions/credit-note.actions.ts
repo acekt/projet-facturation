@@ -9,7 +9,7 @@ import { buildTenantFilter, resolveActiveTenantId } from '@/lib/api/tenant';
 import db from '@/lib/db';
 import { updateInvoiceStatus } from '@/lib/api/invoice-logic';
 import { creditNoteCreateSchema } from '@/lib/validations';
-import { assertLicenseAllowsCreation, LicenseRestrictedError } from '@/lib/api/license';
+import { licenseCreationRefusal } from '@/lib/api/license';
 import { getErrorMessage } from '@/lib/utils/action-error';
 import { getLocalTodayIso } from '@/lib/utils';
 import { Permissions } from '@/lib/permissions';
@@ -109,15 +109,8 @@ export async function createCreditNote(data: CreditNoteCreateRequest): Promise<A
     const validData = validation.data;
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
 
-    // Contrôle de licence : bloquer la création si le tenant est en lecture seule
-    try {
-      assertLicenseAllowsCreation(activeTenantId);
-    } catch (licErr: unknown) {
-      if (licErr instanceof LicenseRestrictedError) {
-        return { success: false, error: licErr.message };
-      }
-      throw licErr;
-    }
+    const licenseRefusal = licenseCreationRefusal(activeTenantId);
+    if (licenseRefusal) return { success: false, error: licenseRefusal };
 
     // Mission 09, lot 5 : l'équipe voit toutes les factures, mais un opérateur n'émet d'avoir que sur les siennes
     // (règle « agir sur les siens », lib/permissions.ts), comme l'écran.

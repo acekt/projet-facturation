@@ -13,7 +13,7 @@ import { getNextNumber, peekNextNumber } from '@/lib/api/numbering';
 import { validateQuoteStatusTransition } from '@/lib/api/quote-logic';
 import { QuoteService, QuoteServiceError } from '@/lib/services/QuoteService';
 import { resolveValidLocalUserId, resolveValidServiceId } from '@/lib/services/InvoiceService';
-import { assertLicenseAllowsCreation, LicenseRestrictedError } from '@/lib/api/license';
+import { licenseCreationRefusal } from '@/lib/api/license';
 import { getErrorMessage } from '@/lib/utils/action-error';
 import type { QuoteCreateRequest, QuoteResponse, QuoteItem, DbClient, DbQuoteItem } from '@/lib/types/api';
 import type { ActionResponse } from '@/lib/types/api';
@@ -126,15 +126,8 @@ export async function createQuote(data: QuoteCreateRequest): Promise<ActionRespo
     const validData = validation.data;
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
 
-    // Contrôle de licence : bloquer la création si le tenant est en lecture seule
-    try {
-      assertLicenseAllowsCreation(activeTenantId);
-    } catch (licErr: unknown) {
-      if (licErr instanceof LicenseRestrictedError) {
-        return { success: false, error: licErr.message };
-      }
-      throw licErr;
-    }
+    const licenseRefusal = licenseCreationRefusal(activeTenantId);
+    if (licenseRefusal) return { success: false, error: licenseRefusal };
 
     const tf = buildTenantFilter(activeTenantId);
 
@@ -273,6 +266,9 @@ export async function updateQuote(id: string, data: QuoteCreateRequest): Promise
     if (!Permissions.manageOwnQuote(session.role, isDocumentOwner(existingQuote.created_by, session.userId))) {
       return { success: false, error: 'Forbidden: You can only update your own quotes' };
     }
+
+    const licenseRefusal = licenseCreationRefusal(activeTenantId);
+    if (licenseRefusal) return { success: false, error: licenseRefusal };
 
     if (existingQuote.status === 'CONVERTI') {
       return { success: false, error: 'Impossible de modifier un devis déjà converti en facture.' };
@@ -491,6 +487,9 @@ export async function convertQuoteToInvoice(quoteId: string): Promise<ActionResp
     }
 
     const activeTenantId = resolveActiveTenantId(session.userId, session.tenantId);
+
+    const licenseRefusal = licenseCreationRefusal(activeTenantId);
+    if (licenseRefusal) return { success: false, error: licenseRefusal };
 
     try {
       const response = QuoteService.convertToInvoice(quoteId, session.userId, session.role, activeTenantId);
