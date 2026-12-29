@@ -1,11 +1,12 @@
 "use client";
 
-import type { FormEvent, ReactNode } from "react";
+import { useEffect, type FormEvent, type ReactNode } from "react";
 import { Loader2, type LucideIcon } from "lucide-react";
 import { Button } from "@workspace/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@workspace/ui/components/dialog";
 import { Label } from "@workspace/ui/components/label";
 import { cn } from "@workspace/ui/lib/utils";
+import { TOAST_REGION_SELECTOR, useToast } from "@/components/admin/toast-context";
 
 const ICON_TONES = {
   primary: "bg-primary/10 border-primary/20 text-primary",
@@ -75,6 +76,9 @@ export function SidePanel({
   busy?: boolean;
   footer?: ReactNode;
 }) {
+  const { holdForPanel } = useToast();
+  useEffect(() => (open ? holdForPanel() : undefined), [open, holdForPanel]);
+
   const body = (
     <>
       <div className="flex items-start gap-3 p-6 pr-12 border-b border-border shrink-0">
@@ -106,7 +110,14 @@ export function SidePanel({
   );
   return (
     <Dialog open={open} onOpenChange={(next) => { if (next || !busy) onOpenChange(next); }}>
-      <DialogContent side="right" className="sm:max-w-lg lg:max-w-xl p-0 gap-0 overflow-hidden">
+      <DialogContent
+        side="right"
+        className="sm:max-w-lg lg:max-w-xl p-0 gap-0 overflow-hidden"
+        onInteractOutside={(e) => {
+          // Fermer un message ne ferme pas le tiroir : la saisie en cours serait perdue.
+          if ((e.target as Element | null)?.closest?.(TOAST_REGION_SELECTOR)) e.preventDefault();
+        }}
+      >
         {onSubmit ? (
           <form
             className="flex flex-col h-full min-h-0"

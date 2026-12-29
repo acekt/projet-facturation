@@ -18,12 +18,18 @@ interface ToastContextValue {
   success: (title: string, message?: string) => void;
   error: (title: string, message?: string) => void;
   info: (title: string, message?: string) => void;
+  /** Appelé par un tiroir à son ouverture ; rend la fonction à appeler à sa fermeture. */
+  holdForPanel: () => () => void;
 }
+
+/** Repère de la zone des messages : un clic dedans ne doit pas fermer le tiroir ouvert. */
+export const TOAST_REGION_SELECTOR = "[data-toast-region]";
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [openPanels, setOpenPanels] = useState(0);
 
   const removeToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -56,14 +62,27 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  // Les messages s'affichent en bas à droite, là où un tiroir place ses boutons : ils recouvraient « Suspendre » ou
+  // « Créer » et bloquaient le clic. Ouvrir un tiroir ferme donc les confirmations déjà affichées ; une erreur reste,
+  // mais au-dessus du pied du tiroir.
+  const holdForPanel = useCallback(() => {
+    setToasts((prev) => prev.filter((t) => t.type === "error"));
+    setOpenPanels((n) => n + 1);
+    return () => setOpenPanels((n) => n - 1);
+  }, []);
+
   return (
-    <ToastContext.Provider value={{ showToast, success, error, info }}>
+    <ToastContext.Provider value={{ showToast, success, error, info, holdForPanel }}>
       {children}
 
       {/* Rendu des toasts flottants */}
       <div
         aria-live="polite"
-        className="fixed bottom-4 right-4 left-4 sm:left-auto z-[60] flex flex-col gap-2 max-w-sm w-full pointer-events-none"
+        data-toast-region
+        className={cn(
+          "fixed right-4 left-4 sm:left-auto z-[60] flex flex-col gap-2 sm:w-full sm:max-w-sm pointer-events-none",
+          openPanels > 0 ? "bottom-24" : "bottom-4"
+        )}
       >
         {toasts.map((t) => (
           <div
@@ -109,6 +128,7 @@ export function useToast() {
       success: () => {},
       error: () => {},
       info: () => {},
+      holdForPanel: () => () => {},
     };
   }
   return context;
