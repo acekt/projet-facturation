@@ -27,6 +27,7 @@ import { getStockItemName, getStockThreshold } from "@/lib/utils/stock-item"
 import { LogoutDialog } from "@/components/auth/LogoutDialog"
 import { Avatar, AvatarFallback } from "@workspace/ui/components/avatar"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { UpdateButton } from "@/components/layout/update-button"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -149,13 +150,14 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
         >
           <Search className="w-4 h-4" />
           <span className="text-sm">Rechercher…</span>
-          <div className="flex items-center gap-1 ml-4">
+          <div className="hidden xl:flex items-center gap-1 ml-4">
             <kbd className="px-1.5 py-0.5 text-xs rounded bg-muted border border-border font-mono">Ctrl</kbd>
             <kbd className="px-1.5 py-0.5 text-xs rounded bg-muted border border-border font-mono">K</kbd>
           </div>
         </button>
 
         <div className="flex items-center gap-2">
+          <UpdateButton className="mr-1" />
           {onCopilotToggle && (
             <button
               type="button"
@@ -173,7 +175,7 @@ export function TopBar({ collapsed, onCommandOpen, onOpenPasswordChange, onNavig
               <span>Copilot IA</span>
               <kbd
                 className={cn(
-                  "hidden md:inline-flex items-center px-1.5 py-0.5 text-[10px] rounded font-mono border",
+                  "hidden xl:inline-flex items-center px-1.5 py-0.5 text-[10px] rounded font-mono border",
                   copilotOpen
                     ? "bg-white/15 border-white/25 text-white"
                     : "bg-background/80 border-indigo-200/80 dark:border-indigo-800/80 text-indigo-600 dark:text-indigo-300"

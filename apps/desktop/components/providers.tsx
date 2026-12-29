@@ -7,6 +7,7 @@ import { AlertTriangle, Check, X, Info } from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
 import { Toaster } from "sonner"
 import { CloudSyncRunner } from "@/components/cloud-sync-runner"
+import { UpdateRestartPrompt } from "@/components/update-restart-prompt"
 import {
   attemptAutoChunkReload,
   CHUNK_RELOAD_STORAGE_KEY,
@@ -111,6 +112,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     >
       <ErrorBoundary FallbackComponent={FallbackError}>
         <CloudSyncRunner />
+        <UpdateRestartPrompt />
         {children}
       </ErrorBoundary>
       <Toaster

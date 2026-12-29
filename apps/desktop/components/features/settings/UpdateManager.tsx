@@ -12,106 +12,57 @@ import {
   Laptop, 
   HardDrive 
 } from "lucide-react";
-import type { IUpdateStatusPayload, IUpdateProgressPayload } from "@/types/electron";
 import { getErrorMessage } from "@/lib/utils/action-error";
-import { toast } from "sonner";
+import { formatUpdateSize, installUpdate, startUpdate, useAppUpdate } from "@/lib/app-update";
+import { requestNavigation } from "@/lib/navigation-guard";
 
 export function UpdateManager() {
-  const [appVersion, setAppVersion] = React.useState<string>("1.0.0");
+  const update = useAppUpdate();
+  const [appVersion, setAppVersion] = React.useState<string>("");
   const [userDataPath, setUserDataPath] = React.useState<string>("");
-  const [isElectron, setIsElectron] = React.useState<boolean>(false);
-  const [status, setStatus] = React.useState<
-    'idle' | 'checking' | 'available' | 'not-available' | 'unsupported' | 'downloading' | 'downloaded' | 'error'
-  >('idle');
-  const [updateInfo, setUpdateInfo] = React.useState<{ version?: string; releaseNotes?: string | null } | null>(null);
-  const [progress, setProgress] = React.useState<number>(0);
-  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+  const [isUnsupported, setIsUnsupported] = React.useState(false);
+  const [localError, setLocalError] = React.useState<string | null>(null);
+
+  // Le même état que le bouton « Mettre à jour » de la barre du haut (ADR-0107).
+  const status = isUnsupported ? 'unsupported' : localError ? 'error' : update.status;
+  const progress = Math.round(update.percent ?? 0);
+  const size = formatUpdateSize(update.size);
 
   React.useEffect(() => {
-    if (typeof window !== "undefined" && window.electron) {
-      setIsElectron(true);
-      window.electron.getVersion().then(setAppVersion).catch(() => {});
-      window.electron.getUserDataPath().then(setUserDataPath).catch(() => {});
-
-      if (window.electron.updater) {
-        const unsubStatus = window.electron.updater.onStatus((data: IUpdateStatusPayload) => {
-          if (data.status === 'checking') {
-            setStatus('checking');
-            setErrorMessage(null);
-          } else if (data.status === 'available') {
-            setStatus('available');
-            setUpdateInfo({ version: data.version, releaseNotes: data.releaseNotes });
-          } else if (data.status === 'not-available') {
-            setStatus('not-available');
-          } else if (data.status === 'downloaded') {
-            setStatus('downloaded');
-            setProgress(100);
-          } else if (data.status === 'error') {
-            setStatus('error');
-            setErrorMessage(data.error || "Une erreur est survenue lors de la vérification");
-          }
-        });
-
-        const unsubProgress = window.electron.updater.onProgress((data: IUpdateProgressPayload) => {
-          setStatus('downloading');
-          setProgress(Math.round(data.percent));
-        });
-
-        return () => {
-          unsubStatus();
-          unsubProgress();
-        };
-      }
-    }
+    if (!window.electron) return;
+    window.electron.getVersion().then(setAppVersion).catch(() => {});
+    window.electron.getUserDataPath().then(setUserDataPath).catch(() => {});
   }, []);
 
   const handleCheckForUpdates = async () => {
     // Audit 24/12 (D11) : hors de l'application installée (navigateur, mode développement), aucune vérification
     // n'a lieu ; l'écran affichait pourtant « version la plus récente ».
     if (!window.electron?.updater) {
-      setStatus('unsupported');
+      setIsUnsupported(true);
       return;
     }
-
-    setStatus('checking');
-    setErrorMessage(null);
+    setLocalError(null);
     try {
       const res = await window.electron.updater.check();
-      if (!res.success && res.error) {
-        setStatus('error');
-        setErrorMessage(res.error);
-      } else if (res.isDev) {
-        setStatus('unsupported');
-      }
+      if (res.isDev) setIsUnsupported(true);
+      else if (!res.success) setLocalError(res.error || "Échec de la vérification");
     } catch (e: unknown) {
-      setStatus('error');
-      setErrorMessage(getErrorMessage(e, "Échec de connexion au serveur de mises à jour"));
+      setLocalError(getErrorMessage(e, "Échec de connexion au serveur de mises à jour"));
     }
   };
 
-  const handleDownload = async () => {
-    if (!window.electron?.updater) return;
-    setStatus('downloading');
-    setProgress(0);
-    try {
-      await window.electron.updater.download();
-    } catch (e: unknown) {
-      setStatus('error');
-      setErrorMessage(getErrorMessage(e, "Échec du téléchargement"));
-    }
+  const handleUpdate = async () => {
+    setLocalError(null);
+    const res = await startUpdate();
+    if (!res.success) setLocalError(res.error || "Échec du téléchargement");
   };
 
-  const handleInstall = async () => {
-    if (!window.electron?.updater) return;
-    try {
-      await window.electron.updater.install();
-    } catch (e: unknown) {
-      setStatus('error');
-      const msg = getErrorMessage(e, "Impossible de relancer l'application");
-      setErrorMessage(msg);
-      toast.error(`Erreur d'installation : ${msg}`);
-    }
-  };
+  const handleInstall = () =>
+    requestNavigation(() => {
+      void installUpdate().then((res) => {
+        if (!res.success) setLocalError(res.error || "Impossible d'installer la mise à jour");
+      });
+    });
 
   return (
     <Card className="bg-card border-border">
@@ -121,7 +72,7 @@ export function UpdateManager() {
           <CardTitle className="text-lg">Mises à jour & Maintenance</CardTitle>
         </div>
         <CardDescription>
-          Canal de distribution certifié et gestion du cycle de vie du logiciel
+          Version installée, recherche et installation des nouvelles versions
         </CardDescription>
       </CardHeader>
 
@@ -134,7 +85,7 @@ export function UpdateManager() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground font-medium">Version installée</p>
-              <p className="text-sm font-bold text-foreground">v{appVersion}</p>
+              <p className="text-sm font-bold text-foreground">{appVersion ? `v${appVersion}` : "Inconnue hors de l'application installée"}</p>
             </div>
           </div>
 
@@ -162,7 +113,7 @@ export function UpdateManager() {
                 </span>
               </h4>
               <p className="text-xs text-muted-foreground">
-                Distribution sécurisée signée avec installateur NSIS pour Windows x64.
+                Vérifié à chaque démarrage, puis toutes les 6 heures. Le téléchargement ne commence qu&apos;avec votre accord.
               </p>
             </div>
 
@@ -183,7 +134,7 @@ export function UpdateManager() {
           {status === 'not-available' && (
             <div className="flex items-center gap-2 text-xs font-medium text-foreground bg-secondary/80 p-3 rounded-lg border border-border">
               <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
-              <span>Vous disposez de la version la plus récente de Facturier (v{appVersion}).</span>
+              <span>Vous disposez de la version la plus récente de Facturier{appVersion ? ` (v${appVersion})` : ""}.</span>
             </div>
           )}
 
@@ -194,27 +145,30 @@ export function UpdateManager() {
             </div>
           )}
 
-          {status === 'available' && updateInfo && (
+          {(status === 'available' || (status === 'error' && update.version)) && (
             <div className="space-y-3 p-3.5 rounded-lg bg-primary/5 border border-primary/20">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-primary" />
                   <span className="text-xs font-bold text-foreground">
-                    Nouvelle version disponible : v{updateInfo.version}
+                    Nouvelle version disponible : v{update.version}{size ? ` (${size})` : ""}
                   </span>
                 </div>
                 <Button
                   size="sm"
-                  onClick={handleDownload}
+                  onClick={() => void handleUpdate()}
                   className="bg-primary hover:bg-primary/90 text-primary-foreground gap-1.5 h-8 text-xs cursor-pointer"
                 >
                   <DownloadCloud className="w-3.5 h-3.5" />
-                  <span>Télécharger</span>
+                  <span>{status === 'error' ? "Réessayer" : "Mettre à jour"}</span>
                 </Button>
               </div>
-              {updateInfo.releaseNotes && (
-                <p className="text-[11px] text-muted-foreground leading-relaxed">
-                  {updateInfo.releaseNotes}
+              <p className="text-xs text-muted-foreground">
+                Vous pouvez continuer à travailler pendant le téléchargement. Facturier redémarrera ensuite pour l&apos;installer.
+              </p>
+              {update.releaseNotes && (
+                <p className="text-[11px] text-muted-foreground leading-relaxed whitespace-pre-line">
+                  {update.releaseNotes}
                 </p>
               )}
             </div>
@@ -239,14 +193,14 @@ export function UpdateManager() {
             <div className="flex items-center justify-between gap-4 p-3.5 rounded-lg bg-primary/10 border border-primary/30">
               <div className="flex items-center gap-2 text-xs font-medium text-foreground">
                 <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
-                <span>Mise à jour prête. Redémarrez l'application pour finaliser l'installation.</span>
+                <span>La version {update.version} est prête. Redémarrez Facturier quand vous voulez pour l&apos;installer.</span>
               </div>
               <Button
                 size="sm"
                 onClick={handleInstall}
                 className="bg-primary hover:bg-primary/90 text-primary-foreground gap-1.5 h-8 text-xs shrink-0 cursor-pointer"
               >
-                <span>Redémarrer et Installer</span>
+                <span>Redémarrer et installer</span>
               </Button>
             </div>
           )}
@@ -254,7 +208,7 @@ export function UpdateManager() {
           {status === 'error' && (
             <div className="flex items-center gap-2 text-xs text-destructive bg-destructive/10 p-3 rounded-lg border border-destructive/20">
               <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{errorMessage || "Impossible de contacter le serveur de mise à jour."}</span>
+              <span>{localError || update.error || "Impossible de contacter le serveur de mise à jour."}</span>
             </div>
           )}
         </div>

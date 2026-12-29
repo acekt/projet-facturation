@@ -102,7 +102,7 @@ describe('Phase 3 : Packaging & Distribution de l\'Application Desktop', () => {
 
       expect(content).toContain('updater:');
       expect(content).toContain("ipcRenderer.invoke('updater:check')");
-      expect(content).toContain("ipcRenderer.invoke('updater:download')");
+      expect(content).toContain("ipcRenderer.invoke('updater:download', options)");
       expect(content).toContain("ipcRenderer.invoke('updater:install')");
       expect(content).toContain("ipcRenderer.on('updater:status'");
       expect(content).toContain("ipcRenderer.on('updater:progress'");

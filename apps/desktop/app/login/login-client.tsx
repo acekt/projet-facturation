@@ -18,6 +18,7 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import Image from "next/image";
 import { CircleAlert, Loader2, User } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { UpdateButton } from "@/components/layout/update-button";
 
 /** Délai avant rechargement complet si router.push("/") n'a pas abouti. */
 const LOGIN_NAVIGATION_FALLBACK_MS = 8_000;
@@ -454,7 +455,8 @@ export default function LoginClient() {
         {/* ========================================================================= */}
         <div className="flex-1 flex flex-col justify-center items-center p-8 sm:p-12 md:p-16 relative bg-background overflow-y-auto">
           {/* Sélecteur de thème discret */}
-          <div className="absolute top-6 right-6 z-20">
+          <div className="absolute top-6 right-6 z-20 flex items-center gap-3">
+            <UpdateButton />
             <ThemeToggle />
           </div>
           

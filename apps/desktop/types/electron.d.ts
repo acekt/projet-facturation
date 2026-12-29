@@ -5,10 +5,16 @@
  */
 
 export interface IUpdateStatusPayload {
-  status: 'checking' | 'available' | 'not-available' | 'downloaded' | 'error';
+  status: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'installing' | 'error';
+  /** Version plus récente que celle du poste ; absente s'il n'y en a pas. */
   version?: string;
   releaseDate?: string;
   releaseNotes?: string | null;
+  /** Taille du téléchargement, en octets. */
+  size?: number;
+  percent?: number;
+  /** L'utilisateur a demandé le redémarrage dès la fin du téléchargement. */
+  restartWhenReady?: boolean;
   error?: string;
 }
 
@@ -21,7 +27,11 @@ export interface IUpdateProgressPayload {
 
 export interface IElectronUpdaterBridge {
   check: () => Promise<{ success: boolean; updateAvailable?: boolean; isDev?: boolean; info?: Record<string, unknown>; error?: string }>;
-  download: () => Promise<{ success: boolean; error?: string }>;
+  /** État conservé par le processus principal, à lire à l'ouverture de l'écran. */
+  getState: () => Promise<IUpdateStatusPayload>;
+  download: (options?: { restartWhenReady?: boolean }) => Promise<{ success: boolean; error?: string }>;
+  /** Annule le redémarrage demandé ; la version reste prête à installer. */
+  postpone: () => Promise<{ success: boolean }>;
   install: () => Promise<{ success: boolean; error?: string }>;
   onStatus: (callback: (data: IUpdateStatusPayload) => void) => () => void;
   onProgress: (callback: (data: IUpdateProgressPayload) => void) => () => void;

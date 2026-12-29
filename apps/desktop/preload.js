@@ -118,7 +118,9 @@ contextBridge.exposeInMainWorld('electron', {
    */
   updater: {
     check: () => ipcRenderer.invoke('updater:check'),
-    download: () => ipcRenderer.invoke('updater:download'),
+    getState: () => ipcRenderer.invoke('updater:state'),
+    download: (options) => ipcRenderer.invoke('updater:download', options),
+    postpone: () => ipcRenderer.invoke('updater:postpone'),
     install: () => ipcRenderer.invoke('updater:install'),
     onStatus: (callback) => {
       const listener = (_event, data) => callback(data);
