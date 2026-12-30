@@ -1,8 +1,12 @@
 "use client"
 
 import * as React from "react"
-import { LucideIcon } from "lucide-react"
+import type { LucideIcon } from "lucide-react"
+
 import { Button } from "@workspace/ui/components/button"
+import { IconBubble } from "@workspace/ui/components/icon-tile"
+import { Illustration, type IllustrationName } from "@workspace/ui/components/illustration"
+import { cn } from "@workspace/ui/lib/utils"
 
 interface EmptyStateProps {
   icon: LucideIcon
@@ -10,20 +14,25 @@ interface EmptyStateProps {
   description: string
   actionLabel?: string
   onAction?: () => void
+  /** Objet 3D à la place de l'icône : rubrique encore vide, première visite. */
+  illustration?: IllustrationName
+  /** `default` quand l'action crée quelque chose, `outline` quand elle remet des filtres à zéro. */
+  actionVariant?: "default" | "outline"
+  className?: string
 }
 
-export function EmptyState({ icon: Icon, title, description, actionLabel, onAction }: EmptyStateProps) {
+export function EmptyState({ icon, title, description, actionLabel, onAction, illustration, actionVariant = "outline", className }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center text-center py-12 px-4">
-      <div className="w-14 h-14 bg-muted/70 rounded-full flex items-center justify-center mx-auto mb-4">
-        <Icon className="w-7 h-7 text-muted-foreground opacity-60" />
-      </div>
-      <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
-      <p className="text-sm font-normal text-slate-500 dark:text-slate-400 max-w-md text-center mt-1.5 leading-relaxed">
-        {description}
-      </p>
+    <div className={cn("flex flex-col items-center justify-center px-4 py-10 text-center", className)}>
+      {illustration ? (
+        <Illustration name={illustration} className="mb-4 h-32 w-40" />
+      ) : (
+        <IconBubble icon={icon} tone="neutre" className="mb-4 size-14 [&_svg]:size-6" />
+      )}
+      <h3 className="title-card text-foreground">{title}</h3>
+      <p className="mt-1.5 max-w-md text-sm text-pretty text-muted-foreground">{description}</p>
       {actionLabel && onAction && (
-        <Button onClick={onAction} variant="outline" className="mt-5 gap-2 font-medium text-xs h-9 px-5">
+        <Button onClick={onAction} variant={actionVariant} className="mt-5">
           {actionLabel}
         </Button>
       )}

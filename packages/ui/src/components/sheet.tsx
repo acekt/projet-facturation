@@ -5,6 +5,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { XIcon } from 'lucide-react'
 
+import { useFocusOrigin } from '@workspace/ui/components/focus-origin'
 import { cn } from '@workspace/ui/lib/utils'
 
 const Sheet = DialogPrimitive.Root
@@ -20,7 +21,7 @@ function SheetOverlay({
     <DialogPrimitive.Overlay
       data-slot="sheet-overlay"
       className={cn(
-        'fixed inset-0 z-50 bg-black/60 backdrop-blur-xs transition-opacity duration-300 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+        'fixed inset-0 z-50 bg-[#050f2e]/60 backdrop-blur-[3px] transition-opacity duration-300 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
         className
       )}
       {...props}
@@ -29,7 +30,7 @@ function SheetOverlay({
 }
 
 const sheetVariants = cva(
-  'fixed z-50 flex flex-col bg-card text-card-foreground border-border shadow-2xl transition-transform ease-in-out duration-300 data-[state=open]:animate-in data-[state=closed]:animate-out',
+  'fixed z-50 flex flex-col bg-card text-card-foreground border-transparent shadow-2xl transition-transform ease-in-out duration-300 data-[state=open]:animate-in data-[state=closed]:animate-out',
   {
     variants: {
       side: {
@@ -56,21 +57,25 @@ function SheetContent({
   className,
   children,
   showCloseButton = true,
+  onCloseAutoFocus,
   ...props
 }: SheetContentProps) {
+  const focusOrigin = useFocusOrigin(onCloseAutoFocus)
   return (
     <SheetPortal data-slot="sheet-portal">
       <SheetOverlay />
       <DialogPrimitive.Content
         data-slot="sheet-content"
         className={cn(sheetVariants({ side }), className)}
+        onCloseAutoFocus={focusOrigin.onCloseAutoFocus}
         {...props}
       >
+        {focusOrigin.probe}
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="sheet-close"
-            className="absolute top-5 right-5 rounded-lg p-1.5 text-muted-foreground opacity-70 transition-all hover:opacity-100 hover:text-foreground hover:bg-secondary focus:ring-2 focus:ring-primary focus:outline-hidden disabled:pointer-events-none cursor-pointer z-10"
+            className="absolute top-4 right-4 z-10 inline-flex size-9 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none"
           >
             <XIcon className="h-5 w-5" />
             <span className="sr-only">Fermer</span>
@@ -86,7 +91,7 @@ function SheetHeader({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="sheet-header"
       className={cn(
-        'flex flex-col gap-1.5 p-6 border-b border-border bg-card shrink-0',
+        'flex flex-col gap-1 p-6 pr-14 border-b border-border bg-card shrink-0',
         className
       )}
       {...props}
@@ -124,7 +129,7 @@ function SheetTitle({
   return (
     <DialogPrimitive.Title
       data-slot="sheet-title"
-      className={cn('text-lg font-bold text-foreground tracking-tight', className)}
+      className={cn('text-xl font-bold text-foreground tracking-[-0.02em]', className)}
       {...props}
     />
   )
@@ -137,7 +142,7 @@ function SheetDescription({
   return (
     <DialogPrimitive.Description
       data-slot="sheet-description"
-      className={cn('text-xs text-muted-foreground', className)}
+      className={cn('text-sm text-muted-foreground', className)}
       {...props}
     />
   )

@@ -6,8 +6,12 @@ import { cn, formatCurrency } from "../lib/utils"
 export function DataTable({
   children,
   className,
+  variant = "grid",
   ...props
-}: React.ComponentProps<"table">) {
+}: React.ComponentProps<"table"> & {
+  /** `list` : lignes espacées et arrondies, à cliquer (voir `LeadCell`). `grid` : lignes séparées par un trait. */
+  variant?: "grid" | "list"
+}) {
   return (
     <div
       data-slot="data-table-container"
@@ -18,9 +22,9 @@ export function DataTable({
     >
       <div
         data-slot="data-table-scroll-container"
-        className="flex-1 min-h-0 overflow-y-auto overflow-x-auto overscroll-contain relative"
+        className={cn("flex-1 min-h-0 overflow-y-auto overflow-x-auto overscroll-contain relative", variant === "list" && "px-2.5 pb-2")}
       >
-        <table className="w-full caption-bottom text-sm" {...props}>
+        <table className={cn("w-full caption-bottom text-sm", variant === "list" && "list-table")} {...props}>
           {children}
         </table>
       </div>
@@ -36,7 +40,7 @@ export function DataTableHead({
   return (
     <thead
       className={cn(
-        "sticky top-0 z-10 bg-slate-50/90 dark:bg-slate-900/90 backdrop-blur-xs border-b border-slate-200/70 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-500",
+        "sticky top-0 z-10 bg-card text-xs font-semibold text-muted-foreground shadow-[0_1px_0_0_var(--border)]",
         className
       )}
       {...props}
@@ -61,12 +65,14 @@ export function DataTableBody({
 export function DataTableRow({
   children,
   className,
+  selected,
   ...props
-}: React.ComponentProps<"tr">) {
+}: React.ComponentProps<"tr"> & { selected?: boolean }) {
   return (
     <tr
+      data-selected={selected ? "true" : undefined}
       className={cn(
-        "group/row hover:bg-blue-50/40 dark:hover:bg-slate-800/50 transition-colors duration-150",
+        "group/row transition-colors duration-150 hover:bg-surface-hover",
         className
       )}
       {...props}
@@ -94,10 +100,10 @@ export function DataTableHeaderCell({
     <th
       scope={scope}
       className={cn(
-        "px-3.5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap",
+        "h-11 px-3.5 text-left text-xs font-semibold whitespace-nowrap",
         align === "right" && "text-right",
         align === "center" && "text-center",
-        stickyEnd && "sticky right-0 z-[1] bg-slate-50 dark:bg-slate-900",
+        stickyEnd && "sticky right-0 z-[1] bg-card",
         className
       )}
       {...props}
@@ -117,7 +123,7 @@ export function DataTableCell({
   return (
     <td
       className={cn(
-        "px-3.5 py-2.5 text-sm font-medium text-foreground align-middle",
+        "px-3.5 py-3 text-sm font-medium text-foreground align-middle",
         align === "right" && "text-right",
         align === "center" && "text-center",
         truncate && "truncate max-w-[260px]",
@@ -139,7 +145,7 @@ export function ReferenceCell({
   return (
     <td
       className={cn(
-        "px-3.5 py-2.5 text-xs font-mono font-semibold tracking-normal tabular-nums whitespace-nowrap text-foreground align-middle",
+        "px-3.5 py-3 text-sm font-semibold tabular-nums whitespace-nowrap text-foreground align-middle",
         align === "right" && "text-right",
         align === "center" && "text-center",
         className
@@ -160,7 +166,7 @@ export function DateCell({
   return (
     <td
       className={cn(
-        "px-3.5 py-2.5 text-xs font-normal tabular-nums whitespace-nowrap text-muted-foreground align-middle",
+        "px-3.5 py-3 text-sm font-normal tabular-nums whitespace-nowrap text-muted-foreground align-middle",
         align === "right" && "text-right",
         align === "center" && "text-center",
         className
@@ -189,7 +195,7 @@ export function TruncatedTextCell({
     <td
       title={resolvedTitle}
       className={cn(
-        "px-3.5 py-2.5 text-sm text-foreground align-middle min-w-[140px] max-w-[260px]",
+        "px-3.5 py-3 text-sm text-foreground align-middle min-w-[140px] max-w-[260px]",
         align === "right" && "text-right",
         align === "center" && "text-center",
         className
@@ -210,7 +216,7 @@ export function AmountCell({
   return (
     <td
       className={cn(
-        "px-3.5 py-2.5 text-sm text-right font-sans tabular-nums font-bold tracking-normal whitespace-nowrap text-foreground align-middle",
+        "px-3.5 py-3 text-[15px] text-right tabular-nums font-bold whitespace-nowrap text-foreground align-middle",
         className
       )}
       {...props}
@@ -227,13 +233,13 @@ export function ActionsCell({
 }: React.ComponentProps<"td">) {
   return (
     <td
+      data-slot="actions"
       className={cn(
         // Colonne d'actions figée à droite (audit 24/12) : sur un écran de 1280 px, elle sortait de la zone visible
         // dès qu'un libellé long (badge « Partiel — Payé… ») élargissait le tableau.
-        "px-3.5 py-2.5 text-sm align-middle text-right whitespace-nowrap sticky right-0 z-[1] bg-card shadow-[-6px_0_6px_-6px_rgba(15,23,42,0.18)]",
-        // Fond opaque (le texte défile dessous) : la teinte de survol de la ligne se pose par-dessus, sinon la case
-        // restait claire au bout d'une ligne surlignée.
-        "group-hover/row:bg-linear-to-r from-blue-50/40 to-blue-50/40 dark:from-slate-800/50 dark:to-slate-800/50",
+        "px-3.5 py-2 text-sm align-middle text-right whitespace-nowrap sticky right-0 z-[1] bg-card shadow-[-8px_0_8px_-8px_rgba(9,24,66,0.16)] transition-colors duration-150",
+        // Fond opaque (le texte défile dessous), le même que celui de la ligne survolée.
+        "group-hover/row:bg-surface-hover",
         className
       )}
       {...props}

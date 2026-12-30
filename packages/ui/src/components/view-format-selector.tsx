@@ -19,15 +19,15 @@ interface ViewFormatSelectorProps {
 export function ViewFormatSelector({ currentFormat, onFormatChange }: ViewFormatSelectorProps) {
   return (
     <TooltipProvider delayDuration={0}>
-      <div className="flex items-center gap-1 h-10 bg-secondary/50 rounded-xl px-1 border border-border" role="group" aria-label="Format d'affichage">
+      <div className="flex h-11 items-center gap-0.5 rounded-lg bg-surface-sunken px-1" role="group" aria-label="Format d'affichage">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
               variant="ghost"
               size="sm"
               className={cn(
-                "h-8 w-8 p-0",
-                currentFormat === 'table' ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"
+                "size-9 p-0",
+                currentFormat === 'table' ? "bg-segment text-primary shadow-[0_1px_2px_rgba(9,24,66,.14)]" : "text-muted-foreground"
               )}
               aria-label="Affichage en tableau"
               aria-pressed={currentFormat === 'table'}
@@ -45,8 +45,8 @@ export function ViewFormatSelector({ currentFormat, onFormatChange }: ViewFormat
               variant="ghost"
               size="sm"
               className={cn(
-                "h-8 w-8 p-0",
-                currentFormat === 'horizontal' ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"
+                "size-9 p-0",
+                currentFormat === 'horizontal' ? "bg-segment text-primary shadow-[0_1px_2px_rgba(9,24,66,.14)]" : "text-muted-foreground"
               )}
               aria-label="Affichage en lignes"
               aria-pressed={currentFormat === 'horizontal'}
@@ -64,8 +64,8 @@ export function ViewFormatSelector({ currentFormat, onFormatChange }: ViewFormat
               variant="ghost"
               size="sm"
               className={cn(
-                "h-8 w-8 p-0",
-                currentFormat === 'block' ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"
+                "size-9 p-0",
+                currentFormat === 'block' ? "bg-segment text-primary shadow-[0_1px_2px_rgba(9,24,66,.14)]" : "text-muted-foreground"
               )}
               aria-label="Affichage en cartes"
               aria-pressed={currentFormat === 'block'}

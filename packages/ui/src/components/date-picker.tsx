@@ -26,6 +26,8 @@ interface DatePickerProps {
   label?: string
   /** Date facultative : ajoute « Effacer la date » dans le calendrier. */
   clearable?: boolean
+  /** Premier jour choisissable (AAAA-MM-JJ) : les jours précédents sont grisés. */
+  min?: string
   /** Dernier jour choisissable (AAAA-MM-JJ) : les jours suivants sont grisés. */
   max?: string
   "aria-invalid"?: React.AriaAttributes["aria-invalid"]
@@ -46,6 +48,7 @@ export function DatePicker({
   id,
   label,
   clearable = false,
+  min,
   max,
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedby,
@@ -70,9 +73,13 @@ export function DatePicker({
 
   // Une date très ancienne ou lointaine reste visible dans le calendrier, même hors de la plage proposée.
   const year = new Date().getFullYear()
-  const startMonth = new Date(Math.min(year - 10, selected?.getFullYear() ?? year), 0)
-  const [maxYear, maxMonth, maxDay] = max ? max.split("-").map(Number) : []
-  const lastDay = maxYear && maxMonth && maxDay ? new Date(maxYear, maxMonth - 1, maxDay) : undefined
+  const limit = (day?: string) => {
+    const [y, m, d] = day ? day.split("-").map(Number) : []
+    return y && m && d ? new Date(y, m - 1, d) : undefined
+  }
+  const firstDay = limit(min)
+  const lastDay = limit(max)
+  const startMonth = firstDay ?? new Date(Math.min(year - 10, selected?.getFullYear() ?? year), 0)
   const endMonth = lastDay ?? new Date(Math.max(year + 5, selected?.getFullYear() ?? year), 11)
 
   const displayLabel = selected
@@ -91,12 +98,12 @@ export function DatePicker({
           aria-invalid={ariaInvalid}
           aria-describedby={ariaDescribedby}
           className={cn(
-            "w-full justify-start text-left font-normal bg-secondary border-border text-foreground",
+            "w-full justify-start border-input bg-card text-left font-normal text-foreground hover:border-slate-400",
             !displayLabel && "text-muted-foreground",
             className
           )}
         >
-          <CalendarIcon className="mr-2 h-4 w-4 shrink-0 opacity-50" />
+          <CalendarIcon className="mr-0.5 shrink-0 text-muted-foreground" />
           <span className="truncate tabular-nums">{displayLabel ?? placeholder}</span>
         </Button>
       </PopoverTrigger>
@@ -109,7 +116,7 @@ export function DatePicker({
           defaultMonth={selected}
           startMonth={startMonth}
           endMonth={endMonth}
-          disabled={lastDay ? { after: lastDay } : undefined}
+          disabled={[...(firstDay ? [{ before: firstDay }] : []), ...(lastDay ? [{ after: lastDay }] : [])]}
           autoFocus
         />
         <div className="flex items-center justify-between gap-2 border-t border-border p-2">

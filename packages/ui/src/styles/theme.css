@@ -4,138 +4,218 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Thème « baie de Libreville » (ADR-0109), commun au poste et au Hub.
+ *
+ * Chaque couleur a un sens, le même partout :
+ *   royal      action principale, argent à recevoir     turquoise  payé, reçu, en ordre
+ *   ambre      à surveiller, dépense                     corail     en retard, bloqué, danger
+ *   violet     devis, Copilot, statistiques              soleil     le seul bouton jaune : créer
+ * Trois valeurs par sens : la couleur (graphismes), « -soft » (fond doux), « -ink » (texte lisible sur ce fond).
+ */
 
-
-/* Light Mode - Clean, Professional, Premium */
 :root {
-  --background: #fafafa;
-  --foreground: #0a0a0a;
+  color-scheme: light;
+
+  --nuit: #071437;
+  --royal: #1450f5;
+  --royal-soft: #e7eeff;
+  --royal-ink: #103fc6;
+  --turquoise: #0fa695;
+  --turquoise-soft: #daf5f1;
+  --turquoise-ink: #0a6b60;
+  --ambre: #f09a0b;
+  --ambre-soft: #fff1d2;
+  --ambre-ink: #7e4b00;
+  --corail: #e5484d;
+  --corail-soft: #fde9ea;
+  --corail-ink: #af2128;
+  --violet: #6b4ef0;
+  --violet-soft: #eeeaff;
+  --violet-ink: #4c33c4;
+  --neutre-soft: #eaeff9;
+  --segment: #ffffff;
+  --neutre-ink: #445172;
+  --soleil: #ffc531;
+  --soleil-hover: #ffd25c;
+
+  --background: #f3f6fc;
+  --foreground: #0b1533;
   --card: #ffffff;
-  --card-foreground: #0a0a0a;
+  --card-foreground: #0b1533;
   --popover: #ffffff;
-  --popover-foreground: #0a0a0a;
-  --primary: #003399;
-  --primary-hover: #002277;
-  --primary-light: #E6F0FF;
+  --popover-foreground: #0b1533;
+  /* `--primary` porte un texte blanc ; `--primary-ink` est la même teinte, assez foncée pour être un texte. */
+  --primary: #1450f5;
+  --primary-hover: #0d3fd0;
+  --primary-light: #e7eeff;
+  --primary-ink: #103fc6;
   --primary-foreground: #ffffff;
-  --secondary: #f4f4f5;
-  --secondary-foreground: #18181b;
-  --muted: #f4f4f5;
-  --muted-foreground: #6b6b74;
-  --accent: #2CA02C;
-  --accent-hover: #238023;
-  --accent-light: #EAF6EA;
+  --secondary: #eef3fb;
+  --secondary-foreground: #0b1533;
+  --muted: #eef3fb;
+  --muted-foreground: #536080;
+  --accent: #0a7a6d;
+  --accent-hover: #086a5f;
+  --accent-light: #daf5f1;
+  --accent-ink: #0a6b60;
   --accent-foreground: #ffffff;
-  --destructive: #dc2626;
+  --destructive: #d5343a;
+  --destructive-hover: #b9272d;
+  --destructive-ink: #af2128;
   --destructive-foreground: #ffffff;
-  --border: #e4e4e7;
-  --input: #e4e4e7;
-  --ring: #003399;
-  --chart-1: #2563eb;
-  --chart-2: #10b981;
-  --chart-3: #f59e0b;
-  --chart-4: #8b5cf6;
-  --chart-5: #ec4899;
-  --radius: 0.5rem;
-  --sidebar: #ffffff;
-  --sidebar-foreground: #0a0a0a;
-  --sidebar-primary: #003399;
+  --border: #e2e8f4;
+  --input: #bac6e0;
+  --ring: #1450f5;
+
+  /* Séries de graphiques : écarts vérifiés pour le daltonisme (clair et sombre). */
+  --chart-1: #1450f5;
+  --chart-2: #0fa695;
+  --chart-3: #f09a0b;
+  --chart-4: #6b4ef0;
+  --chart-5: #e5484d;
+
+  --radius: 0.75rem;
+
+  /* Marge de chaque côté d'une page. */
+  --page: 1rem;
+
+  /* Menu : bleu nuit dans les deux thèmes. */
+  --sidebar: #081642;
+  --sidebar-foreground: #bfcdf2;
+  --sidebar-primary: #1450f5;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #f4f4f5;
-  --sidebar-accent-foreground: #18181b;
-  --sidebar-border: #e4e4e7;
-  --sidebar-ring: #2563eb;
-  
-  /* Custom colors for light mode */
-  --surface-elevated: #ffffff;
-  --surface-sunken: #f4f4f5;
-  --text-primary: #0a0a0a;
-  --text-secondary: #52525b;
-  --text-tertiary: #a1a1aa;
-  --border-subtle: rgba(0, 0, 0, 0.06);
-  --border-default: #e4e4e7;
-  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
-  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
+  --sidebar-accent: rgba(255, 255, 255, 0.08);
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgba(191, 205, 242, 0.14);
+  --sidebar-ring: #ffc531;
+  --menu-fond: linear-gradient(180deg, #0d2056 0%, #081642 46%, #050f2e 100%);
+
+  /* Fonds de travail : `--surface-sunken` pour un creux dans une carte, `--surface-hover` pour une ligne survolée. */
+  --surface-sunken: #f5f8fe;
+  --surface-hover: #f1f5fd;
+
+  --ombre-1: rgba(9, 24, 66, 0.05);
+  --ombre-2: rgba(9, 24, 66, 0.3);
+  --ombre-3: rgba(9, 24, 66, 0.1);
+  --ombre-4: rgba(9, 24, 66, 0.38);
+  --ombre-trait: rgba(9, 24, 66, 0.06);
+  --ascenseur: rgba(83, 96, 128, 0.34);
+  --ascenseur-fort: rgba(83, 96, 128, 0.58);
 }
 
-/* Dark Mode - Premium, Sophisticated */
+@media (min-width: 40rem) {
+  :root {
+    --page: 1.25rem;
+  }
+}
+
+@media (min-width: 64rem) {
+  :root {
+    --page: 2rem;
+  }
+}
+
 .dark {
-  --background: #030303;
-  --foreground: #fafafa;
-  --card: #0a0a0a;
-  --card-foreground: #fafafa;
-  --popover: #0a0a0a;
-  --popover-foreground: #fafafa;
-  /* ADR-0102 : #003399 n'offrait que 1,8:1 sur le fond sombre (texte, montants, page active illisibles).
-     #3b6ef0 tient ~4,5:1 à la fois sur #0a0a0a et sous un texte blanc. */
-  --primary: #3b6ef0;
-  --primary-hover: #2f5fd8;
-  --primary-light: #E6F0FF;
+  color-scheme: dark;
+
+  --royal: #3e72ff;
+  --royal-soft: #17295f;
+  --royal-ink: #a9c1ff;
+  --turquoise: #1cc4b1;
+  --turquoise-soft: #0c3b40;
+  --turquoise-ink: #6fe3d6;
+  --ambre: #ffb53a;
+  --ambre-soft: #3d2e12;
+  --ambre-ink: #ffce7a;
+  --corail: #ff6b70;
+  --corail-soft: #43202e;
+  --corail-ink: #ffa9ac;
+  --violet: #8d76ff;
+  --violet-soft: #2a2461;
+  --violet-ink: #c7baff;
+  --neutre-soft: #1e2c57;
+  --segment: #3a4c88;
+  --neutre-ink: #b9c5e3;
+
+  --background: #0a1228;
+  --foreground: #eef3ff;
+  --card: #111b3a;
+  --card-foreground: #eef3ff;
+  --popover: #14204a;
+  --popover-foreground: #eef3ff;
+  --primary: #2f62f2;
+  --primary-hover: #4676ff;
+  --primary-light: #17295f;
+  --primary-ink: #a9c1ff;
   --primary-foreground: #ffffff;
-  --secondary: #18181b;
-  --secondary-foreground: #fafafa;
-  --muted: #18181b;
-  /* ADR-0106 : #71717a n'offrait que 4,1:1 sur le fond sombre, sous le minimum AA (4,5:1) des petits textes. */
-  --muted-foreground: #9a9aa3;
-  --accent: #2CA02C;
-  --accent-hover: #238023;
-  --accent-light: #EAF6EA;
+  --secondary: #1a2650;
+  --secondary-foreground: #eef3ff;
+  --muted: #1a2650;
+  --muted-foreground: #a6b3d3;
+  --accent: #0a7a6d;
+  --accent-hover: #0c8c7e;
+  --accent-light: #0c3b40;
+  --accent-ink: #6fe3d6;
   --accent-foreground: #ffffff;
-  --destructive: #ef4444;
+  --destructive: #c93a40;
+  --destructive-hover: #d94a50;
+  --destructive-ink: #ffa9ac;
   --destructive-foreground: #ffffff;
-  --border: rgba(255, 255, 255, 0.08);
-  --input: rgba(255, 255, 255, 0.08);
-  --ring: #3b6ef0;
-  --chart-1: #3b82f6;
-  --chart-2: #10b981;
-  --chart-3: #f59e0b;
-  --chart-4: #8b5cf6;
-  --chart-5: #ec4899;
-  --sidebar: #0a0a0a;
-  --sidebar-foreground: #fafafa;
-  --sidebar-primary: #3b6ef0;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #18181b;
-  --sidebar-accent-foreground: #fafafa;
-  --sidebar-border: rgba(255, 255, 255, 0.08);
-  --sidebar-ring: #3b82f6;
-  
-  /* Custom colors for dark mode */
-  --surface-elevated: #0f0f0f;
-  --surface-sunken: #050505;
-  --text-primary: #fafafa;
-  --text-secondary: #a1a1aa;
-  --text-tertiary: #52525b;
-  --border-subtle: rgba(255, 255, 255, 0.05);
-  --border-default: rgba(255, 255, 255, 0.08);
-  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.5), 0 4px 6px -4px rgba(0, 0, 0, 0.4);
+  --border: #223058;
+  --input: #46578c;
+  --ring: #7da2ff;
+
+  --chart-1: #3e72ff;
+  --chart-2: #14b0a0;
+  --chart-3: #ffb53a;
+  --chart-4: #8d76ff;
+  --chart-5: #ff6b70;
+
+  --sidebar: #070f29;
+
+  --surface-sunken: #0d1631;
+  --surface-hover: #182449;
+
+  --ombre-1: rgba(0, 0, 0, 0.3);
+  --ombre-2: rgba(0, 0, 0, 0.8);
+  --ombre-3: rgba(0, 0, 0, 0.4);
+  --ombre-4: rgba(0, 0, 0, 0.8);
+  --ombre-trait: rgba(255, 255, 255, 0.09);
+  --ascenseur: rgba(166, 179, 211, 0.28);
+  --ascenseur-fort: rgba(166, 179, 211, 0.5);
 }
 
 @theme inline {
-  /* Pile typographique système déterministe et 100% locale (offline-first, sans faux-gras) */
-  --font-sans: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
-  --font-mono: 'Cascadia Mono', 'Cascadia Code', 'Consolas', ui-monospace, monospace;
-
-  /* Brand colors for PDF & App Design System */
+  /* Couleurs figées des documents imprimés : une facture déjà émise doit se réimprimer à l'identique. */
   --color-brand-primary: #003399;
   --color-brand-secondary: #002277;
-  --color-brand-accent: #2CA02C;
-  --color-brand-muted: #E6F0FF;
+  --color-brand-accent: #2ca02c;
+  --color-brand-muted: #e6f0ff;
 
-  /* Primary Variations */
-  --color-primary: var(--primary);
-  --color-primary-hover: var(--primary-hover);
-  --color-primary-light: var(--primary-light);
-  --color-primary-foreground: var(--primary-foreground);
-
-  /* Accent Variations */
-  --color-accent: var(--accent);
-  --color-accent-hover: var(--accent-hover);
-  --color-accent-light: var(--accent-light);
-  --color-accent-foreground: var(--accent-foreground);
+  --color-nuit: var(--nuit);
+  --color-soleil: var(--soleil);
+  --color-soleil-hover: var(--soleil-hover);
+  --color-royal: var(--royal);
+  --color-royal-soft: var(--royal-soft);
+  --color-royal-ink: var(--royal-ink);
+  --color-turquoise: var(--turquoise);
+  --color-turquoise-soft: var(--turquoise-soft);
+  --color-turquoise-ink: var(--turquoise-ink);
+  --color-ambre: var(--ambre);
+  --color-ambre-soft: var(--ambre-soft);
+  --color-ambre-ink: var(--ambre-ink);
+  --color-corail: var(--corail);
+  --color-corail-soft: var(--corail-soft);
+  --color-corail-ink: var(--corail-ink);
+  --color-violet: var(--violet);
+  --color-violet-soft: var(--violet-soft);
+  --color-violet-ink: var(--violet-ink);
+  --color-neutre-soft: var(--neutre-soft);
+  --color-segment: var(--segment);
+  --color-neutre-ink: var(--neutre-ink);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-hover: var(--surface-hover);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -144,14 +224,19 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-light: var(--primary-light);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-light: var(--accent-light);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-hover: var(--destructive-hover);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
@@ -161,10 +246,6 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -173,13 +254,219 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+
+  /* `text-primary` & co. prennent la teinte lisible, `bg-primary` garde la teinte pleine. */
+  --text-color-primary: var(--primary-ink);
+  --text-color-accent: var(--accent-ink);
+  --text-color-destructive: var(--destructive-ink);
+}
+
+@theme {
+  /* Figtree est embarquée (packages/ui/src/fonts) : l'app doit s'afficher à l'identique sans Internet. */
+  --font-sans: var(--font-figtree, 'Segoe UI'), 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif;
+  /* Montants, numéros, dates : même police, chiffres de largeur égale. `font-code` pour les identifiants techniques. */
+  --font-mono: var(--font-figtree, 'Segoe UI'), 'Segoe UI', system-ui, Arial, sans-serif;
+  --font-mono--font-feature-settings: 'tnum';
+  --font-code: 'Cascadia Mono', 'Cascadia Code', Consolas, ui-monospace, monospace;
+
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.42;
+  --text-sm: 0.90625rem;
+  --text-sm--line-height: 1.45;
+  --text-base: 0.96875rem;
+  --text-base--line-height: 1.5;
+  --text-lg: 1.15625rem;
+  --text-lg--line-height: 1.35;
+  --text-xl: 1.28125rem;
+  --text-xl--line-height: 1.32;
+  --text-2xl: 1.6875rem;
+  --text-2xl--line-height: 1.18;
+  --text-3xl: 1.8125rem;
+  --text-3xl--line-height: 1.15;
+  --text-4xl: 2.25rem;
+  --text-4xl--line-height: 1.1;
+  --text-5xl: 2.625rem;
+  --text-5xl--line-height: 1.08;
+
+  --radius-xs: 0.375rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
+  --radius-3xl: 1.25rem;
+
+  /* Une ombre courte pour le contact, une longue et resserrée pour la hauteur. */
+  --shadow-2xs: 0 1px 1px var(--ombre-1);
+  --shadow-xs: 0 1px 2px var(--ombre-1);
+  --shadow-sm: 0 1px 2px var(--ombre-1), 0 16px 36px -22px var(--ombre-2);
+  --shadow-md: 0 1px 2px var(--ombre-1), 0 20px 40px -20px var(--ombre-2);
+  --shadow-lg: 0 0 0 1px var(--ombre-trait), 0 4px 10px -2px var(--ombre-3), 0 30px 64px -16px var(--ombre-4);
+  --shadow-xl: 0 0 0 1px var(--ombre-trait), 0 4px 10px -2px var(--ombre-3), 0 36px 72px -18px var(--ombre-4);
+  --shadow-2xl: 0 0 0 1px var(--ombre-trait), 0 8px 18px -6px var(--ombre-3), 0 44px 90px -20px var(--ombre-4);
+
+  --ease-pop: cubic-bezier(0.2, 0.9, 0.3, 1);
+
+  /*
+   * Les familles de couleurs de Tailwind sont ramenées aux teintes du thème : une classe `emerald` ou `rose` déjà
+   * écrite dans une page suit la charte sans être modifiée.
+   */
+  --color-blue-50: #f1f5ff;
+  --color-blue-100: #e7eeff;
+  --color-blue-200: #c9d8ff;
+  --color-blue-300: #a9c1ff;
+  --color-blue-400: #7da2ff;
+  --color-blue-500: #3e72ff;
+  --color-blue-600: #1450f5;
+  --color-blue-700: #103fc6;
+  --color-blue-800: #12349a;
+  --color-blue-900: #17295f;
+  --color-blue-950: #0d1b45;
+  --color-sky-50: var(--color-blue-50);
+  --color-sky-100: var(--color-blue-100);
+  --color-sky-200: var(--color-blue-200);
+  --color-sky-300: var(--color-blue-300);
+  --color-sky-400: var(--color-blue-400);
+  --color-sky-500: var(--color-blue-500);
+  --color-sky-600: var(--color-blue-600);
+  --color-sky-700: var(--color-blue-700);
+  --color-sky-800: var(--color-blue-800);
+  --color-sky-900: var(--color-blue-900);
+  --color-sky-950: var(--color-blue-950);
+
+  --color-emerald-50: #edfbf8;
+  --color-emerald-100: #daf5f1;
+  --color-emerald-200: #aee8df;
+  --color-emerald-300: #6fe3d6;
+  --color-emerald-400: #1cc4b1;
+  --color-emerald-500: #0fa695;
+  --color-emerald-600: #0a7a6d;
+  --color-emerald-700: #0a6b60;
+  --color-emerald-800: #0b554d;
+  --color-emerald-900: #0c3b40;
+  --color-emerald-950: #08282c;
+  --color-green-50: var(--color-emerald-50);
+  --color-green-100: var(--color-emerald-100);
+  --color-green-200: var(--color-emerald-200);
+  --color-green-300: var(--color-emerald-300);
+  --color-green-400: var(--color-emerald-400);
+  --color-green-500: var(--color-emerald-500);
+  --color-green-600: var(--color-emerald-600);
+  --color-green-700: var(--color-emerald-700);
+  --color-green-800: var(--color-emerald-800);
+  --color-green-900: var(--color-emerald-900);
+  --color-green-950: var(--color-emerald-950);
+
+  --color-amber-50: #fff8e9;
+  --color-amber-100: #fff1d2;
+  --color-amber-200: #ffdf9e;
+  --color-amber-300: #ffce7a;
+  --color-amber-400: #ffb53a;
+  --color-amber-500: #f09a0b;
+  --color-amber-600: #9a5c00;
+  --color-amber-700: #7e4b00;
+  --color-amber-800: #643c04;
+  --color-amber-900: #4a2f0a;
+  --color-amber-950: #2e1e08;
+  --color-orange-50: var(--color-amber-50);
+  --color-orange-100: var(--color-amber-100);
+  --color-orange-200: var(--color-amber-200);
+  --color-orange-300: var(--color-amber-300);
+  --color-orange-400: var(--color-amber-400);
+  --color-orange-500: var(--color-amber-500);
+  --color-orange-600: var(--color-amber-600);
+  --color-orange-700: var(--color-amber-700);
+  --color-orange-800: var(--color-amber-800);
+  --color-orange-900: var(--color-amber-900);
+  --color-orange-950: var(--color-amber-950);
+
+  --color-red-50: #fef4f4;
+  --color-red-100: #fde9ea;
+  --color-red-200: #f9cdd0;
+  --color-red-300: #ffa9ac;
+  --color-red-400: #ff7b80;
+  --color-red-500: #e5484d;
+  --color-red-600: #cb2c33;
+  --color-red-700: #af2128;
+  --color-red-800: #8c1d23;
+  --color-red-900: #5e1c25;
+  --color-red-950: #3a1520;
+  --color-rose-50: var(--color-red-50);
+  --color-rose-100: var(--color-red-100);
+  --color-rose-200: var(--color-red-200);
+  --color-rose-300: var(--color-red-300);
+  --color-rose-400: var(--color-red-400);
+  --color-rose-500: var(--color-red-500);
+  --color-rose-600: var(--color-red-600);
+  --color-rose-700: var(--color-red-700);
+  --color-rose-800: var(--color-red-800);
+  --color-rose-900: var(--color-red-900);
+  --color-rose-950: var(--color-red-950);
+
+  --color-violet-50: #f7f5ff;
+  --color-violet-100: #eeeaff;
+  --color-violet-200: #dad2ff;
+  --color-violet-300: #c7baff;
+  --color-violet-400: #a594ff;
+  --color-violet-500: #6b4ef0;
+  --color-violet-600: #5a3ddb;
+  --color-violet-700: #4c33c4;
+  --color-violet-800: #3d2a9c;
+  --color-violet-900: #2a2461;
+  --color-violet-950: #1b1745;
+  --color-indigo-50: var(--color-violet-50);
+  --color-indigo-100: var(--color-violet-100);
+  --color-indigo-200: var(--color-violet-200);
+  --color-indigo-300: var(--color-violet-300);
+  --color-indigo-400: var(--color-violet-400);
+  --color-indigo-500: var(--color-violet-500);
+  --color-indigo-600: var(--color-violet-600);
+  --color-indigo-700: var(--color-violet-700);
+  --color-indigo-800: var(--color-violet-800);
+  --color-indigo-900: var(--color-violet-900);
+  --color-indigo-950: var(--color-violet-950);
+
+  --color-slate-50: #f5f8fe;
+  --color-slate-100: #eef3fb;
+  --color-slate-200: #e2e8f4;
+  --color-slate-300: #c3cee4;
+  --color-slate-400: #8b98ba;
+  --color-slate-500: #5f6c8c;
+  --color-slate-600: #536080;
+  --color-slate-700: #3a4768;
+  --color-slate-800: #223058;
+  --color-slate-900: #111b3a;
+  --color-slate-950: #0a1228;
+  --color-zinc-50: var(--color-slate-50);
+  --color-zinc-100: var(--color-slate-100);
+  --color-zinc-200: var(--color-slate-200);
+  --color-zinc-300: var(--color-slate-300);
+  --color-zinc-400: var(--color-slate-400);
+  --color-zinc-500: var(--color-slate-500);
+  --color-zinc-600: var(--color-slate-600);
+  --color-zinc-700: var(--color-slate-700);
+  --color-zinc-800: var(--color-slate-800);
+  --color-zinc-900: var(--color-slate-900);
+  --color-zinc-950: var(--color-slate-950);
+  --color-gray-50: var(--color-slate-50);
+  --color-gray-100: var(--color-slate-100);
+  --color-gray-200: var(--color-slate-200);
+  --color-gray-300: var(--color-slate-300);
+  --color-gray-400: var(--color-slate-400);
+  --color-gray-500: var(--color-slate-500);
+  --color-gray-600: var(--color-slate-600);
+  --color-gray-700: var(--color-slate-700);
+  --color-gray-800: var(--color-slate-800);
+  --color-gray-900: var(--color-slate-900);
+  --color-gray-950: var(--color-slate-950);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
-  html, body {
+  html,
+  body {
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -187,20 +474,153 @@
   }
   body {
     @apply bg-background text-foreground;
+    font-variant-numeric: tabular-nums;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  a,
+  button,
+  label,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: rgba(20, 80, 245, 0.14);
+  }
+  ::selection {
+    background: #c9d8ff;
+    color: #071437;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *:not(.animate-spin),
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
-/* Accessible large text preset */
-.typeset-large {
-  --typeset-size: 16px;
-  --typeset-leading: 2;
-  --typeset-flow: 2em;
+/* Surface blanche posée sur la page : la carte du design. */
+@utility panel {
+  @apply rounded-2xl bg-card text-card-foreground shadow-sm;
 }
 
-/* Custom scrollbar */
+/* Sur la photo ou le bleu nuit : l'anneau de focus passe au jaune, seul visible sur un fond sombre. */
+@utility on-photo {
+  --ring: #ffc531;
+  color: #fff;
+}
+
+/* Rubrique du menu bleu nuit, commune au poste et au Hub. */
+@utility menu-item {
+  @apply relative flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-[11px] px-3 text-left text-[14.5px] font-medium text-sidebar-foreground outline-none transition-colors;
+  &:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #fff;
+  }
+  &:focus-visible {
+    outline: 3px solid var(--sidebar-ring);
+    outline-offset: 1px;
+  }
+  &[aria-current] {
+    background: linear-gradient(180deg, #2e66ff, #1450f5);
+    color: #fff;
+    font-weight: 600;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 12px 22px -12px rgba(20, 80, 245, 0.95);
+  }
+}
+
+/* Bouton ou champ de verre posé sur la photo. `--verre` est foncé de jour, clair la nuit (voir PhotoHero). */
+@utility glass {
+  background-color: var(--verre, rgba(255, 255, 255, 0.14));
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32);
+}
+
+@utility glass-hover {
+  &:hover:not(:disabled) {
+    background-color: var(--verre-survol, rgba(255, 255, 255, 0.24));
+  }
+}
+
+/* Titre de carte. */
+@utility title-card {
+  @apply text-lg font-bold;
+  letter-spacing: -0.018em;
+}
+
+/*
+ * Tableau de liste : lignes arrondies, toute la ligne cliquable, celle que montre l'aperçu entourée de bleu. Le bouton
+ * du nom s'étend sur la ligne : `::after` reçoit le clic, `::before` dessine le contour au-dessus des cellules.
+ */
+@utility list-table {
+  border-collapse: separate;
+  border-spacing: 0 2px;
+  & > tbody > tr {
+    position: relative;
+  }
+  & > tbody > tr > * {
+    height: var(--ligne, 60px);
+    transition: background-color 120ms ease;
+  }
+  & > tbody > tr > :first-child {
+    border-start-start-radius: 13px;
+    border-end-start-radius: 13px;
+  }
+  & > tbody > tr > :last-child {
+    border-start-end-radius: 13px;
+    border-end-end-radius: 13px;
+  }
+  /* Quand l'aperçu est affiché, la colonne d'actions disparaît : la dernière cellule visible porte `data-end`. */
+  @container liste (min-width: 940px) {
+    & > tbody > tr > [data-end] {
+      border-start-end-radius: 13px;
+      border-end-end-radius: 13px;
+    }
+  }
+  & > tbody > tr > [data-slot='actions'] {
+    box-shadow: none;
+  }
+  & > tbody > tr:hover > * {
+    background-color: var(--surface-hover);
+  }
+  & > tbody > tr[data-selected='true'] > * {
+    background-color: var(--royal-soft);
+  }
+  & > tbody > tr[data-selected='true'] [data-slot='status'] {
+    background-color: var(--card);
+  }
+  & [data-slot='row-open']::after,
+  & [data-slot='row-open']::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 13px;
+  }
+  & [data-slot='row-open']::before {
+    z-index: 2;
+    pointer-events: none;
+  }
+  & tr[data-selected='true'] [data-slot='row-open']::before {
+    box-shadow: inset 0 0 0 1.5px var(--primary);
+  }
+  /* `tr` donne à cette règle le même poids qu'à la précédente : le contour du clavier l'emporte sur la ligne choisie. */
+  & tr [data-slot='row-open']:focus-visible::before {
+    box-shadow: inset 0 0 0 3px var(--ring);
+  }
+}
+
+/* Barre de défilement fine, visible seulement quand elle sert. */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-track {
@@ -208,128 +628,132 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--muted-foreground);
-  border-radius: 4px;
-  opacity: 0.3;
+  background: var(--ascenseur);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  opacity: 0.5;
+  background: var(--ascenseur-fort);
+  background-clip: padding-box;
 }
 
-.dark ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
+/* Messages (Sonner) : une carte comme les autres, la pastille porte le sens. */
+[data-sonner-toaster] {
+  --width: 384px;
+  font-family: var(--font-sans);
 }
 
-.dark ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.25);
-}
-
-/* Glassmorphism utilities */
-.glass {
-  background: rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-}
-
-.dark .glass {
-  background: rgba(10, 10, 10, 0.8);
-}
-
-.glass-border {
-  border: 1px solid var(--border);
-}
-
-/* Spotlight effect on hover */
-.spotlight {
-  position: relative;
-  overflow: hidden;
-}
-
-.spotlight::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: radial-gradient(
-    600px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
-    rgba(37, 99, 235, 0.04),
-    transparent 40%
-  );
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-
-.dark .spotlight::before {
-  background: radial-gradient(
-    600px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
-    rgba(59, 130, 246, 0.06),
-    transparent 40%
-  );
-}
-
-.spotlight:hover::before {
-  opacity: 1;
-}
-
-/* Premium card hover effect */
-.card-hover {
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.card-hover:hover {
-  transform: translateY(-2px);
+[data-sonner-toast][data-styled='true'] {
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 48px 14px 14px;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--popover);
+  color: var(--popover-foreground);
   box-shadow: var(--shadow-lg);
+  font-size: var(--text-sm);
 }
 
-/* Gradient text utility */
-.gradient-text {
-  background: linear-gradient(135deg, var(--primary) 0%, var(--accent) 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+[data-sonner-toast] [data-icon] {
+  width: 36px;
+  height: 36px;
+  margin: 0;
 }
 
-/* Status indicators */
-.status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  animation: pulse 2s infinite;
+[data-sonner-toast] [data-icon] svg {
+  margin: 0;
 }
 
-@keyframes pulse {
-  0%, 100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.5;
-  }
+[data-sonner-toast] [data-content] {
+  min-height: 36px;
+  min-width: 0;
+  justify-content: center;
 }
 
-/* Smooth page transitions */
-.page-transition-enter {
-  opacity: 0;
-  transform: translateY(10px);
+[data-sonner-toast] [data-title] {
+  font-weight: 600;
 }
 
-.page-transition-enter-active {
-  opacity: 1;
-  transform: translateY(0);
-  transition: all 0.3s ease;
+[data-sonner-toast] [data-description] {
+  color: var(--muted-foreground);
 }
 
-.page-transition-exit {
-  opacity: 1;
+/* Sonner ajoute ses styles après ceux-ci, avec la même force : le sélecteur doit être plus précis que les siens. */
+[data-sonner-toaster][data-x-position] [data-sonner-toast][data-styled='true'] [data-close-button] {
+  inset: 10px 10px auto auto;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted-foreground);
+  transform: none;
 }
 
-.page-transition-exit-active {
-  opacity: 0;
-  transform: translateY(-10px);
-  transition: all 0.3s ease;
+[data-sonner-toaster][data-x-position] [data-sonner-toast][data-styled='true'] [data-close-button]:hover {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+
+[data-sonner-toaster][data-x-position] [data-sonner-toast][data-styled='true'] [data-close-button]:focus-visible {
+  outline: 3px solid var(--ring);
+  box-shadow: none;
+}
+
+[data-sonner-toast][data-styled='true'] [data-button] {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+/*
+ * Facture, devis et avoir (écran, impression, PDF) : les valeurs d'avant la refonte, pour qu'un document déjà émis se
+ * réimprime à l'identique. Les classes utilitaires lisent ces variables, il suffit donc de les rétablir ici.
+ */
+.doc-a4 {
+  --font-sans: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+  --font-mono: 'Cascadia Mono', 'Cascadia Code', 'Consolas', ui-monospace, monospace;
+  --font-mono--font-feature-settings: normal;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: calc(1 / 0.75);
+  --text-sm: 0.875rem;
+  --text-sm--line-height: calc(1.25 / 0.875);
+  --text-base: 1rem;
+  --text-base--line-height: calc(1.5 / 1);
+  --text-lg: 1.125rem;
+  --text-lg--line-height: calc(1.75 / 1.125);
+  --text-xl: 1.25rem;
+  --text-xl--line-height: calc(1.75 / 1.25);
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: calc(2 / 1.5);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --color-slate-50: oklch(98.4% 0.003 247.858);
+  --color-slate-100: oklch(96.8% 0.007 247.896);
+  --color-slate-200: oklch(92.9% 0.013 255.508);
+  --color-slate-300: oklch(86.9% 0.022 252.894);
+  --color-slate-400: oklch(70.4% 0.04 256.788);
+  --color-slate-500: oklch(55.4% 0.046 257.417);
+  --color-slate-600: oklch(44.6% 0.043 257.281);
+  --color-slate-700: oklch(37.2% 0.044 257.287);
+  --color-slate-800: oklch(27.9% 0.041 260.031);
+  --color-slate-900: oklch(20.8% 0.042 265.755);
+  --color-red-700: oklch(50.5% 0.213 27.518);
+  --color-orange-50: oklch(98% 0.016 73.684);
+  --color-orange-200: oklch(90.1% 0.076 70.697);
+  --color-orange-800: oklch(47% 0.157 37.304);
+  --color-orange-900: oklch(40.8% 0.123 38.172);
+  color-scheme: light;
+  font-variant-numeric: normal;
 }
 
 @media print {

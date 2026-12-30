@@ -29,7 +29,7 @@ function Calendar({
       captionLayout={captionLayout}
       startMonth={startMonth ?? new Date(year - 10, 0)}
       endMonth={endMonth ?? new Date(year + 5, 11)}
-      className={cn("p-3", className)}
+      className={cn("p-3.5", className)}
       classNames={{
         months: "relative flex flex-col sm:flex-row gap-2",
         month: "flex flex-col gap-3",
@@ -37,23 +37,23 @@ function Calendar({
         button_previous: cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "aria-disabled:opacity-30"),
         button_next: cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "aria-disabled:opacity-30"),
         chevron: "size-4 fill-current",
-        month_caption: "flex h-8 items-center justify-center px-9",
+        month_caption: "flex h-9 items-center justify-center px-10",
         dropdowns: "flex items-center justify-center gap-1",
         dropdown_root:
-          "relative rounded-md hover:bg-accent has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50",
+          "relative rounded-md hover:bg-primary-light has-focus-visible:outline-3 has-focus-visible:outline-ring",
         dropdown: "absolute inset-0 w-full cursor-pointer opacity-0 bg-popover text-popover-foreground",
         caption_label: cn(
-          "text-sm font-medium first-letter:uppercase",
-          captionLayout !== "label" && "flex h-8 items-center gap-0.5 pl-2 pr-1 [&>svg]:text-muted-foreground"
+          "text-sm font-semibold first-letter:uppercase",
+          captionLayout !== "label" && "flex h-9 items-center gap-0.5 pl-2.5 pr-1.5 [&>svg]:text-muted-foreground"
         ),
         month_grid: "w-full border-collapse",
         weekdays: "flex",
-        weekday: "w-8 text-center text-xs font-normal text-muted-foreground",
+        weekday: "w-9 text-center text-xs font-medium text-muted-foreground",
         week: "flex w-full mt-1",
         day: "group/day relative p-0 text-center text-sm",
         day_button: cn(
           buttonVariants({ variant: "ghost" }),
-          "h-8 w-8 p-0 font-normal tabular-nums",
+          "size-9 rounded-md p-0 font-medium tabular-nums",
           "group-data-[selected]/day:bg-primary group-data-[selected]/day:text-primary-foreground group-data-[selected]/day:hover:bg-primary group-data-[selected]/day:hover:text-primary-foreground"
         ),
         selected: "",
