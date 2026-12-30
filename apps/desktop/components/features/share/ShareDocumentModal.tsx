@@ -73,7 +73,7 @@ export function ShareDocumentModal({ open, onOpenChange, document: docData, type
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="flex max-h-[92vh] gap-0 overflow-hidden p-0 sm:max-w-[560px] min-[66.25rem]:max-w-[1010px]">
           {docData && (
-            <div className="hidden w-[470px] shrink-0 items-center justify-center overflow-hidden bg-[radial-gradient(90%_60%_at_50%_0%,#2f66ff_0%,#1546d6_46%,#0b2a8c_100%)] [--feuille:.455] min-[66.25rem]:flex">
+            <div className="hidden w-[470px] shrink-0 items-center justify-center overflow-hidden bg-fond-feuille [--feuille:.455] min-[66.25rem]:flex">
               <DocumentSheet data={a4Data} type={A4_TYPE[kind]} className="-rotate-2" />
             </div>
           )}

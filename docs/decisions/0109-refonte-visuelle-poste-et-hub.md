@@ -53,6 +53,7 @@ Contraintes :
 - **Texte** : Figtree, chiffres de largeur égale. Pas de capitales espacées, pas de police de machine à écrire pour les montants, pas de points médians ni de tirets comme séparateurs.
 - **Contraste** : 4,5:1 au moins pour le texte, en clair et en sombre. Le contour des champs est sous 3:1 ; un champ se reconnaît aussi à son libellé et à son fond.
 - **Mouvement** : court, en réponse à un geste, et retiré quand le système demande moins d'animations.
+- **Derrière une feuille A4** : un gris doux, sombre la nuit (`--fond-feuille`), le même en plein écran, à côté des listes, dans les éditeurs, l'envoi et les paramètres. Il remplace le bleu vif du départ, retiré le 30/12 à la demande de l'utilisateur. Les aperçus sans feuille (client, article, compte) gardent la scène bleue.
 
 ### Bulles et fenêtres
 
@@ -127,6 +128,7 @@ Relance rédigée par l'assistant, ton du message, commande fournisseur depuis l
 - Poste : une connexion refusée avec un identifiant inconnu manquait au journal et provoquait, au démarrage suivant, une copie de la base et la reprise des anciennes données ; cette copie oubliait les dernières écritures (journal WAL) ; un logo illisible était accepté ; le flou des éléments posés sur la photo faisait saccader l'ouverture.
 - Hub : cloche vide, curseur perdu après un code refusé, écran « Accès refusé » illustré par un bouclier coché.
 - Impression : « Imprimer », depuis l'aperçu d'une facture, d'un devis ou d'un avoir, sortait une **feuille blanche** (déjà en 1.1.0). La copie envoyée à l'imprimante gardait la classe `hidden` de son conteneur ; seule la feuille `.doc-a4` est envoyée maintenant. « Télécharger PDF » et les pièces jointes étaient justes.
+- Aperçu en plein écran : 200 à 550 px de vide défilaient sous la feuille, qui pouvait sortir de l'écran après un zoom (déjà en 1.1.0). La place réservée suit maintenant la taille affichée.
 - Feuille A4 : les nouvelles couleurs de l'écran avaient changé un orangé de l'avoir. La règle `.doc-a4` fixe toutes les teintes employées sur la feuille, et `feuille-couleurs-2026-12-30.test.ts` le contrôle.
 - Clavier : le contour manquait sur la ligne choisie d'une liste, et le curseur se perdait quand une fenêtre en remplaçait une autre.
 
@@ -151,7 +153,7 @@ Relance rédigée par l'assistant, ton du message, commande fournisseur depuis l
 ## Verification
 
 - Command: `npm run typecheck`, `npx vitest run` et construction de production des deux applications ; `npm run quality:decisions`.
-- Test: le 30/12, 136 fichiers et 1 231 tests réussis sur le poste, 18 fichiers et 186 tests dans le Hub. Nouveaux fichiers : `refonte-*-2026-12-30`, `feuille-couleurs-2026-12-30`, `code-double-facteur-2026-12-30`, `contour-clavier` et `frontiere-serveur-client`.
+- Test: le 30/12, 136 fichiers et 1 231 tests réussis sur le poste, 18 fichiers et 186 tests dans le Hub. Nouveaux fichiers : `refonte-*-2026-12-30`, `feuille-couleurs-2026-12-30`, `code-double-facteur-2026-12-30`, `contour-clavier` et `frontiere-serveur-client`. Ajouté ensuite : `fond-feuille-2026-12-30`, pour le gris derrière les feuilles.
 - Hors du lot habituel : `tests/integration/QuoteService.test.ts` et `quote-service.test.ts` échouent (6 tests, données sans organisation). Ces fichiers et le service testé n'ont pas changé depuis la 1.1.0.
 - Manual check:
   - Écrans : chaque page des deux applications sur des données fictives, en clair et en sombre ; poste de 900 × 600 à 1920 × 1080, avec un administrateur et un opérateur ; Hub aussi sur téléphone (390 px).

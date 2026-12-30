@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils"
 /**
  * La vraie feuille A4 en miniature, à l'échelle `--feuille`. Décrite ailleurs par du texte : ni clavier ni lecteur d'écran.
  * `memo` : à côté d'un formulaire, elle ne se redessine pas à chaque frappe. `flat` : posée à plat, dans une vignette.
+ * Pas de fond blanc au cadre : il laisserait un filet clair au bord d'un bandeau de couleur.
  */
 export const DocumentSheet = React.memo(function DocumentSheet({
   data,
@@ -20,11 +21,11 @@ export const DocumentSheet = React.memo(function DocumentSheet({
 }: Pick<DocumentA4Props, "data" | "type" | "settings"> & { flat?: boolean; className?: string }) {
   return (
     <div aria-hidden="true" inert className={cn("relative h-[calc(1118px*var(--feuille))] w-[calc(794px*var(--feuille))] shrink-0", className)}>
-      {!flat && <div className="absolute inset-x-0 top-2.5 h-full rotate-[3.2deg] rounded-[4px] bg-[#dce7ff] opacity-50" />}
+      {!flat && <div className="absolute inset-x-0 top-2.5 h-full rotate-[3.2deg] rounded-[4px] bg-white/60 dark:bg-white/20" />}
       <div
         className={cn(
-          "relative h-full overflow-hidden bg-white",
-          !flat && "animate-in rounded-[3px] shadow-[0_2px_4px_rgba(3,10,40,.25),0_30px_50px_-14px_rgba(3,10,40,.75)] duration-200 fade-in-0"
+          "relative h-full overflow-hidden",
+          !flat && "animate-in rounded-[3px] shadow-md duration-200 fade-in-0"
         )}
       >
         <div className="absolute top-0 left-0 w-[794px] origin-top-left [transform:scale(var(--feuille))]">
@@ -35,12 +36,12 @@ export const DocumentSheet = React.memo(function DocumentSheet({
   )
 })
 
-/** Bas de la scène : la feuille se fond dans le bleu, le bouton l'ouvre en grand. */
+/** Bas de la scène : la feuille s'estompe, le bouton l'ouvre en grand. */
 export function SheetExpand({ onExpand, disabled, title }: { onExpand: () => void; disabled?: boolean; title?: string }) {
   return (
     <>
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-[120px] bg-[linear-gradient(0deg,#0b2a8c_6%,rgba(11,42,140,.72)_46%,rgba(11,42,140,0))]" />
-      <Button type="button" variant="white" className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full" onClick={onExpand} disabled={disabled} title={title}>
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-[120px] bg-linear-to-t from-fond-feuille from-6% via-fond-feuille/72 via-46% to-fond-feuille/0" />
+      <Button type="button" variant="outline" className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full shadow-md" onClick={onExpand} disabled={disabled} title={title}>
         <Maximize2 className="size-4" />
         Voir en grand
       </Button>
@@ -71,7 +72,7 @@ export const DocumentPreview = React.forwardRef<HTMLElement, DocumentPreviewProp
       ref={ref}
       {...panel}
       subtitle={number}
-      stageClassName="no-print pt-6"
+      stageClassName="no-print bg-fond-feuille bg-none pt-6"
       stage={
         <>
           <DocumentSheet key={(data as { id?: string } | null)?.id} data={data} type={type} />

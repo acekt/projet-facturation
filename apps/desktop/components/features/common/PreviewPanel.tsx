@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils"
 export interface PreviewPanelProps {
   /** « Aperçu de la facture ». */
   label: string
-  /** Scène bleue du haut : la feuille, la carte de visite, l'article. */
+  /** Scène du haut : la carte de visite ou l'article sur le bleu, la feuille d'un document sur son fond doux. */
   stage: React.ReactNode
   stageClassName?: string
   title: string

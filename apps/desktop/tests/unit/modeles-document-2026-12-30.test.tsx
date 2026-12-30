@@ -23,7 +23,9 @@ import { updateSettings } from '@/app/actions/settings.actions';
 import { setupApp } from '@/app/actions/setup.actions';
 import { useSetupWizard } from '@/app/setup/hooks/useSetupWizard';
 import { DocumentA4 } from '@/components/document-a4';
+import { DocumentSheet } from '@/components/features/common/DocumentPreview';
 import { DocumentColorChoice, DocumentModelChoice } from '@/components/features/settings/DocumentModelPicker';
+import { FullScreenDocumentViewer } from '@/components/fullscreen-document-viewer';
 import { SettingsPage } from '@/components/pages/settings';
 import { useStore, type Invoice, type Settings } from '@/lib/store';
 import {
@@ -124,6 +126,23 @@ describe('Les modèles ajoutés supportent le passage d’une page à l’autre'
     for (let box = table.parentElement!; !box.matches('.doc-a4'); box = box.parentElement!) {
       if (box.contains(totals)) expect(box.className).not.toMatch(/\bborder/);
     }
+  });
+});
+
+describe('Une couleur qui touche le bord de la feuille n’y laisse pas de filet clair', () => {
+  it.each(['bandeau', 'colonne'])('%s : elle déborde un peu de la feuille, à l’écran aussi', (id) => {
+    const sheet = drawSheet('facture', sample('facture'), { documentModel: id });
+    const fills = [...sheet.querySelectorAll<HTMLElement>('[class*="(--a4-fill)"]')].filter((el) => ['-mx-[14mm]', '-mr-[14mm]', 'left-0'].some((edge) => el.classList.contains(edge)));
+    expect(fills).toHaveLength(id === 'bandeau' ? 2 : 1);
+    for (const fill of fills) expect([...fill.classList].some((name) => /^shadow-\[.*1mm.*--a4-fill/.test(name))).toBe(true);
+  });
+
+  it('le cadre, un peu plus large que la feuille, n’a pas de fond blanc', () => {
+    const data = sample('facture') as never;
+    render(<><DocumentSheet data={data} type="facture" settings={SETTINGS} /><FullScreenDocumentViewer data={data} type="facture" settings={SETTINGS} onClose={vi.fn()} /></>);
+    const sheets = document.querySelectorAll('.doc-a4');
+    expect(sheets.length).toBeGreaterThanOrEqual(2);
+    for (const sheet of sheets) for (let box = sheet.parentElement!; box !== document.body; box = box.parentElement!) expect(box.classList.contains('bg-white')).toBe(false);
   });
 });
 

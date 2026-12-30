@@ -75,7 +75,7 @@ Contraintes :
 
 ### Impression
 
-- Le débord d'un aplat est une ombre, à l'impression seulement. Un élément plus large que la page ferait réduire toute la feuille par Chromium.
+- Le débord d'un aplat est une ombre, à l'écran comme à l'impression : l'arrondi au pixel laissait un filet clair au bord. Un élément plus large que la page ferait réduire toute la feuille par Chromium. À l'écran, le cadre qui coupe ce débord n'a pas de fond blanc.
 - La teinte de « Colonne » est en position fixe : elle se répète sur chaque page.
 - Un montant ne se coupe jamais. Faute de place, il passe entier à la ligne ou agrandit sa colonne.
 - Passage d'une page à l'autre, à respecter dans tout nouveau modèle :
@@ -105,11 +105,12 @@ Contraintes :
 ## Verification
 
 - Command: `npm run typecheck`, `npx vitest run` et construction de production ; `npm run quality:decisions`.
-- Test: le 30/12, 139 fichiers et 1 300 tests réussis sur le poste, 18 fichiers et 186 tests dans le Hub. Nouveaux fichiers : `modeles-document-2026-12-30` (dessin et couleurs), `modeles-document-donnees-2026-12-30` (enregistrement) et `integrity/sync-modele-document` (synchronisation, y compris avec un Cloud sans les colonnes).
+- Test: le 30/12, 139 fichiers et 1 300 tests réussis sur le poste, 18 fichiers et 186 tests dans le Hub. Trois tests ajoutés ensuite sur le bord des aplats. Nouveaux fichiers : `modeles-document-2026-12-30` (dessin et couleurs), `modeles-document-donnees-2026-12-30` (enregistrement) et `integrity/sync-modele-document` (synchronisation, y compris avec un Cloud sans les colonnes).
 - Manual check:
   - Feuille par défaut : sept documents imprimés avec le bouton « Imprimer » (quatre factures, deux devis, un avoir) et comparés à la 1.1.0. Aucune différence, ni au pixel ni dans le texte.
   - Passage d'une page à l'autre : 265 factures des cinq nouveaux modèles, de 1 à 45 lignes, avec et sans règlement, contrôlées par un script. Aucun chevauchement, aucune ligne perdue, aucun en-tête ni pied de page seul. Même contrôle sur des noms très longs, un devis, un avoir, un brouillon et une facture annulée.
   - Electron réel, avec la fenêtre et les options de `main/ipc.js` : une facture de 46 lignes dans les six modèles, une facture et un avoir d'une page dans les cinq nouveaux. Bon nombre de pages, bonnes polices, texte sélectionnable.
+  - Application réelle : `main.js` en mode production dans Electron, avec son propre serveur et une base fictive. Connexion, choix de « Bandeau », enregistrement, aperçu d'une facture et PDF créé par « Télécharger PDF ».
   - Écrans : paramètres, installation, listes, visionneuse, éditeur et envoi, en clair et en sombre, de 1024 × 680 à 1920 × 1080, avec un administrateur et un opérateur.
 - Non vérifié : la synchronisation avec un vrai Supabase (les tests utilisent un faux serveur qui répond `PGRST204`) et l'impression sur papier. La plupart des imprimantes laissent un bord blanc de quelques millimètres : les fonds perdus de « Bandeau » et de « Colonne » ne sont complets que dans le PDF.
 - Limite connue : « Classique » garde son comportement de la 1.1.0. Avec 9, 10 ou 40 lignes, sa mention légale peut se retrouver seule sur une dernière page.

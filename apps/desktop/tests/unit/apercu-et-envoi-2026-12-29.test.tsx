@@ -28,7 +28,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('open', vi.fn());
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Aperçu A4 plein écran', () => {
   it('« Envoyer au client » s’ouvre devant l’aperçu, et Échap ne ferme que cette fenêtre', async () => {
@@ -49,6 +49,19 @@ describe('Aperçu A4 plein écran', () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['une page', 1118], ['deux pages', 2236]])('%s : la place réservée est celle de la feuille réduite, aucun vide ne défile', (_pages, sheetHeight) => {
+    // Zone de lecture de 816 px de haut : une page y tient à 68 %.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1440);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(816);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(sheetHeight);
+    render(<FullScreenDocumentViewer type="facture" data={invoice} onClose={vi.fn()} />);
+    const place = screen.getByRole('region', { name: 'Feuille' }).firstElementChild as HTMLElement;
+    const fit = (816 - 56) / 1118;
+    expect(parseFloat(place.style.height)).toBeCloseTo(sheetHeight * fit, 1);
+    fireEvent.click(screen.getByRole('button', { name: "Agrandir l'aperçu" }));
+    expect(parseFloat(place.style.height)).toBeCloseTo(sheetHeight * fit * 1.25, 1);
   });
 });
 

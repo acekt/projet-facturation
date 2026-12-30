@@ -94,6 +94,8 @@
   /* Fonds de travail : `--surface-sunken` pour un creux dans une carte, `--surface-hover` pour une ligne survolée. */
   --surface-sunken: #f5f8fe;
   --surface-hover: #f1f5fd;
+  /* Derrière une feuille A4 : assez foncé pour que le papier ressorte, assez doux pour une longue lecture. */
+  --fond-feuille: #eceef2;
 
   --ombre-1: rgba(9, 24, 66, 0.05);
   --ombre-2: rgba(9, 24, 66, 0.3);
@@ -176,6 +178,7 @@
 
   --surface-sunken: #0d1631;
   --surface-hover: #182449;
+  --fond-feuille: #0d1631;
 
   --ombre-1: rgba(0, 0, 0, 0.3);
   --ombre-2: rgba(0, 0, 0, 0.8);
@@ -210,6 +213,7 @@
   --color-neutre-ink: var(--neutre-ink);
   --color-surface-sunken: var(--surface-sunken);
   --color-surface-hover: var(--surface-hover);
+  --color-fond-feuille: var(--fond-feuille);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);

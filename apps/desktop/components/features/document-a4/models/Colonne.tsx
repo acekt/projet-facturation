@@ -17,8 +17,9 @@ export function Colonne({ sheet: s }: SheetModelProps) {
   const { company } = s
   return (
     <>
-      {/* À l'impression, répétée sur chaque page et un peu plus haute qu'elle : l'arrondi laissait un filet blanc en haut et en bas. */}
-      <div className="absolute inset-y-0 left-0 w-[68mm] border-l-[3.5mm] border-(--a4-fill) bg-(--a4-soft) print:fixed print:-inset-y-[1mm]" />
+      {/* À l'impression, répétée sur chaque page et un peu plus haute qu'elle : l'arrondi laissait un filet blanc en haut et en bas.
+          À l'écran, il en laissait un à gauche : l'ombre le couvre. */}
+      <div className="absolute inset-y-0 left-0 w-[68mm] border-l-[3.5mm] border-(--a4-fill) bg-(--a4-soft) shadow-[-1mm_0_0_var(--a4-fill)] print:fixed print:-inset-y-[1mm] print:shadow-none" />
 
       <div className="absolute top-0 left-[3.5mm] w-[64.5mm] space-y-5 pt-[12mm] pr-[5mm] pl-[7mm] text-[11.5px] leading-snug">
         <div>

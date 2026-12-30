@@ -5,14 +5,14 @@ import { SheetBank, SheetClient, SheetItems, SheetLegal, SheetLines, SheetLogo, 
 /**
  * Bande de couleur jusqu'aux bords, carte du client à cheval dessus, total qui repart vers le bord droit.
  *
- * À l'impression, une ombre pleine dépasse la page d'un millimètre : l'arrondi de la page laissait un filet blanc. Élargir les
- * aplats eux-mêmes ferait réduire toute la feuille par Chromium.
+ * Une ombre pleine dépasse la feuille d'un millimètre : l'arrondi au pixel laissait un filet clair au bord, à l'écran comme à
+ * l'impression. Élargir les aplats eux-mêmes ferait réduire toute la feuille par Chromium.
  */
 export function Bandeau({ sheet: s }: SheetModelProps) {
   const { company } = s
   return (
     <>
-      <div className="-mx-[14mm] -mt-[12mm] flex items-start justify-between gap-8 bg-(--a4-fill) px-[14mm] pt-[11mm] pb-[20mm] text-(--a4-on-fill) print:shadow-[0_0_0_1mm_var(--a4-fill)]">
+      <div className="-mx-[14mm] -mt-[12mm] flex items-start justify-between gap-8 bg-(--a4-fill) px-[14mm] pt-[11mm] pb-[20mm] text-(--a4-on-fill) shadow-[0_0_0_1mm_var(--a4-fill)]">
         <div className="flex min-w-0 items-center gap-4">
           <span className="flex h-[19mm] max-w-[48mm] min-w-[19mm] shrink-0 items-center justify-center rounded-[10px] bg-white p-[2mm]">
             <SheetLogo src={s.logo} className="max-h-[15mm] max-w-[44mm]" />
@@ -65,7 +65,7 @@ export function Bandeau({ sheet: s }: SheetModelProps) {
           <SheetLines lines={s.amounts} rowClassName="py-[3px]" valueClassName="font-semibold" />
           <SheetPair
             line={s.total}
-            className="-mr-[14mm] mt-2 rounded-l-[10px] bg-(--a4-fill) py-3 pr-[14mm] pl-4 text-(--a4-on-fill) print:shadow-[1mm_0_0_var(--a4-fill)]"
+            className="-mr-[14mm] mt-2 rounded-l-[10px] bg-(--a4-fill) py-3 pr-[14mm] pl-4 text-(--a4-on-fill) shadow-[1mm_0_0_var(--a4-fill)]"
             labelClassName="text-[12.5px] font-semibold"
             valueClassName="text-[21px] leading-none font-bold tracking-[-0.01em]"
           />

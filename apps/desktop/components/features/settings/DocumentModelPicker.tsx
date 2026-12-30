@@ -60,7 +60,7 @@ export function DocumentModelChoice({ settings, onChange, disabled = false }: Ch
                   isChosen ? "bg-primary-light shadow-[inset_0_0_0_2px_var(--primary)]" : cn("bg-surface-sunken", !disabled && "group-hover:bg-surface-hover group-hover:shadow-[inset_0_0_0_1px_var(--input)]")
                 )}
               >
-                <span className="@container block overflow-hidden rounded-[7px] bg-white shadow-[0_0_0_1px_rgba(9,24,66,.08),0_8px_14px_-9px_rgba(9,24,66,.45)] [--feuille:tan(atan2(100cqw,794px))]">
+                <span className="@container block overflow-hidden rounded-[7px] shadow-[0_0_0_1px_rgba(9,24,66,.08),0_8px_14px_-9px_rgba(9,24,66,.45)] [--feuille:tan(atan2(100cqw,794px))]">
                   <DocumentSheet flat data={sample} type="facture" settings={look} />
                 </span>
               </span>

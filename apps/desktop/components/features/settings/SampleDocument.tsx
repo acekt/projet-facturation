@@ -46,13 +46,13 @@ export function SampleDocument({ settings, nextNumbers, className }: { settings:
     <aside
       aria-label="Aperçu sur vos documents"
       className={cn(
-        "on-photo no-print flex flex-col items-center gap-5 rounded-3xl bg-[radial-gradient(90%_80%_at_50%_0%,#2f66ff_0%,#1546d6_46%,#0b2a8c_100%)] p-5",
+        "no-print flex flex-col items-center gap-5 rounded-3xl bg-fond-feuille p-5",
         className
       )}
     >
-      <SegmentedControl label="Document affiché" className="w-full *:flex-1" options={TYPES} value={type} onChange={setType} />
+      <SegmentedControl label="Document affiché" className="w-full bg-foreground/7 *:flex-1" options={TYPES} value={type} onChange={setType} />
       {sheet}
-      <Button type="button" variant="white" className="relative z-10 rounded-full" onClick={() => setOpen(true)}>
+      <Button type="button" variant="outline" className="relative z-10 rounded-full shadow-md" onClick={() => setOpen(true)}>
         <Maximize2 className="size-4" />
         Voir en grand
       </Button>
@@ -63,7 +63,7 @@ export function SampleDocument({ settings, nextNumbers, className }: { settings:
             title={TITLES[type]}
             description="Avec les réglages affichés à l'écran, même s'ils ne sont pas encore enregistrés."
           />
-          <div tabIndex={0} role="region" aria-label={TITLES[type]} className="flex min-h-0 flex-1 justify-center overflow-auto overscroll-contain bg-surface-sunken px-6 py-6 [--feuille:1] focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ring">
+          <div tabIndex={0} role="region" aria-label={TITLES[type]} className="flex min-h-0 flex-1 justify-center overflow-auto overscroll-contain bg-fond-feuille px-6 py-6 [--feuille:1] focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ring">
             {sheet}
           </div>
         </DialogContent>
