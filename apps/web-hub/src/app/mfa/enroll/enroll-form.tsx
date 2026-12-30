@@ -2,17 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Loader2 } from "lucide-react";
+import { Check, Copy, Loader2, ShieldCheck } from "lucide-react";
 import { Button } from "@workspace/ui/components/button";
-import { AuthError } from "@/components/auth/auth-screen";
+import { AUTH_SUBMIT_CLASS, AuthError } from "@/components/auth/auth-screen";
 import { TotpCodeField } from "@/components/auth/totp-code-field";
 import { authErrorMessage } from "@/lib/auth/auth-errors";
 import { createClient } from "@/utils/supabase/client";
 
 function Step({ number, children }: { number: number; children: string }) {
   return (
-    <h2 className="flex items-center gap-2 text-sm font-semibold">
-      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">{number}</span>
+    <h2 className="flex items-center gap-3 text-base font-bold tracking-[-0.01em]">
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground tabular-nums">{number}</span>
       {children}
     </h2>
   );
@@ -107,7 +107,7 @@ export function MfaEnrollForm() {
 
   if (status === "loading" || status === "done") {
     return (
-      <div role="status" className="flex items-center justify-center gap-2 py-10 text-xs text-muted-foreground">
+      <div role="status" className="flex items-center justify-center gap-2.5 py-10 text-sm text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
         {status === "done" ? "Double facteur activé. Ouverture du Hub…" : "Préparation de la clé…"}
       </div>
@@ -126,27 +126,27 @@ export function MfaEnrollForm() {
   }
 
   return (
-    <div className="space-y-5">
-      <div className="space-y-3">
+    <div className="space-y-6">
+      <div className="space-y-3.5">
         <Step number={1}>Scannez ce code avec votre application d&apos;authentification</Step>
-        <div className="mx-auto w-fit rounded-xl border border-border bg-white p-3">
+        <div className="mx-auto w-fit rounded-2xl border border-border bg-white p-3">
           {/* Image SVG fournie par Supabase Auth */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={factor.qrCode} alt="Code QR à scanner avec l'application d'authentification" className="h-44 w-44" />
+          <img src={factor.qrCode} alt="Code QR à scanner avec l'application d'authentification" className="size-44" />
         </div>
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>Ou saisissez cette clé à la main :</span>
-            <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={copySecret}>
-              {copied === "yes" ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+          <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+            <span>Ou saisissez cette clé à la main</span>
+            <Button type="button" variant="ghost" size="sm" className="text-primary" onClick={copySecret}>
+              {copied === "yes" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
               <span aria-live="polite">{copied === "yes" ? "Copiée" : copied === "failed" ? "Copie impossible" : "Copier"}</span>
             </Button>
           </div>
-          <p className="select-all break-all rounded-lg border border-border bg-muted/50 p-2.5 text-center font-mono text-xs tracking-wider">{factor.secret}</p>
+          <p className="rounded-xl bg-surface-sunken p-3 text-center font-code text-sm break-all select-all">{factor.secret}</p>
         </div>
       </div>
 
-      <form onSubmit={confirm} className="space-y-3 border-t border-border pt-4">
+      <form onSubmit={confirm} className="space-y-3.5 border-t border-border pt-5">
         <Step number={2}>Saisissez le code affiché par l&apos;application</Step>
         <TotpCodeField
           id="enroll-code"
@@ -158,8 +158,8 @@ export function MfaEnrollForm() {
           errorId="enroll-error"
         />
         {error && <AuthError id="enroll-error">{error}</AuthError>}
-        <Button type="submit" disabled={status === "checking" || code.length < 6} aria-busy={status === "checking"} className="w-full h-10">
-          {status === "checking" && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+        <Button type="submit" disabled={status === "checking" || code.length < 6} aria-busy={status === "checking"} size="lg" className={AUTH_SUBMIT_CLASS}>
+          {status === "checking" ? <Loader2 className="size-5 animate-spin" aria-hidden="true" /> : <ShieldCheck className="size-5" aria-hidden="true" />}
           {status === "checking" ? "Activation…" : "Activer et ouvrir le Hub"}
         </Button>
       </form>

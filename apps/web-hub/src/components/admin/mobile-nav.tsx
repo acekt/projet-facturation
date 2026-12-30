@@ -1,134 +1,92 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
-import { usePathname } from "next/navigation";
-import { Menu, ShieldCheck, LogOut, User } from "lucide-react";
+import { Menu } from "lucide-react";
+import { ChoiceContent, choiceClassName } from "@workspace/ui/components/popover-parts";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@workspace/ui/components/sheet";
 import { cn } from "@workspace/ui/lib/utils";
-import { isActiveSection } from "@/lib/navigation";
-import { ADMIN_NAV_ITEMS } from "./sidebar";
+import { plural } from "@/lib/format";
+import { HUB_SECTIONS, isActiveSection, sectionOf } from "@/lib/navigation";
+import { AlertCount } from "./alerts-menu";
+import { useActivePath } from "./collapsible-sidebar";
 
-interface MobileNavProps {
-  userEmail: string;
-  userFullName?: string | null;
-  mfaLevel?: string;
-  logoutAction: () => Promise<void>;
-}
+/** Les quatre rubriques du quotidien ; les autres sont derrière « Plus ». */
+const TABS = [
+  { ...sectionOf("/admin"), menu: "Accueil" },
+  sectionOf("/admin/tenants"),
+  sectionOf("/admin/announcements"),
+  sectionOf("/admin/finance"),
+];
+const OTHERS = HUB_SECTIONS.filter((section) => !TABS.some((tab) => tab.href === section.href));
 
-export function MobileNav({
-  userEmail,
-  userFullName,
-  mfaLevel = "AAL2",
-  logoutAction,
-}: MobileNavProps) {
+const TAB_CLASS =
+  "relative flex min-h-[60px] min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-1 px-1 text-[12px] leading-none font-semibold text-muted-foreground transition-colors aria-[current=page]:text-primary focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ring";
+
+/** Barre du bas sur téléphone. */
+export function MobileNav({ openAlerts = 0 }: { openAlerts?: number }) {
   const [isOpen, setIsOpen] = useState(false);
-  const pathname = usePathname();
-  const [optimisticPath, setOptimisticPath] = useState<string | null>(null);
-
-  useEffect(() => {
-    setOptimisticPath(null);
-  }, [pathname]);
-
-  const currentPath = optimisticPath || pathname;
+  const [activePath, choose] = useActivePath();
+  const elsewhere = OTHERS.some((section) => isActiveSection(section.href, activePath));
 
   return (
-    <div className="md:hidden">
-      {/* Barre d'en-tête compacte pour mobile */}
-      <div className="h-14 bg-card border-b border-border px-4 flex items-center justify-between sticky top-0 z-40 transition-colors">
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setIsOpen(true)}
-            className="p-1.5 rounded-lg bg-secondary border border-border text-foreground hover:bg-secondary/80 focus:outline-none transition-colors"
-            aria-label="Ouvrir le menu de navigation"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
+    <>
+      <nav aria-label="Rubriques du Hub" className="relative z-30 flex shrink-0 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] md:hidden">
+        {TABS.map(({ href, menu, icon: Icon }) => {
+          const count = href === "/admin/announcements" ? openAlerts : 0;
+          return (
+            <Link
+              key={href}
+              href={href}
+              prefetch={true}
+              onClick={() => choose(href)}
+              aria-current={isActiveSection(href, activePath) ? "page" : undefined}
+              aria-label={count > 0 ? `${menu}, ${plural(count, "alerte ouverte", "alertes ouvertes")}` : undefined}
+              className={TAB_CLASS}
+            >
+              <span className="relative">
+                <Icon className="size-[22px]" aria-hidden="true" />
+                {count > 0 && <AlertCount count={count} className="-top-2 left-3 ring-card" />}
+              </span>
+              <span className="max-w-full truncate">{menu}</span>
+            </Link>
+          );
+        })}
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={isOpen}
+          aria-current={elsewhere ? "page" : undefined}
+          onClick={() => setIsOpen(true)}
+          className={TAB_CLASS}
+        >
+          <Menu className="size-[22px]" aria-hidden="true" />
+          Plus
+        </button>
+      </nav>
 
-          <Link href="/admin" className="flex items-center gap-2">
-            <div className="relative h-7 w-7 rounded-lg bg-white dark:bg-card border border-border shadow-xs overflow-hidden shrink-0 flex items-center justify-center p-0.5">
-              <Image
-                src="/logo.png"
-                alt="Logo Facturier"
-                width={24}
-                height={24}
-                className="object-contain"
-              />
-            </div>
-            <span className="font-bold text-xs text-foreground tracking-tight">Facturier Hub</span>
-          </Link>
-        </div>
-      </div>
-
-      {/* Tiroir : Échap, clic dehors, et focus gardé dans le menu tant qu'il est ouvert (composant partagé). */}
       <Sheet open={isOpen} onOpenChange={setIsOpen}>
-        <SheetContent side="left" className="w-72 max-w-[85vw] sm:max-w-[85vw] flex flex-col p-4 gap-4 md:hidden">
-          <div className="pb-3 border-b border-border">
-            <SheetTitle className="text-sm font-bold">Facturier Hub</SheetTitle>
-            <SheetDescription className="text-[11px]">Super-administration</SheetDescription>
-          </div>
-            {/* Liste des liens de navigation */}
-            <nav aria-label="Rubriques du Hub" className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1">
-              {ADMIN_NAV_ITEMS.map((item) => {
-                const isActive = isActiveSection(item.href, currentPath);
-
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    prefetch={true}
-                    aria-current={isActive ? "page" : undefined}
-                    onClick={() => {
-                      setOptimisticPath(item.href);
-                      setIsOpen(false);
-                    }}
-                    className={cn(
-                      "flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-colors",
-                      isActive
-                        ? "bg-primary/10 text-primary border border-primary/20 font-semibold"
-                        : "text-muted-foreground hover:text-foreground hover:bg-secondary border border-transparent"
-                    )}
-                  >
-                    <div className="flex items-center gap-3">
-                      <item.icon className={cn("h-4 w-4", isActive ? "text-primary" : "text-muted-foreground")} />
-                      <span>{item.title}</span>
-                    </div>
-                  </Link>
-                );
-              })}
-            </nav>
-
-            {/* Pied du tiroir : Profil & Déconnexion */}
-            <div className="pt-3 border-t border-border space-y-3">
-              <div className="flex items-center gap-2.5">
-                <div className="h-8 w-8 rounded-full bg-secondary border border-border flex items-center justify-center text-foreground">
-                  <User className="h-4 w-4" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-semibold text-foreground truncate">
-                    {userFullName || userEmail}
-                  </p>
-                  <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-400">
-                    <ShieldCheck className="h-2.5 w-2.5" aria-hidden="true" />
-                    {mfaLevel === "AAL2" ? "Double authentification active" : "Double authentification requise"}
-                  </span>
-                </div>
-              </div>
-
-              <form action={logoutAction}>
-                <button
-                  type="submit"
-                  className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-secondary hover:bg-destructive/10 border border-border hover:border-destructive/30 text-xs text-destructive font-medium transition-colors"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  Se déconnecter
-                </button>
-              </form>
-            </div>
+        <SheetContent side="bottom" className="max-h-[85dvh] gap-1 overflow-y-auto rounded-t-3xl px-3 pt-5 pb-[calc(1rem+env(safe-area-inset-bottom))] md:hidden">
+          <SheetTitle className="px-2.5 text-lg font-bold">Autres rubriques</SheetTitle>
+          <SheetDescription className="sr-only">Rubriques du Hub absentes de la barre du bas</SheetDescription>
+          <nav aria-label="Autres rubriques" className="pt-1">
+            {OTHERS.map(({ href, menu, description, icon }) => (
+              <Link
+                key={href}
+                href={href}
+                onClick={() => {
+                  choose(href);
+                  setIsOpen(false);
+                }}
+                aria-current={isActiveSection(href, activePath) ? "page" : undefined}
+                className={cn(choiceClassName, "min-h-[56px] aria-[current=page]:bg-primary-light")}
+              >
+                <ChoiceContent icon={icon} tone="royal" title={menu} hint={description} />
+              </Link>
+            ))}
+          </nav>
         </SheetContent>
       </Sheet>
-    </div>
+    </>
   );
 }

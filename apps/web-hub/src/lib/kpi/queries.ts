@@ -97,7 +97,7 @@ async function fetchHubOverviewRaw(): Promise<HubOverviewData> {
         .range(from, to)),
     fetchAll<any>("postes", (from, to, count) =>
       supabase.from("sync_devices").select("device_id, tenant_id, last_seen_at, last_status", count).order("device_id").order("tenant_id").range(from, to)),
-    evaluateAlerts(supabase).then(() => fetchAll<any>("alertes", (from, to, count) =>
+    evaluateAlerts().then(() => fetchAll<any>("alertes", (from, to, count) =>
       supabase.from("alerts").select("id, severity, status", count).eq("status", "open").order("id").range(from, to))),
     loadRecentDocuments(supabase, trendDays[0]),
     Promise.all(trendDays.map(async (day): Promise<DaySyncCount> => {

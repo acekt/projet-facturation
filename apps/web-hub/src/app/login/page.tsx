@@ -12,7 +12,7 @@ export const instant = false;
  */
 export default function LoginPage() {
   return (
-    <AuthScreen title="Connexion" description="Réservée aux super-administrateurs de la plateforme.">
+    <AuthScreen title="Bienvenue" description="Connectez-vous à la console, réservée aux super-administrateurs.">
       <LoginForm />
     </AuthScreen>
   );

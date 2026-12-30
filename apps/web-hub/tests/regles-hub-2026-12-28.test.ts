@@ -26,6 +26,16 @@ describe("Licence : état réel d'une entreprise", () => {
     expect(licenceState({ status: "trial", trialEndsAt: inDays(-20) }, NOW).state).toBe("expired");
     expect(licenceState({ status: "active", trialEndsAt: inDays(-20) }, NOW)).toMatchObject({ state: "active", deadline: null });
   });
+  it("les jours restants se lisent sur le calendrier du Gabon, pas à l'heure près", () => {
+    const left = (iso: string) => licenceState({ status: "active", licenseExpiresAt: iso }, NOW).daysLeft;
+    // Même jour de fin, à des heures différentes : le même nombre de jours.
+    expect([left("2027-01-03T06:00:00Z"), left("2027-01-03T22:59:59Z")]).toEqual([6, 6]);
+    // Minuit passé à Libreville : déjà le lendemain.
+    expect(left("2027-01-03T23:30:00Z")).toBe(7);
+    // Dernier jour, puis le lendemain de l'échéance.
+    expect([left("2026-12-28T22:00:00Z"), left("2026-12-27T22:59:59Z")]).toEqual([0, -1]);
+    expect(licenceState({ status: "active", licenseExpiresAt: "2026-12-27T22:59:59Z" }, NOW).state).toBe("grace");
+  });
   it("une suspension l'emporte sur l'échéance", () => {
     expect(licenceState({ status: "suspended", licenseExpiresAt: inDays(-90) }, NOW).state).toBe("suspended");
   });
@@ -194,7 +204,7 @@ describe("Journal d'audit et alertes", () => {
     expect(auditDetailValue("mode", "READ_ONLY_SUPPORT")).toBe("Lecture seule");
     expect(auditDetailValue("newStatus", "suspended")).toBe("Suspendue");
     expect(auditDetailValue("billingPeriod", "annual")).toBe("Annuelle");
-    expect(auditDetailValue("search", null)).toBe("—");
+    expect(auditDetailValue("search", null)).toBe("Non renseigné");
     expect(auditDetailValue("inconnu", { a: 1 })).toBe('{"a":1}');
   });
   it("écrit l'alerte depuis sa mesure", () => {

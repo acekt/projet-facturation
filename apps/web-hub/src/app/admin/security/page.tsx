@@ -1,8 +1,8 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { HubPageSkeleton } from "@/components/admin/page-skeleton";
-import { getSecurityAuditLogs } from "@/lib/kpi/securityQueries";
+import { ListPageLoading } from "@/components/admin/page-loading";
 import { SecurityAuditView } from "@/components/admin/security-audit-view";
+import { getSecurityAuditLogs } from "@/lib/kpi/securityQueries";
 
 export const metadata: Metadata = {
   title: "Journal d'audit",
@@ -18,10 +18,8 @@ async function SecurityAuditLoader() {
 
 export default function AdminSecurityPage() {
   return (
-    <div className="space-y-6">
-      <Suspense fallback={<HubPageSkeleton label="Chargement du journal d'audit" cards={4} />}>
-        <SecurityAuditLoader />
-      </Suspense>
-    </div>
+    <Suspense fallback={<ListPageLoading />}>
+      <SecurityAuditLoader />
+    </Suspense>
   );
 }

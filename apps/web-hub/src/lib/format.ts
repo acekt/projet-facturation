@@ -1,3 +1,5 @@
+import { capitalize, firstOfMonth } from "@workspace/ui/lib/french";
+
 /**
  * Formats d'affichage uniques du Hub (ADR-0106). Le serveur (Vercel, UTC) et le navigateur doivent écrire la même
  * date : tout est exprimé à l'heure de Libreville, sinon une opération de 23 h 30 changeait de jour selon l'endroit
@@ -51,6 +53,8 @@ const dayKey = new Intl.DateTimeFormat("en-CA", { timeZone: HUB_TIME_ZONE, year:
 const dateFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: HUB_TIME_ZONE, day: "2-digit", month: "2-digit", year: "numeric" });
 const shortFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: HUB_TIME_ZONE, day: "2-digit", month: "2-digit" });
 const longFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: HUB_TIME_ZONE, day: "numeric", month: "long", year: "numeric" });
+const weekdayFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: HUB_TIME_ZONE, weekday: "short" });
+const dayNumberFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: HUB_TIME_ZONE, day: "numeric" });
 const timeFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: HUB_TIME_ZONE, hour: "2-digit", minute: "2-digit" });
 const timeSecFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: HUB_TIME_ZONE, hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
@@ -81,9 +85,14 @@ const withFmt = (fmt: Intl.DateTimeFormat) => (value: DateInput): string => {
 };
 export const formatDate = withFmt(dateFmt);
 export const formatShortDay = withFmt(shortFmt);
-export const formatLongDate = withFmt(longFmt);
+/** « 1er janvier 2027 », « 29 mars 2027 ». */
+export const formatLongDate = (value: DateInput): string => firstOfMonth(withFmt(longFmt)(value));
 export const formatTime = withFmt(timeFmt);
 export const formatTimeSeconds = withFmt(timeSecFmt);
+/** « Mar. », sous les barres d'une semaine. */
+export const formatWeekday = (value: DateInput): string => capitalize(withFmt(weekdayFmt)(value));
+/** « Mar. 29 », « Ven. 1er », sous un graphique de quelques jours. */
+export const formatWeekdayNumber = (value: DateInput): string => `${formatWeekday(value)}${NBSP}${firstOfMonth(withFmt(dayNumberFmt)(value))}`;
 export function formatDateTime(value: DateInput): string {
   const d = toDate(value);
   return d ? `${dateFmt.format(d)} à ${timeFmt.format(d)}` : "—";

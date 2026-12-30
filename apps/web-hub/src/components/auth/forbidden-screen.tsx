@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CloudOff, LogOut, RotateCcw, ShieldAlert } from "lucide-react";
+import { LogOut, RotateCcw } from "lucide-react";
 import { Button } from "@workspace/ui/components/button";
 import { StateScreen } from "@/components/admin/state-screen";
 import { logout } from "@/app/login/actions";
@@ -11,8 +11,8 @@ import { UNREADABLE_RIGHTS } from "@/lib/auth/refusal";
 function SwitchAccount({ primary }: { primary: boolean }) {
   return (
     <form action={logout}>
-      <Button type="submit" size="sm" variant={primary ? "default" : "outline"} className="w-full">
-        <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+      <Button type="submit" variant={primary ? "default" : "outline"}>
+        <LogOut aria-hidden="true" />
         Changer de compte
       </Button>
     </form>
@@ -21,9 +21,9 @@ function SwitchAccount({ primary }: { primary: boolean }) {
 
 function CheckAgain({ primary }: { primary: boolean }) {
   return (
-    <Button asChild size="sm" variant={primary ? "default" : "outline"}>
+    <Button asChild variant={primary ? "default" : "outline"}>
       <Link href="/" prefetch={false}>
-        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+        <RotateCcw aria-hidden="true" />
         Vérifier à nouveau
       </Link>
     </Button>
@@ -34,8 +34,7 @@ export function RefusedScreen() {
   return (
     <StateScreen
       full
-      icon={ShieldAlert}
-      tone="danger"
+      illustration="badge"
       title="Accès refusé"
       actions={
         <>
@@ -59,8 +58,7 @@ export function ForbiddenScreen() {
   return (
     <StateScreen
       full
-      icon={CloudOff}
-      tone="warning"
+      illustration="outils"
       title="Vérification impossible"
       actions={
         <>
@@ -69,7 +67,7 @@ export function ForbiddenScreen() {
         </>
       }
     >
-      Le serveur n&apos;a pas répondu : vos droits d&apos;accès n&apos;ont pas pu être vérifiés, le Hub reste donc fermé. Vérifiez
+      Le serveur n&apos;a pas répondu&nbsp;: vos droits d&apos;accès n&apos;ont pas pu être vérifiés, le Hub reste donc fermé. Vérifiez
       la connexion, puis réessayez.
     </StateScreen>
   );

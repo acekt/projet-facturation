@@ -9,7 +9,7 @@ function Label({ children }: { children: string }) {
     <button
       type="submit"
       disabled={pending}
-      className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="min-h-9 cursor-pointer rounded-md px-2 text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-3 focus-visible:outline-ring"
     >
       {pending ? "Déconnexion…" : children}
     </button>

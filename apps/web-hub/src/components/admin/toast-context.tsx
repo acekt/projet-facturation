@@ -1,7 +1,8 @@
 "use client";
 
 import React, { createContext, useContext, useState, useCallback } from "react";
-import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
+import { Check, Info, X } from "lucide-react";
+import { IconBubble } from "@workspace/ui/components/icon-tile";
 import { cn } from "@workspace/ui/lib/utils";
 
 type ToastType = "success" | "error" | "info";
@@ -80,37 +81,33 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         aria-live="polite"
         data-toast-region
         className={cn(
-          "fixed right-4 left-4 sm:left-auto z-[60] flex flex-col gap-2 sm:w-full sm:max-w-sm pointer-events-none",
-          openPanels > 0 ? "bottom-24" : "bottom-4"
+          "pointer-events-none fixed right-4 left-4 z-[60] flex flex-col gap-2.5 sm:left-auto sm:w-full sm:max-w-[384px]",
+          // Sur téléphone, les messages passent au-dessus de la barre du bas.
+          openPanels > 0 ? "bottom-24" : "bottom-4 max-md:mb-[62px]"
         )}
       >
         {toasts.map((t) => (
           <div
             key={t.id}
             role={t.type === "error" ? "alert" : undefined}
-            className={cn(
-              "pointer-events-auto p-4 rounded-2xl border shadow-xl flex items-start gap-3 backdrop-blur-md animate-in slide-in-from-bottom-5 duration-200 bg-card text-foreground",
-              t.type === "success" && "border-accent/40 bg-accent/5",
-              t.type === "error" && "border-destructive/40 bg-destructive/5",
-              t.type === "info" && "border-primary/40 bg-primary/5"
-            )}
+            className="pointer-events-auto flex animate-in items-start gap-3 rounded-2xl bg-popover p-3.5 pr-2.5 text-popover-foreground shadow-lg duration-200 fade-in-0 slide-in-from-bottom-3"
           >
-            {t.type === "success" && <CheckCircle2 className="h-5 w-5 text-accent shrink-0 mt-0.5" />}
-            {t.type === "error" && <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />}
-            {t.type === "info" && <Info className="h-5 w-5 text-primary shrink-0 mt-0.5" />}
+            {t.type === "success" && <IconBubble icon={Check} tone="turquoise" />}
+            {t.type === "error" && <IconBubble icon={X} tone="corail" />}
+            {t.type === "info" && <IconBubble icon={Info} tone="royal" />}
 
-            <div className="flex-1 min-w-0 text-xs">
-              <p className="font-bold tracking-tight text-foreground">{t.title}</p>
-              {t.message && <p className="mt-0.5 text-muted-foreground leading-relaxed">{t.message}</p>}
+            <div className="flex min-h-9 min-w-0 flex-1 flex-col justify-center text-sm">
+              <p className="font-semibold">{t.title}</p>
+              {t.message && <p className="text-pretty text-muted-foreground">{t.message}</p>}
             </div>
 
             <button
               type="button"
               onClick={() => removeToast(t.id)}
-              className="text-muted-foreground hover:text-foreground shrink-0 p-0.5 rounded focus:outline-none cursor-pointer"
+              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-3 focus-visible:outline-ring"
               aria-label="Fermer la notification"
             >
-              <X className="h-4 w-4" />
+              <X className="size-4" aria-hidden="true" />
             </button>
           </div>
         ))}

@@ -28,7 +28,5 @@ export default async function TenantDetailsPage({
     .filter((p) => p.isActive)
     .map((p) => ({ id: p.id, name: p.name, priceXaf: p.priceXaf, billingPeriod: p.billingPeriod, maxUsers: p.maxUsers, maxDevices: p.maxDevices }));
 
-  const activeBreakGlass = grants[0] ? { id: grants[0].id, expiresAt: grants[0].expiresAt } : null;
-
-  return <Tenant360View data={data} plans={plans} activeBreakGlass={activeBreakGlass} />;
+  return <Tenant360View data={data} plans={plans} supportOpen={grants.length > 0} now={Date.now()} />;
 }

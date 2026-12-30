@@ -1,41 +1,19 @@
 @import "../../../../packages/ui/src/styles/theme.css";
 
-/* Animations de navigation fluide desktop-grade pour le Web Hub */
-@keyframes pageEnter {
+/* Fil d'avancement, affiché dès le clic sur un lien et jusqu'à l'arrivée de la page. */
+@keyframes hub-avancement {
   from {
-    opacity: 0;
-    transform: translateY(8px);
+    transform: scaleX(0);
+  }
+  35% {
+    transform: scaleX(0.6);
   }
   to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.animate-page-enter {
-  animation: pageEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  will-change: opacity, transform;
-}
-
-@keyframes navProgressGlow {
-  0% {
-    width: 0%;
-    opacity: 1;
-  }
-  40% {
-    width: 65%;
-    opacity: 1;
-  }
-  80% {
-    width: 90%;
-    opacity: 1;
-  }
-  100% {
-    width: 100%;
-    opacity: 0;
+    transform: scaleX(0.94);
   }
 }
 
 .animate-nav-progress {
-  animation: navProgressGlow 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: left;
+  animation: hub-avancement 3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }

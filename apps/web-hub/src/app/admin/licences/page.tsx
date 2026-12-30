@@ -1,8 +1,8 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { HubPageSkeleton } from "@/components/admin/page-skeleton";
-import { getPlansAndLicences } from "@/lib/kpi/licenceActions";
 import { LicencesManagementView } from "@/components/admin/licences-management-view";
+import { ListPageLoading } from "@/components/admin/page-loading";
+import { getPlansAndLicences } from "@/lib/kpi/licenceActions";
 
 export const metadata: Metadata = {
   title: "Formules et licences",
@@ -18,10 +18,8 @@ async function LicencesLoader() {
 
 export default function AdminLicencesPage() {
   return (
-    <div className="space-y-6">
-      <Suspense fallback={<HubPageSkeleton label="Chargement des formules et licences" cards={4} />}>
-        <LicencesLoader />
-      </Suspense>
-    </div>
+    <Suspense fallback={<ListPageLoading />}>
+      <LicencesLoader />
+    </Suspense>
   );
 }

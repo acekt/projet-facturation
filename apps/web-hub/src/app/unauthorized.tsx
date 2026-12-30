@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Lock, LogIn } from "lucide-react";
+import { LogIn } from "lucide-react";
 import { Button } from "@workspace/ui/components/button";
 import { StateScreen } from "@/components/admin/state-screen";
 
@@ -10,13 +10,12 @@ export default function UnauthorizedPage() {
   return (
     <StateScreen
       full
-      icon={Lock}
-      tone="warning"
+      illustration="badge"
       title="Connexion requise"
       actions={
-        <Button asChild size="sm">
+        <Button asChild>
           <Link href="/login">
-            <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+            <LogIn aria-hidden="true" />
             Se connecter
           </Link>
         </Button>

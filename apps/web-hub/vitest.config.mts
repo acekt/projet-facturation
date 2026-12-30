@@ -7,6 +7,8 @@ export default defineConfig({
   test: {
     environment: "node",
     globals: true,
+    // Le premier chargement d'un écran complet dépasse 5 secondes sur une petite machine (même limite que le poste).
+    testTimeout: 20_000,
   },
   resolve: {
     alias: {

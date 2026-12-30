@@ -7,10 +7,9 @@ import { dbErrorMessage, unexpectedFailure, updateError } from "@/lib/db-error";
 import { requireSuperadmin } from "@/lib/auth/dal";
 import { logHubAudit } from "@/lib/audit";
 import { dayEndIso, localDay } from "@/lib/format";
-import { evaluateAlerts } from "@/lib/kpi/alerts";
+import { ALERT_COLUMNS, byUrgency, evaluateAlerts, toAlert, type AlertItem } from "@/lib/kpi/alerts";
 import { fetchAll, unwrap } from "@/lib/kpi/fetch-all";
-import { licenceState } from "@/lib/kpi/rules";
-import { ANNOUNCEMENT_LEVELS, alertText, type AlertMetadata } from "@/lib/labels";
+import { ANNOUNCEMENT_LEVELS } from "@/lib/labels";
 
 export type AnnouncementState = "live" | "scheduled" | "ended" | "paused";
 
@@ -27,18 +26,6 @@ export interface AnnouncementItem {
   startsAt: string;
   endsAt: string | null;
   createdAt: string;
-}
-
-export interface AlertItem {
-  id: string;
-  title: string;
-  message: string;
-  severity: "info" | "warning" | "critical";
-  status: "open" | "acknowledged" | "resolved";
-  tenantId: string | null;
-  tenantName: string | null;
-  createdAt: string;
-  resolvedAt: string | null;
 }
 
 export interface AnnouncementsAndAlertsData {
@@ -63,34 +50,15 @@ function announcementState(a: { is_active: boolean; starts_at: string | null; en
 const RESOLVED_SHOWN = 200;
 
 /**
- * Mesure à afficher. Une alerte en cours est recalculée à la lecture : « Échéance dans 5 jours », enregistré au
- * déclenchement, restait affiché tel quel des semaines plus tard. Une alerte clôturée garde sa mesure d'origine.
- */
-function currentMeasure(alert: any, now: number): number {
-  const m = (alert.metadata || {}) as AlertMetadata;
-  const recorded = Number(m.current_value ?? NaN);
-  if (alert.status === "resolved") return recorded;
-  if (m.metric_name === "days_before_expiry" && alert.tenants) {
-    const t = alert.tenants;
-    return licenceState({ status: t.status, licenseExpiresAt: t.license_expires_at, trialEndsAt: t.trial_ends_at }, now).daysLeft ?? recorded;
-  }
-  // Tant que l'alerte est en cours, aucune synchronisation n'est arrivée depuis (sinon elle aurait été clôturée).
-  if (m.metric_name === "days_since_last_sync") return recorded + Math.max(0, Math.floor((now - new Date(alert.created_at).getTime()) / 86_400_000));
-  return recorded;
-}
-
-/**
  * Récupère la liste des annonces diffusées et le flux des alertes de supervision.
  */
 export async function getAnnouncementsAndAlerts(): Promise<AnnouncementsAndAlertsData> {
   await requireSuperadmin();
   const supabase = createAdminClient();
 
-  await evaluateAlerts(supabase);
+  await evaluateAlerts();
 
   const now = Date.now();
-  const ALERT_COLUMNS =
-    "id, title, message, severity, status, tenant_id, created_at, resolved_at, metadata, tenants(name, status, license_expires_at, trial_ends_at)";
   const [rawAnnouncements, pendingAlerts, resolvedResult, rawTenants] = await Promise.all([
     fetchAll<any>("annonces", (from, to, count) =>
       supabase
@@ -125,21 +93,11 @@ export async function getAnnouncementsAndAlerts(): Promise<AnnouncementsAndAlert
     createdAt: a.created_at,
   }));
 
-  const toAlert = (alt: any): AlertItem => ({
-    id: alt.id,
-    ...alertText(alt, currentMeasure(alt, now)),
-    severity: alt.severity,
-    status: alt.status,
-    tenantId: alt.tenant_id,
-    tenantName: alt.tenants?.name || null,
-    createdAt: alt.created_at,
-    resolvedAt: alt.resolved_at,
-  });
-  const resolved = (unwrap<any[]>("alertes clôturées", resolvedResult) || []).map(toAlert);
-  const pending = pendingAlerts.map(toAlert);
+  const resolved = (unwrap<any[]>("alertes clôturées", resolvedResult) || []).map((row) => toAlert(row, now));
+  const pending = pendingAlerts.map((row) => toAlert(row, now));
   // Une même alerte ne peut pas être dans les deux lectures : le statut les sépare (sauf changement entre les deux).
   const pendingIds = new Set(pending.map((a) => a.id));
-  const alerts = [...pending, ...resolved.filter((a) => !pendingIds.has(a.id))];
+  const alerts = [...pending.sort(byUrgency), ...resolved.filter((a) => !pendingIds.has(a.id))];
   const open = pending.filter((a) => a.status === "open");
 
   return {

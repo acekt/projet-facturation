@@ -285,10 +285,10 @@ async function fetchAdoptionFunnelDataRaw(): Promise<AdoptionFunnelData> {
   const counts = [1, 2, 3, 4].map((step) => allTenantsHealth.filter((t) => reached(t) >= step).length);
   const rate = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
   const STEPS = [
-    { id: "step_1_created", label: "1. Entreprises inscrites", description: "Entreprises enregistrées dans le Hub" },
-    { id: "step_2_device", label: "2. Premier poste connecté", description: "Application installée et première synchronisation faite" },
-    { id: "step_3_document", label: "3. Première facture ou premier devis", description: "Au moins une facture ou un devis émis (hors brouillons)" },
-    { id: "step_4_payment", label: "4. Premier règlement encaissé", description: "Au moins un règlement enregistré sur une facture émise" },
+    { id: "step_1_created", label: "1. Inscription", description: "Entreprises enregistrées dans le Hub" },
+    { id: "step_2_device", label: "2. Premier poste", description: "Application installée et première synchronisation faite" },
+    { id: "step_3_document", label: "3. Premier document", description: "Au moins une facture ou un devis émis (hors brouillons)" },
+    { id: "step_4_payment", label: "4. Premier règlement", description: "Au moins un règlement enregistré sur une facture émise" },
   ];
   const funnelSteps: FunnelStep[] = STEPS.map((step, i) => {
     const conversionRate = i === 0 ? rate(counts[0], totalTenants) : rate(counts[i], counts[i - 1]);

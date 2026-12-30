@@ -1,9 +1,8 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { HubPageSkeleton } from "@/components/admin/page-skeleton";
-import { getDetailedSyncFleet } from "@/lib/kpi/fleetQueries";
+import { ListPageLoading } from "@/components/admin/page-loading";
 import { SyncFleetView } from "@/components/admin/sync-fleet-view";
-import { Laptop } from "lucide-react";
+import { getDetailedSyncFleet } from "@/lib/kpi/fleetQueries";
 
 export const metadata: Metadata = {
   title: "Postes et synchronisation",
@@ -14,15 +13,13 @@ export const instant = false;
 
 async function SyncFleetLoader() {
   const data = await getDetailedSyncFleet();
-  return <SyncFleetView initialData={data} />;
+  return <SyncFleetView initialData={data} now={Date.now()} />;
 }
 
 export default function AdminSyncPage() {
   return (
-    <div className="space-y-6">
-      <Suspense fallback={<HubPageSkeleton label="Chargement des postes" cards={4} />}>
-        <SyncFleetLoader />
-      </Suspense>
-    </div>
+    <Suspense fallback={<ListPageLoading />}>
+      <SyncFleetLoader />
+    </Suspense>
   );
 }

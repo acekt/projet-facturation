@@ -2,7 +2,7 @@
 
 import { useEffect, useTransition } from "react";
 import Link from "next/link";
-import { AlertOctagon, Home, Loader2, RotateCcw } from "lucide-react";
+import { Loader2, Radar, RotateCcw } from "lucide-react";
 import { Button } from "@workspace/ui/components/button";
 import { StateScreen } from "@/components/admin/state-screen";
 
@@ -21,25 +21,24 @@ export function ErrorScreen({ error, retry, full = false }: { error: unknown; re
     <StateScreen
       full={full}
       role="alert"
-      icon={AlertOctagon}
-      tone="danger"
+      illustration="outils"
       title="Cette page n'a pas pu s'afficher"
       detail={
         digest ? (
-          <p className="p-2.5 rounded-lg bg-muted/50 border border-border text-xs text-muted-foreground">
-            Référence de l&apos;incident : <span className="font-mono font-semibold text-foreground select-all">{digest}</span>
+          <p className="mt-4 rounded-xl bg-surface-sunken px-4 py-3 text-sm text-muted-foreground">
+            Référence de l&apos;incident <span className="font-code font-semibold text-foreground select-all">{digest}</span>
           </p>
         ) : null
       }
       actions={
         <>
-          <Button type="button" size="sm" disabled={pending} onClick={() => startTransition(() => retry())}>
-            {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
+          <Button type="button" disabled={pending} onClick={() => startTransition(() => retry())}>
+            {pending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <RotateCcw aria-hidden="true" />}
             Réessayer
           </Button>
-          <Button asChild size="sm" variant="outline">
+          <Button asChild variant="outline">
             <Link href="/admin">
-              <Home className="h-3.5 w-3.5" aria-hidden="true" />
+              <Radar aria-hidden="true" />
               Centre de contrôle
             </Link>
           </Button>

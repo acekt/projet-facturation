@@ -8,7 +8,7 @@ import { requireSuperadmin } from "@/lib/auth/dal";
 import { logHubAudit } from "@/lib/audit";
 import { formatDate } from "@/lib/format";
 import { fetchAll, unwrap } from "@/lib/kpi/fetch-all";
-import { isOperational, licenceState, monthlyPrice, tenantMonthlyRevenue, type TenantState } from "@/lib/kpi/rules";
+import { isOperational, isToRenew, licenceState, monthlyPrice, tenantMonthlyRevenue, type TenantState } from "@/lib/kpi/rules";
 
 export interface PlanDetail {
   id: string;
@@ -82,8 +82,7 @@ export async function getPlansAndLicences(): Promise<PlansAndLicencesData> {
         byPlan.set(t.plan_id, { subscribers: cur.subscribers + 1, revenue: cur.revenue + revenue });
       }
     }
-    // À surveiller : échéance dans 30 jours ou déjà passée.
-    if (licence.daysLeft !== null && licence.daysLeft <= 30) {
+    if (licence.daysLeft !== null && isToRenew(licence)) {
       expiringLicenses.push({
         tenantId: t.id,
         tenantName: t.name || "Entreprise sans nom",

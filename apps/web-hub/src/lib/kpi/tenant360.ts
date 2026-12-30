@@ -24,6 +24,9 @@ export interface TenantListItem {
   /** Utilisateurs actifs, comme le quota de la formule. */
   usersCount: number;
   devicesCount: number;
+  /** Quotas de la formule ; null sans formule ou sans limite. */
+  maxUsers: number | null;
+  maxDevices: number | null;
   createdAt: string;
 }
 
@@ -108,7 +111,7 @@ async function fetchTenantsListRaw(): Promise<TenantListItem[]> {
     supabase
       .from("tenants")
       .select(
-        "id, name, status, country, license_expires_at, trial_ends_at, created_at, plan_id, plans(name, price_xaf, billing_period), profiles(count), sync_devices(count)",
+        "id, name, status, country, license_expires_at, trial_ends_at, created_at, plan_id, plans(name, price_xaf, billing_period, max_users, max_devices), profiles(count), sync_devices(count)",
         count,
       )
       .eq("profiles.is_active", true)
@@ -128,6 +131,8 @@ async function fetchTenantsListRaw(): Promise<TenantListItem[]> {
     country: t.country || null,
     usersCount: t.profiles?.[0]?.count || 0,
     devicesCount: t.sync_devices?.[0]?.count || 0,
+    maxUsers: t.plans?.max_users ?? null,
+    maxDevices: t.plans?.max_devices ?? null,
     createdAt: t.created_at,
   }));
 }

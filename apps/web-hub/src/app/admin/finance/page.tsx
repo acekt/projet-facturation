@@ -1,8 +1,8 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { HubPageSkeleton } from "@/components/admin/page-skeleton";
-import { getFinancialOverview } from "@/lib/kpi/financeQueries";
 import { FinanceOverviewView } from "@/components/admin/finance-overview-view";
+import { ListPageLoading } from "@/components/admin/page-loading";
+import { getFinancialOverview } from "@/lib/kpi/financeQueries";
 
 export const metadata: Metadata = {
   title: "Finance",
@@ -18,10 +18,8 @@ async function FinanceLoader() {
 
 export default function AdminFinancePage() {
   return (
-    <div className="space-y-6">
-      <Suspense fallback={<HubPageSkeleton label="Chargement de la finance" cards={6} />}>
-        <FinanceLoader />
-      </Suspense>
-    </div>
+    <Suspense fallback={<ListPageLoading />}>
+      <FinanceLoader />
+    </Suspense>
   );
 }

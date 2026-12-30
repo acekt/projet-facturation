@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Building2, Laptop, Loader2, Plus, Search, Send, ShieldCheck, type LucideIcon } from "lucide-react";
+import { BadgePlus, Bell, Building2, FolderLock, Loader2, Megaphone, MonitorX, Plus, Search, type LucideIcon } from "lucide-react";
 import {
   CommandDialog, CommandGroup, CommandInput, CommandItem, CommandList,
 } from "@workspace/ui/components/command";
+import { IconBubble, type Tone } from "@workspace/ui/components/icon-tile";
+import { cn } from "@workspace/ui/lib/utils";
 import { searchTenantsAction, type TenantSearchHit } from "@/app/admin/tenants/actions";
 import { HUB_SECTIONS } from "@/lib/navigation";
 import { matchesSearch } from "@/lib/search";
@@ -15,6 +17,7 @@ interface PaletteItem {
   description: string;
   href: string;
   icon: LucideIcon;
+  tone?: Tone;
 }
 
 const GROUPS: Array<{ heading: string; items: PaletteItem[] }> = [
@@ -22,34 +25,43 @@ const GROUPS: Array<{ heading: string; items: PaletteItem[] }> = [
   {
     heading: "Actions",
     items: [
-      { title: "Créer une entreprise", description: "Nouvelle entreprise cliente ou à l'essai", href: "/admin/tenants?new=1", icon: Plus },
-      { title: "Diffuser une annonce", description: "Message affiché sur les postes", href: "/admin/announcements?new=1", icon: Send },
-      { title: "Créer une formule", description: "Prix, périodicité et quotas", href: "/admin/licences?new=1", icon: Plus },
+      { title: "Ajouter une entreprise", description: "Nouvelle entreprise cliente ou à l'essai", href: "/admin/tenants?new=1", icon: Plus, tone: "turquoise" },
+      { title: "Diffuser une annonce", description: "Message affiché sur les postes", href: "/admin/announcements?new=1", icon: Megaphone, tone: "violet" },
+      { title: "Créer une formule", description: "Prix, périodicité et quotas", href: "/admin/licences?new=1", icon: BadgePlus, tone: "turquoise" },
     ],
   },
   {
     heading: "À surveiller",
     items: [
-      { title: "Alertes ouvertes", description: "Alertes de supervision à traiter", href: "/admin/announcements?tab=alerts", icon: AlertTriangle },
-      { title: "Postes en erreur", description: "Dernière synchronisation échouée", href: "/admin/sync?status=error", icon: Laptop },
-      { title: "Accès support (bris de glace)", description: "Accès ouverts et documents consultés", href: "/admin/security?filter=support", icon: ShieldCheck },
+      { title: "Alertes ouvertes", description: "Alertes de supervision à traiter", href: "/admin/announcements?tab=alerts", icon: Bell, tone: "corail" },
+      { title: "Postes en erreur", description: "Dernière synchronisation échouée", href: "/admin/sync?status=error", icon: MonitorX, tone: "corail" },
+      { title: "Accès support (bris de glace)", description: "Accès ouverts et documents consultés", href: "/admin/security?filter=support", icon: FolderLock, tone: "ambre" },
     ],
   },
 ];
 
-export function CommandPaletteTrigger({ onClick }: { onClick: () => void }) {
+export function CommandPaletteTrigger({ onClick, onPhoto = false, className }: { onClick: () => void; onPhoto?: boolean; className?: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="w-full max-w-md flex items-center justify-between gap-3 bg-secondary/60 hover:bg-secondary border border-border hover:border-primary/40 rounded-xl pl-3 pr-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground transition-all group focus:outline-none focus-visible:ring-2 focus-visible:ring-ring shadow-sm cursor-pointer"
-      aria-label="Rechercher dans le Hub (Ctrl+K)"
+      aria-label="Rechercher une entreprise ou une page (Ctrl+K)"
+      className={cn(
+        "flex h-11 min-w-0 max-w-[430px] flex-[99_1_0%] cursor-pointer items-center gap-2.5 rounded-lg pr-2 pl-3.5 text-left text-sm transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring",
+        onPhoto ? "glass glass-hover" : "border border-border bg-card text-muted-foreground shadow-xs hover:border-input hover:bg-surface-hover",
+        className,
+      )}
     >
-      <span className="flex items-center gap-2.5 min-w-0">
-        <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground group-hover:text-primary transition-colors" aria-hidden="true" />
-        <span className="truncate">Rechercher une entreprise, une page…</span>
-      </span>
-      <kbd className="hidden sm:inline-flex shrink-0 px-1.5 py-0.5 rounded bg-muted border border-border text-[10px] font-mono">Ctrl K</kbd>
+      <Search className="size-[18px] shrink-0" aria-hidden="true" />
+      <span className={cn("min-w-0 flex-1 truncate", onPhoto && "text-[#e4ecff]")}>Une entreprise, une page</span>
+      <kbd
+        className={cn(
+          "shrink-0 rounded-[7px] px-2 py-1 font-sans text-xs font-semibold @max-[620px]/barre:hidden",
+          onPhoto ? "bg-white/18 text-white" : "bg-surface-sunken text-muted-foreground",
+        )}
+      >
+        Ctrl K
+      </kbd>
     </button>
   );
 }
@@ -133,12 +145,10 @@ export function CommandPalette({ isOpen: controlledOpen, onClose, onOpen }: Comm
   };
 
   const row = (key: string, item: PaletteItem) => (
-    <CommandItem key={key} value={key} onSelect={() => go(item.href)} className="gap-3 cursor-pointer">
-      <item.icon className="text-primary" aria-hidden="true" />
-      <span className="min-w-0">
-        <span className="block text-sm font-medium text-foreground truncate">{item.title}</span>
-        <span className="block text-xs text-muted-foreground truncate">{item.description}</span>
-      </span>
+    <CommandItem key={key} value={key} onSelect={() => go(item.href)} className="cursor-pointer gap-3">
+      <IconBubble icon={item.icon} tone={item.tone ?? "royal"} className="size-8 [&_svg]:size-4" />
+      <span className="truncate font-semibold text-foreground">{item.title}</span>
+      <span className="ml-auto max-w-[55%] shrink-0 truncate pl-3 text-xs text-muted-foreground max-sm:hidden">{item.description}</span>
     </CommandItem>
   );
 
@@ -153,7 +163,7 @@ export function CommandPalette({ isOpen: controlledOpen, onClose, onOpen }: Comm
       shouldFilter={false}
       className="sm:max-w-xl"
     >
-      <CommandInput value={query} onValueChange={setQuery} placeholder="Nom d'une entreprise, rubrique, action…" />
+      <CommandInput value={query} onValueChange={setQuery} placeholder="Nom d'une entreprise, rubrique ou action" />
       <CommandList className="max-h-[60vh]">
         {tenants.length > 0 && (
           <CommandGroup heading="Entreprises">
@@ -161,13 +171,13 @@ export function CommandPalette({ isOpen: controlledOpen, onClose, onOpen }: Comm
           </CommandGroup>
         )}
         {searching && (
-          <p role="status" className="flex items-center gap-2 px-4 py-3 text-xs text-muted-foreground">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          <p role="status" className="flex items-center gap-2.5 px-4 py-3 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
             Recherche des entreprises…
           </p>
         )}
         {searchFailed && (
-          <p role="alert" className="px-4 py-3 text-xs text-destructive">La recherche des entreprises a échoué. Réessayez dans un instant.</p>
+          <p role="alert" className="px-4 py-3 text-sm text-destructive">La recherche des entreprises a échoué. Réessayez dans un instant.</p>
         )}
         {groups.map((g) => (
           <CommandGroup key={g.heading} heading={g.heading}>
@@ -175,7 +185,7 @@ export function CommandPalette({ isOpen: controlledOpen, onClose, onOpen }: Comm
           </CommandGroup>
         ))}
         {nothing && !searchFailed && (
-          <p role="status" className="px-4 py-8 text-center text-sm text-muted-foreground">Aucun résultat pour « {query.trim()} ».</p>
+          <p role="status" className="px-4 py-8 text-center text-sm text-muted-foreground">Aucun résultat pour «&nbsp;{query.trim()}&nbsp;».</p>
         )}
       </CommandList>
     </CommandDialog>

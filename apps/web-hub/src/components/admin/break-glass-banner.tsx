@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ShieldAlert, Loader2 } from "lucide-react";
 import { Button } from "@workspace/ui/components/button";
+import { NoticeBar } from "@workspace/ui/components/notice-bar";
 import { revokeBreakGlassAction } from "@/app/admin/tenants/actions";
 import { useToast } from "@/components/admin/toast-context";
 import { formatTime } from "@/lib/format";
@@ -18,14 +19,14 @@ export interface BreakGlassBannerGrant {
 
 function remaining(expiresAt: string, now: number): string {
   const ms = new Date(expiresAt).getTime() - now;
-  if (ms <= 0) return "expiré";
+  if (ms <= 0) return "0 min";
   const minutes = Math.max(1, Math.round(ms / 60_000));
   return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}` : `${minutes} min`;
 }
 
 /**
  * Bandeau persistant (ADR-0105) : tant qu'un accès « bris de glace » est ouvert, il reste visible sur toutes
- * les pages du Hub, avec le temps restant, un lien vers les documents et la fermeture immédiate.
+ * les pages du Hub, sous la barre du haut, avec le temps restant, un lien vers les documents et la fermeture immédiate.
  */
 export function BreakGlassBanner({ grants }: { grants: BreakGlassBannerGrant[] }) {
   const router = useRouter();
@@ -54,7 +55,7 @@ export function BreakGlassBanner({ grants }: { grants: BreakGlassBannerGrant[] }
     startTransition(async () => {
       try {
         const res = await revokeBreakGlassAction({ tenantId: grant.tenantId, grantId: grant.id });
-        if (res.success) success("Accès support fermé", `Les documents de « ${grant.tenantName || "l'entreprise"} » ne sont plus consultables.`);
+        if (res.success) success("Accès support fermé", `Les documents de «\u00a0${grant.tenantName || "l'entreprise"}\u00a0» ne sont plus consultables.`);
         else showError("Accès toujours ouvert", res.error || "La fermeture de l'accès a échoué.");
       } catch {
         // Hub injoignable : l'accès reste ouvert, il ne faut pas laisser croire le contraire.
@@ -67,39 +68,28 @@ export function BreakGlassBanner({ grants }: { grants: BreakGlassBannerGrant[] }
   };
 
   return (
-    <div role="region" aria-label="Accès support en cours" className="mb-6 space-y-2">
+    <div role="region" aria-label="Accès support en cours" className="shrink-0">
       {live.map((g) => (
-        <div
-          key={g.id}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-300"
-        >
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>
-              <strong>Accès support ouvert</strong> sur « {g.tenantName || "entreprise"} » : lecture seule, chaque consultation est
-              inscrite au journal d&apos;audit. Temps restant : <strong>{remaining(g.expiresAt, now)}</strong> (jusqu&apos;à{" "}
-              {formatTime(g.expiresAt)}).
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            {pathname !== `/admin/tenants/${g.tenantId}/support` && (
-              <Button asChild size="sm" variant="outline" className="h-7 text-[11px]">
-                <Link href={`/admin/tenants/${g.tenantId}/support`}>Consulter les documents</Link>
+        <NoticeBar key={g.id} tone="warning" icon={ShieldAlert}>
+          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5">
+            <p className="min-w-0 flex-1 basis-[300px] text-pretty">
+              <strong className="font-bold">Accès support ouvert</strong> sur «&nbsp;{g.tenantName || "entreprise"}&nbsp;», en lecture seule. Encore{" "}
+              <strong className="font-bold">{remaining(g.expiresAt, now)}</strong>, jusqu&apos;à {formatTime(g.expiresAt)}. Chaque consultation
+              est inscrite au journal d&apos;audit.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {pathname !== `/admin/tenants/${g.tenantId}/support` && (
+                <Button asChild size="sm" variant="white">
+                  <Link href={`/admin/tenants/${g.tenantId}/support`}>Consulter les documents</Link>
+                </Button>
+              )}
+              <Button type="button" size="sm" variant="white" disabled={pending} onClick={() => close(g)}>
+                {pending && closingId === g.id ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+                Fermer l&apos;accès
               </Button>
-            )}
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 text-[11px]"
-              disabled={pending}
-              onClick={() => close(g)}
-            >
-              {pending && closingId === g.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" aria-hidden="true" /> : null}
-              Fermer l&apos;accès
-            </Button>
+            </div>
           </div>
-        </div>
+        </NoticeBar>
       ))}
     </div>
   );

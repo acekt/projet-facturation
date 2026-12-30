@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { HubPageSkeleton } from "@/components/admin/page-skeleton";
+import { ListPageLoading } from "@/components/admin/page-loading";
 import { TenantsTable } from "@/components/admin/tenants-table";
 import { TRIAL_PLAN_CODE } from "@/lib/constants";
 import { getPlansAndLicences } from "@/lib/kpi/licenceActions";
@@ -8,7 +8,7 @@ import { getTenantsList } from "@/lib/kpi/tenant360";
 
 export const metadata: Metadata = {
   title: "Entreprises",
-  description: "Entreprises clientes de Facturier : statut, échéance, formule, postes et utilisateurs.",
+  description: "Entreprises clientes de Facturier\u00a0: état, échéance, formule, postes et utilisateurs.",
 };
 
 export const instant = false;
@@ -22,7 +22,7 @@ async function TenantsLoader() {
 
 export default function AdminTenantsPage() {
   return (
-    <Suspense fallback={<HubPageSkeleton label="Chargement des entreprises" />}>
+    <Suspense fallback={<ListPageLoading />}>
       <TenantsLoader />
     </Suspense>
   );

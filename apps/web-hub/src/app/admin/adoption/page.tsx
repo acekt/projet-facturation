@@ -1,8 +1,8 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { HubPageSkeleton } from "@/components/admin/page-skeleton";
-import { getAdoptionFunnelData } from "@/lib/kpi/adoptionQueries";
 import { AdoptionFunnelView } from "@/components/admin/adoption-funnel-view";
+import { ListPageLoading } from "@/components/admin/page-loading";
+import { getAdoptionFunnelData } from "@/lib/kpi/adoptionQueries";
 
 export const metadata: Metadata = {
   title: "Adoption",
@@ -13,15 +13,13 @@ export const instant = false;
 
 async function AdoptionLoader() {
   const data = await getAdoptionFunnelData();
-  return <AdoptionFunnelView initialData={data} />;
+  return <AdoptionFunnelView initialData={data} now={Date.now()} />;
 }
 
 export default function AdminAdoptionPage() {
   return (
-    <div className="space-y-6">
-      <Suspense fallback={<HubPageSkeleton label="Chargement de l'adoption" cards={4} />}>
-        <AdoptionLoader />
-      </Suspense>
-    </div>
+    <Suspense fallback={<ListPageLoading />}>
+      <AdoptionLoader />
+    </Suspense>
   );
 }

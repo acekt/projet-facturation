@@ -2,9 +2,9 @@
 
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2 } from "lucide-react";
+import { Loader2, LogIn } from "lucide-react";
 import { Button } from "@workspace/ui/components/button";
-import { AuthError } from "@/components/auth/auth-screen";
+import { AUTH_SUBMIT_CLASS, AuthError } from "@/components/auth/auth-screen";
 import { TotpCodeField } from "@/components/auth/totp-code-field";
 import { authErrorMessage, isServiceFailure } from "@/lib/auth/auth-errors";
 import { createClient } from "@/utils/supabase/client";
@@ -102,7 +102,7 @@ export function MfaVerifyForm() {
 
   if (status === "loading") {
     return (
-      <div role="status" className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
+      <div role="status" className="flex items-center justify-center gap-2.5 py-8 text-sm text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
         Chargement…
       </div>
@@ -131,7 +131,7 @@ export function MfaVerifyForm() {
 
   const busy = status === "checking" || status === "done";
   return (
-    <form onSubmit={verify} className="space-y-4">
+    <form onSubmit={verify} className="space-y-[18px]">
       <TotpCodeField
         id="totp-code"
         label="Code à 6 chiffres"
@@ -143,9 +143,9 @@ export function MfaVerifyForm() {
         autoFocus
       />
       {error && <AuthError id="totp-error">{error}</AuthError>}
-      <Button type="submit" disabled={busy || code.length < 6 || cooldownSeconds > 0} aria-busy={busy} className="w-full h-10">
-        {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-        {cooldownSeconds > 0 ? `Patientez ${cooldownSeconds} s` : status === "done" ? "Ouverture du Hub…" : status === "checking" ? "Vérification…" : "Valider"}
+      <Button type="submit" disabled={busy || code.length < 6 || cooldownSeconds > 0} aria-busy={busy} size="lg" className={AUTH_SUBMIT_CLASS}>
+        {busy ? <Loader2 className="size-5 animate-spin" aria-hidden="true" /> : <LogIn className="size-5" aria-hidden="true" />}
+        {cooldownSeconds > 0 ? `Patientez ${cooldownSeconds} s` : status === "done" ? "Ouverture du Hub…" : status === "checking" ? "Vérification…" : "Ouvrir le Hub"}
       </Button>
     </form>
   );

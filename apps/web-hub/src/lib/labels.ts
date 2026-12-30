@@ -1,25 +1,18 @@
+import type { Tone } from "@workspace/ui/components/icon-tile";
 import { BILLING_PERIOD_LABELS, formatDateTime, formatNumber, plural } from "@/lib/format";
 import type { LicenceState, TenantState } from "@/lib/kpi/rules";
 
-/** Vocabulaire unique du Hub (ADR-0106) : une même notion a le même mot sur tous les écrans, l'export et la recherche. */
-
-export type Tone = "success" | "info" | "warning" | "danger" | "neutral";
-
-/** Couleurs lisibles en thème clair et sombre (contraste vérifié), partagées par tous les badges. */
-export const TONE_CLASSES: Record<Tone, string> = {
-  success: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30",
-  info: "bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/30",
-  warning: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30",
-  danger: "bg-red-500/10 text-red-700 dark:text-red-400 border-red-500/30",
-  neutral: "bg-muted text-muted-foreground border-border",
-};
+/**
+ * Vocabulaire unique du Hub (ADR-0106) : une même notion a le même mot et la même couleur sur tous les écrans, l'export et
+ * la recherche. Le sens des couleurs est celui du poste (ADR-0109).
+ */
 
 export const TENANT_STATE: Record<TenantState, { label: string; plural: string; tone: Tone }> = {
-  active: { label: "Active", plural: "Actives", tone: "success" },
-  trial: { label: "À l'essai", plural: "À l'essai", tone: "info" },
-  grace: { label: "Période de grâce", plural: "En période de grâce", tone: "warning" },
-  expired: { label: "Expirée", plural: "Expirées", tone: "danger" },
-  suspended: { label: "Suspendue", plural: "Suspendues", tone: "danger" },
+  active: { label: "Active", plural: "Actives", tone: "turquoise" },
+  trial: { label: "À l'essai", plural: "À l'essai", tone: "royal" },
+  grace: { label: "Période de grâce", plural: "En période de grâce", tone: "ambre" },
+  expired: { label: "Expirée", plural: "Expirées", tone: "corail" },
+  suspended: { label: "Suspendue", plural: "Suspendues", tone: "neutre" },
 };
 
 export function deadlineText({ daysLeft, state }: Pick<LicenceState, "daysLeft" | "state">): string {
@@ -88,7 +81,7 @@ export function auditAction(action: string | null | undefined): { label: string;
 
 const DETAIL_LABELS: Record<string, string> = {
   name: "Nom", country: "Pays", planId: "Formule (identifiant)", trial: "À l'essai", licenceDays: "Durée (jours)",
-  previousStatus: "Statut avant", newStatus: "Statut après", previousPlanId: "Formule avant (identifiant)", newPlanId: "Formule après (identifiant)",
+  previousStatus: "État avant", newStatus: "État après", previousPlanId: "Formule avant (identifiant)", newPlanId: "Formule après (identifiant)",
   trialConverted: "Passage d'essai à cliente", daysAdded: "Jours ajoutés", previousExpiry: "Échéance avant", newExpiry: "Échéance après",
   reactivated: "Remise en service", deviceId: "Poste (identifiant)", code: "Code", priceXaf: "Prix (FCFA)", billingPeriod: "Périodicité",
   maxUsers: "Utilisateurs autorisés", maxDevices: "Postes autorisés", title: "Titre", level: "Niveau", targetTenantId: "Entreprise visée (identifiant)",
@@ -105,42 +98,56 @@ const DETAIL_VALUES: Record<string, (value: string) => string | undefined> = {
   billingPeriod: (v) => BILLING_PERIOD_LABELS[v],
   level: (v) => ANNOUNCEMENT_LEVELS[v]?.label,
 };
+const NO_VALUE = "Non renseigné";
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+const DETAIL_ORDER = Object.keys(DETAIL_LABELS);
+const detailRank = (key: string) => (key in DETAIL_LABELS ? DETAIL_ORDER.indexOf(key) : DETAIL_ORDER.length);
 
 /** Détails enregistrés avec une action du journal ; une clé inconnue garde son nom. */
 export const auditDetailLabel = (key: string): string => DETAIL_LABELS[key] ?? key;
 
+/**
+ * Lignes du détail d'une action, sans l'adresse ni le navigateur, qui ont déjà la leur. La base rend les clés par longueur :
+ * la nouvelle valeur s'affichait avant l'ancienne.
+ */
+export const auditDetailRows = (metadata: Record<string, unknown> | null | undefined): Array<[string, string]> =>
+  Object.entries(metadata ?? {})
+    .filter(([key]) => key !== "ipAddress" && key !== "userAgent")
+    .sort(([a], [b]) => detailRank(a) - detailRank(b))
+    .map(([key, value]) => [auditDetailLabel(key), auditDetailValue(key, value)]);
+
 export function auditDetailValue(key: string, value: unknown): string {
-  if (value === null || value === undefined || value === "") return "—";
+  if (value === null || value === undefined || value === "") return NO_VALUE;
   if (typeof value === "boolean") return value ? "Oui" : "Non";
   if (typeof value === "number") return formatNumber(value);
-  if (Array.isArray(value)) return value.map((v) => auditDetailValue(key, v)).join(", ") || "—";
+  if (Array.isArray(value)) return value.map((v) => auditDetailValue(key, v)).join(", ") || NO_VALUE;
   if (typeof value !== "string") return JSON.stringify(value);
   return DETAIL_VALUES[key]?.(value) ?? (ISO_DATE.test(value) ? formatDateTime(value) : value);
 }
 
 export const SEVERITY: Record<string, { label: string; tone: Tone }> = {
-  critical: { label: "Critique", tone: "danger" },
-  warning: { label: "Avertissement", tone: "warning" },
-  info: { label: "Information", tone: "info" },
+  critical: { label: "Critique", tone: "corail" },
+  warning: { label: "Avertissement", tone: "ambre" },
+  info: { label: "Information", tone: "royal" },
 };
 export const ANNOUNCEMENT_LEVELS: Record<string, { label: string; tone: Tone }> = {
-  info: { label: "Information", tone: "info" },
-  warning: { label: "Avertissement", tone: "warning" },
-  maintenance: { label: "Maintenance", tone: "neutral" },
-  critical: { label: "Critique", tone: "danger" },
+  info: { label: "Information", tone: "royal" },
+  warning: { label: "Avertissement", tone: "ambre" },
+  maintenance: { label: "Maintenance", tone: "neutre" },
+  critical: { label: "Critique", tone: "corail" },
 };
 export const ALERT_STATUS: Record<string, { label: string; tone: Tone }> = {
-  open: { label: "Ouverte", tone: "danger" },
-  acknowledged: { label: "Prise en charge", tone: "warning" },
-  resolved: { label: "Clôturée", tone: "success" },
+  open: { label: "Ouverte", tone: "corail" },
+  acknowledged: { label: "Prise en charge", tone: "ambre" },
+  resolved: { label: "Clôturée", tone: "turquoise" },
 };
 
 /** État d'un poste : dernière synchronisation réussie, en erreur, ou jamais faite. */
 export const DEVICE_STATUS: Record<string, { label: string; tone: Tone }> = {
-  success: { label: "Synchronisé", tone: "success" },
-  error: { label: "En erreur", tone: "danger" },
-  pending: { label: "En attente", tone: "neutral" },
+  success: { label: "Synchronisé", tone: "turquoise" },
+  error: { label: "En erreur", tone: "corail" },
+  pending: { label: "En attente", tone: "neutre" },
 };
 
 /** Statuts des documents consultés par le support : mêmes mots que sur le poste. */
@@ -186,10 +193,10 @@ export function alertText(
 
 /** Score de santé d'une entreprise (0 à 100). */
 export const HEALTH: Record<"champion" | "stable" | "watch" | "churn_risk", { label: string; plural: string; range: string; tone: Tone }> = {
-  champion: { label: "Très active", plural: "Très actives", range: "80 à 100", tone: "success" },
-  stable: { label: "Stable", plural: "Stables", range: "60 à 79", tone: "info" },
-  watch: { label: "À surveiller", plural: "À surveiller", range: "40 à 59", tone: "warning" },
-  churn_risk: { label: "À risque", plural: "À risque", range: "moins de 40", tone: "danger" },
+  champion: { label: "Très active", plural: "Très actives", range: "80 à 100", tone: "turquoise" },
+  stable: { label: "Stable", plural: "Stables", range: "60 à 79", tone: "royal" },
+  watch: { label: "À surveiller", plural: "À surveiller", range: "40 à 59", tone: "ambre" },
+  churn_risk: { label: "À risque", plural: "À risque", range: "moins de 40", tone: "corail" },
 };
 
 /** Ancienneté du dernier signe de vie d'un poste. */

@@ -1,29 +1,19 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { ThemeProvider } from "@/components/theme-provider";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+// Figtree embarquée (ADR-0109), la même que sur le poste : la compilation ne dépend plus de Google Fonts.
+const figtree = localFont({
+  src: "../../../../packages/ui/src/fonts/figtree-latin-wght-normal.woff2",
+  variable: "--font-figtree",
+  weight: "300 900",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
   title: { default: "Facturier Hub", template: "%s | Facturier Hub" },
-  description: "Super-administration de Facturier : entreprises clientes, licences, postes et alertes.",
-  icons: {
-    icon: [
-      { url: "/favicon.ico", sizes: "any" },
-      { url: "/logo.png", type: "image/png" },
-    ],
-    shortcut: "/favicon.ico",
-    apple: "/logo.png",
-  },
+  description: "Super-administration de Facturier\u00a0: entreprises clientes, licences, postes et alertes.",
 };
 
 export default function RootLayout({
@@ -35,7 +25,7 @@ export default function RootLayout({
     <html
       lang="fr"
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${figtree.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-background text-foreground antialiased selection:bg-primary/20 selection:text-primary transition-colors duration-200">
         <ThemeProvider

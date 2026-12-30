@@ -23,6 +23,12 @@ export interface LicenceState {
   daysLeft: number | null;
 }
 
+/**
+ * Jours restants : l'écart entre deux dates du calendrier, celui que l'on compte en lisant la date affichée à côté.
+ * Compté à l'heure près, deux essais finissant le même jour affichaient « dans 4 jours » et « dans 5 jours ».
+ */
+const calendarDays = (from: number, to: number) => Math.round((Date.parse(localDay(to)) - Date.parse(localDay(from))) / DAY_MS);
+
 export function licenceState(
   tenant: { status?: string | null; licenseExpiresAt?: string | null; trialEndsAt?: string | null },
   now: number = Date.now(),
@@ -30,13 +36,19 @@ export function licenceState(
   const status = (tenant.status || "active").toLowerCase() as TenantStatus;
   const deadline = tenant.licenseExpiresAt || (status === "trial" ? tenant.trialEndsAt : null) || null;
   const ms = deadline ? new Date(deadline).getTime() : NaN;
-  const daysLeft = Number.isFinite(ms) ? Math.ceil((ms - now) / DAY_MS) || 0 : null;
+  const daysLeft = Number.isFinite(ms) ? calendarDays(now, ms) : null;
   if (status === "suspended" || status === "expired") return { state: status, deadline, daysLeft };
   if (daysLeft !== null && ms < now) {
-    return { state: Math.abs(daysLeft) <= GRACE_PERIOD_DAYS ? "grace" : "expired", deadline, daysLeft };
+    // Les jours de grâce, eux, se comptent à l'heure près, comme sur le poste.
+    const elapsed = Math.abs(Math.ceil((ms - now) / DAY_MS));
+    return { state: elapsed <= GRACE_PERIOD_DAYS ? "grace" : "expired", deadline, daysLeft };
   }
   return { state: status, deadline, daysLeft };
 }
+
+/** Échéance à préparer : dans 30 jours au plus, ou déjà passée. L'accueil et la page des licences comptent les mêmes. */
+export const RENEWAL_WINDOW_DAYS = 30;
+export const isToRenew = ({ daysLeft }: Pick<LicenceState, "daysLeft">) => daysLeft !== null && daysLeft <= RENEWAL_WINDOW_DAYS;
 
 /** Une entreprise qui peut encore émettre des documents. */
 export const isOperational = (state: TenantState) => state === "active" || state === "trial" || state === "grace";
