@@ -55,6 +55,19 @@ Contraintes :
 - **Mouvement** : court, en réponse à un geste, et retiré quand le système demande moins d'animations.
 - **Derrière une feuille A4** : un gris doux, sombre la nuit (`--fond-feuille`), le même en plein écran, à côté des listes, dans les éditeurs, l'envoi et les paramètres. Il remplace le bleu vif du départ, retiré le 30/12 à la demande de l'utilisateur. Les aperçus sans feuille (client, article, compte) gardent la scène bleue.
 
+### Tailles
+
+Le 30/12, l'application a été jugée trop zoomée. Mesure : les planches acceptées étaient dessinées pour 1440 × 900, alors qu'un écran 1920 × 1080 réglé à 125 % dans Windows n'en offre que 1280 × 816 à la fenêtre du poste. Le texte faisait en moyenne 15 px (13 avant la refonte), les boutons 44 px (36 avant), avec 10 à 13 tailles de texte par écran, et la liste des factures montrait 5 lignes au lieu de 8.
+
+- **Un pas** : `--spacing` vaut 3,6 px au lieu de 4. Marges, hauteurs et icônes s'écrivent en pas (`w-90`, `--spacing(30)`), jamais en pixels, sauf les traits de 3 px et moins.
+- **Une échelle de textes** : 11, 12, 13, 14, 16, 18, 20, 24, 30 et 36 px. 11 pour un compteur, 12 pour une précision, 13 pour le texte, 14 pour ce qui se lit d'abord. Les rares titres qui suivent la largeur de leur carte restent entre deux bornes. Un texte sans taille précisée fait 13 px : trente textes du tableau de bord prenaient les 16 px du navigateur.
+- **Une hauteur de commande** (`--commande`, 36 px) pour les boutons, champs, listes, onglets, choix groupés et en-têtes de tableau. 32 px dans une carte serrée, 40 px pour le bouton final d'une fenêtre.
+- **Lignes de liste** : 48 px, toutes égales, même quand une précision (« Reste… », « Valable encore… ») passe sous l'état.
+- **Seuils d'affichage** réduits dans la même proportion : le contenu étant plus petit, chaque disposition tient dans une fenêtre 10 % plus étroite.
+- **Téléphone** (moins de 480 px, Hub) : pas de 4 px, commandes de 44 px et textes un cran au-dessus, car on touche du doigt.
+- **Feuille A4** : elle garde son pas de 4 px et ses propres textes. Les documents imprimés et les PDF ne changent pas.
+- **Fenêtre du poste** : elle s'ouvre à la taille des planches, 1440 × 900, sans dépasser la place libre de l'écran (`main/window-size.js`). Elle s'ouvrait à 1280 × 820, plus haute que cette place sur un écran 1920 × 1080 à 125 %.
+
 ### Bulles et fenêtres
 
 - Une bulle s'ouvre au clic, porte une seule idée, se ferme avec Échap ou un clic dehors, et rend le curseur au bouton d'origine.
@@ -66,7 +79,7 @@ Contraintes :
 ### Listes et fiches
 
 - Une liste montre d'abord ses filtres principaux avec leur nombre, puis autant de lignes que la fenêtre en tient. Une ligne a un seul arrêt au clavier ; les flèches passent de l'une à l'autre.
-- Au-delà de 940 px, un aperçu montre l'élément choisi avec ses actions. En dessous, la ligne ouvre la fiche.
+- Au-delà de 850 px, un aperçu montre l'élément choisi avec ses actions. En dessous, la ligne ouvre la fiche.
 - La fiche d'un client est une page, avec ses documents, ses délais de paiement et son histoire.
 
 ### Éditeurs
@@ -136,6 +149,7 @@ Relance rédigée par l'assistant, ton du message, commande fournisseur depuis l
 
 - Garder la barre de titre de Windows : le menu et la photo s'arrêtaient sous une bande blanche. Les boutons de la fenêtre restent ceux de Windows, dessinés par-dessus la page.
 - Une police chargée depuis Internet : le poste doit s'ouvrir sans réseau.
+- Réduire toute l'interface avec le zoom d'Electron ou `zoom` en CSS : aussi rapide, mais les textes tombaient entre deux pixels, les documents auraient changé avec le reste, et les 13 tailles seraient restées.
 - Une bulle pour les confirmations : un clic dehors la ferme, ce qui convient mal à une action définitive.
 - Changer aussi les documents imprimés : refusé, voir Contexte.
 
@@ -144,7 +158,7 @@ Relance rédigée par l'assistant, ton du message, commande fournisseur depuis l
 - Risk: une photo illisible sous le texte selon l'heure du jour.
 - Mitigation: un voile sombre fixe sous le texte ; contraste mesuré sur les trois photos.
 - Risk: des fenêtres trop hautes sur un petit écran (900 × 600).
-- Mitigation: tailles réduites sous 720 px de haut ; le contenu défile, les boutons restent visibles.
+- Mitigation: tailles réduites sous 650 px de haut ; le contenu défile, les boutons restent visibles.
 - Risk: les anciens scénarios Playwright (`tests/e2e`) ne correspondent plus aux écrans.
 - Mitigation: ils ne correspondaient déjà plus avant la refonte et aucune action GitHub ne les lance. Les parcours sont couverts par les tests unitaires et de composants.
 - Risk: sur une machine lente, le premier import d'un écran dépasse les 5 secondes par défaut de Vitest.
@@ -153,7 +167,7 @@ Relance rédigée par l'assistant, ton du message, commande fournisseur depuis l
 ## Verification
 
 - Command: `npm run typecheck`, `npx vitest run` et construction de production des deux applications ; `npm run quality:decisions`.
-- Test: le 30/12, 136 fichiers et 1 231 tests réussis sur le poste, 18 fichiers et 186 tests dans le Hub. Nouveaux fichiers : `refonte-*-2026-12-30`, `feuille-couleurs-2026-12-30`, `code-double-facteur-2026-12-30`, `contour-clavier` et `frontiere-serveur-client`. Ajouté ensuite : `fond-feuille-2026-12-30`, pour le gris derrière les feuilles.
+- Test: le 30/12, 136 fichiers et 1 231 tests réussis sur le poste, 18 fichiers et 186 tests dans le Hub. Nouveaux fichiers : `refonte-*-2026-12-30`, `feuille-couleurs-2026-12-30`, `code-double-facteur-2026-12-30`, `contour-clavier` et `frontiere-serveur-client`. Ajoutés ensuite : `fond-feuille-2026-12-30`, pour le gris derrière les feuilles, et `densite-2026-12-30` dans les deux applications : il refuse toute taille écrite en pixels et contrôle l'échelle, la hauteur des commandes et ce que la feuille A4 garde pour elle. Après le réglage des tailles : 141 fichiers et 1 324 tests réussis sur le poste, 19 fichiers et 187 tests dans le Hub ; les six modèles imprimés dans sept cas (42 PDF) sont identiques au pixel près à ceux d'avant.
 - Hors du lot habituel : `tests/integration/QuoteService.test.ts` et `quote-service.test.ts` échouent (6 tests, données sans organisation). Ces fichiers et le service testé n'ont pas changé depuis la 1.1.0.
 - Manual check:
   - Écrans : chaque page des deux applications sur des données fictives, en clair et en sombre ; poste de 900 × 600 à 1920 × 1080, avec un administrateur et un opérateur ; Hub aussi sur téléphone (390 px).
