@@ -44,8 +44,8 @@ export function AboutCard() {
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-x-6 gap-y-0.5 py-2.5 @min-[560px]/section:flex-row">
-      <dt className="w-[170px] shrink-0 text-muted-foreground">{label}</dt>
+    <div className="flex flex-col gap-x-6 gap-y-0.5 py-2.5 @min-[500px]/section:flex-row">
+      <dt className="w-42.5 shrink-0 text-muted-foreground">{label}</dt>
       <dd className="min-w-0 font-medium text-foreground">{children}</dd>
     </div>
   )

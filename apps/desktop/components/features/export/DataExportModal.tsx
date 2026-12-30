@@ -138,7 +138,7 @@ export function DataExportModal({ open, onOpenChange, ...preset }: DataExportMod
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* Le contenu est démonté à la fermeture : il repart à chaque fois des filtres de la page et de données fraîches. */}
-      <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[640px]">
+      <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-160">
         <ExportForm {...preset} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
@@ -241,7 +241,7 @@ function ExportForm({
   return (
     <>
       <DialogHead
-        media={<IconTile icon={Download} className="size-11 rounded-[14px]" />}
+        media={<IconTile icon={Download} className="size-11 rounded-xl" />}
         title="Exporter des données"
         description="Un fichier Excel ou CSV, avec les lignes que vous choisissez."
       />
@@ -254,9 +254,9 @@ function ExportForm({
               type="button"
               aria-pressed={scope === value}
               onClick={() => selectScope(value)}
-              className={cn(choiceClass(scope === value), "flex min-h-[74px] flex-col items-start justify-between gap-2 px-3 py-2.5")}
+              className={cn(choiceClass(scope === value), "flex min-h-18.5 flex-col items-start justify-between gap-2 px-3 py-2.5")}
             >
-              <Icon aria-hidden="true" className={cn("size-[19px]", scope !== value && "text-muted-foreground")} />
+              <Icon aria-hidden="true" className={cn("size-4.75", scope !== value && "text-muted-foreground")} />
               <span className="text-sm leading-tight font-semibold">{label}</span>
             </button>
           ))}

@@ -94,14 +94,14 @@ export function AnnouncementList({ announcements, onCreate }: { announcements: A
               return (
                 <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-border px-3.5 py-4 first:border-t-0">
                   <div className="flex min-w-0 flex-[1_1_360px] items-start gap-3.5">
-                    <IconBubble icon={LEVEL_ICONS[a.level] ?? LEVEL_ICONS.info} tone={level.tone} className="size-[42px] [&_svg]:size-5" />
+                    <IconBubble icon={LEVEL_ICONS[a.level] ?? LEVEL_ICONS.info} tone={level.tone} className="size-10.5 [&_svg]:size-5" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                        <h2 className="min-w-0 text-[15px] leading-snug font-semibold break-words">{a.title}</h2>
+                        <h2 className="min-w-0 text-base leading-snug font-semibold break-words">{a.title}</h2>
                         <StatusPill tone={state.tone} icon={state.icon}>{state.label}</StatusPill>
                       </div>
                       <p className="max-w-[72ch] pt-1 text-sm break-words whitespace-pre-line text-foreground">{a.body}</p>
-                      <p className="pt-1 text-[13.5px] text-muted-foreground tabular-nums">
+                      <p className="pt-1 text-xs text-muted-foreground tabular-nums">
                         {a.targetTenantId && a.targetTenantName ? (
                           <>
                             Pour{" "}
@@ -120,7 +120,7 @@ export function AnnouncementList({ announcements, onCreate }: { announcements: A
                     <Button
                       variant={a.isActive ? "outline" : "soft"}
                       size="sm"
-                      className="ml-[58px] @min-[720px]/liste:ml-0"
+                      className="ml-14.5 @min-[650px]/liste:ml-0"
                       disabled={busyId === a.id}
                       aria-label={`${a.isActive ? "Retirer" : "Remettre en ligne"} l'annonce « ${a.title} »`}
                       onClick={() => toggle(a)}

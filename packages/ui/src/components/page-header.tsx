@@ -25,10 +25,10 @@ export function PageHeader({ title, description, illustration, badge, actions, s
           // Affiché en même temps que le titre : décodé à part, l'objet arrivait un instant après le reste de la page.
           decoding="sync"
           // Décalé vers le bas : un objet haut (caisse à outils, cloche) serait coupé par le bord de la page.
-          className="relative top-1.5 -my-2 -ml-1 hidden size-[84px] shrink-0 min-[1000px]:[@media(min-height:700px)]:block"
+          className="relative top-1.5 -my-2 -ml-1 hidden size-21 shrink-0 min-[900px]:[@media(min-height:630px)]:block"
         />
       )}
-      <div className="min-w-0 flex-1 basis-[300px]">
+      <div className="min-w-0 flex-1 basis-75">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h1 className="text-3xl font-bold tracking-[-0.025em] text-foreground">{title}</h1>
           {badge}

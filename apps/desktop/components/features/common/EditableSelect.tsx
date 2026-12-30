@@ -257,7 +257,7 @@ export function EditableSelect({
             }}
             className={cn(
               // Même champ que les listes déroulantes simples (`SelectTrigger`).
-              "flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-input bg-card px-3.5 text-left text-sm text-foreground outline-none transition-[border-color,box-shadow] duration-150 hover:border-slate-400 focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/16 data-[state=open]:border-ring data-[state=open]:ring-4 data-[state=open]:ring-ring/16 aria-invalid:border-destructive aria-invalid:ring-4 aria-invalid:ring-destructive/16 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-60",
+              "flex h-(--commande) w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-input bg-card px-3.5 text-left text-sm text-foreground outline-none transition-[border-color,box-shadow] duration-150 hover:border-slate-400 focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/16 data-[state=open]:border-ring data-[state=open]:ring-4 data-[state=open]:ring-ring/16 aria-invalid:border-destructive aria-invalid:ring-4 aria-invalid:ring-destructive/16 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-60",
               className
             )}
           >
@@ -271,7 +271,7 @@ export function EditableSelect({
       <PopoverContent
         align={isFreeText ? "end" : "start"}
         collisionPadding={8}
-        className={cn("max-w-[calc(100vw-1rem)] overflow-hidden p-0", isFreeText ? "w-[400px]" : "w-[max(var(--radix-popover-trigger-width),300px)]")}
+        className={cn("max-w-[calc(100vw-1rem)] overflow-hidden p-0", isFreeText ? "w-100" : "w-[max(var(--radix-popover-trigger-width),--spacing(75))]")}
         onOpenAutoFocus={(e) => {
           const target =
             listRef.current?.querySelector<HTMLButtonElement>('[data-option][aria-pressed="true"]') ??
@@ -294,7 +294,7 @@ export function EditableSelect({
                 <li
                   key={opt.value}
                   className={cn(
-                    "group flex items-center rounded-[10px] transition-colors",
+                    "group flex items-center rounded-md transition-colors",
                     isSelected ? "bg-primary-light text-primary" : "text-foreground focus-within:bg-surface-hover hover:bg-surface-hover"
                   )}
                 >
@@ -307,7 +307,7 @@ export function EditableSelect({
                       setIsOpen(false);
                     }}
                     className={cn(
-                      "flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[10px] px-2.5 text-left text-sm focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ring",
+                      "flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-sm focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ring",
                       isSelected && "font-semibold"
                     )}
                   >

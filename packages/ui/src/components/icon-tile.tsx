@@ -49,7 +49,7 @@ export function IconTile({ icon: Icon, children, tone = 'royal', className }: Ic
     <span
       aria-hidden="true"
       className={cn(
-        'inline-flex size-[38px] shrink-0 items-center justify-center rounded-xl bg-linear-to-b text-white [&_svg]:size-[19px]',
+        'inline-flex size-9.5 shrink-0 items-center justify-center rounded-xl bg-linear-to-b text-white [&_svg]:size-4.75',
         TONE_TILE[tone],
         className,
       )}
@@ -65,7 +65,7 @@ export function IconBubble({ icon: Icon, children, tone = 'royal', className }: 
     <span
       aria-hidden="true"
       className={cn(
-        'inline-flex size-9 shrink-0 items-center justify-center rounded-full [&_svg]:size-[17px]',
+        'inline-flex size-9 shrink-0 items-center justify-center rounded-full [&_svg]:size-4.25',
         TONE_SOFT[tone],
         className,
       )}
@@ -113,7 +113,7 @@ export function InitialsAvatar({ name, className, children }: { name: string | n
     <span
       aria-hidden="true"
       className={cn(
-        'inline-flex size-[38px] shrink-0 items-center justify-center rounded-xl text-[13.5px] font-bold [&_svg]:size-[46%]',
+        'inline-flex size-9.5 shrink-0 items-center justify-center rounded-xl text-xs font-bold [&_svg]:size-[46%]',
         toneOf(String(name ?? '')),
         className,
       )}

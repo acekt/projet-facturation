@@ -45,7 +45,7 @@ export function BankSettingsTab({ formData, setFormData, errors = {}, setErrors,
   return (
     <div className="space-y-5">
       <SectionCard title="Compte bancaire" hint="Imprimé sur vos documents, pour les règlements par virement." className="@container/formulaire">
-        <div className="grid gap-x-4 gap-y-5 pt-3 @min-[330px]/formulaire:grid-cols-2">
+        <div className="grid gap-x-4 gap-y-5 pt-3 @min-[300px]/formulaire:grid-cols-2">
           <FieldRow id="bank-name" label="Banque" error={errors.bankName?.[0]} className="col-span-full">
             {(aria) => (
               <>

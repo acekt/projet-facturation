@@ -29,7 +29,7 @@ export function RolesPopover() {
           <ShieldCheck /> Les deux rôles
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[min(468px,calc(100vw-32px))]">
+      <PopoverContent align="end" className="w-[min(--spacing(117),calc(100vw_-_--spacing(8)))]">
         <PopoverHeading title="Qui peut faire quoi" hint="Le rôle se change à tout moment depuis la fiche du compte." />
         <table className="mt-1 w-full text-sm">
           <thead>

@@ -12,9 +12,9 @@ export type HeroChoice = 'auto' | PhotoName
 
 const STORAGE_KEY = 'facturier:hero-light'
 /** Hauteur avant la première mesure, celle d'une fenêtre courante. */
-const HERO_FALLBACK_HEIGHT = 357
+const HERO_FALLBACK_HEIGHT = 321
 /** La plaque des chiffres mord d'autant sur la photo. */
-const SLAB_OVERLAP = 72
+const SLAB_OVERLAP = 64
 const CHOICES: readonly HeroChoice[] = ['auto', 'nuit', 'matin', 'jour']
 
 /** Matin de 6 h à 11 h, journée jusqu'à 18 h, nuit ensuite. */
@@ -196,7 +196,7 @@ export function PhotoBackdrop({
           style={{ objectPosition: PHOTOS[name].position }}
         />
       ))}
-      <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(5,18,62,.60)_0%,rgba(5,18,62,.74)_60%,rgba(5,18,62,.80)_100%)] @min-[720px]/hero:bg-[linear-gradient(90deg,rgba(5,16,52,.88)_0%,rgba(5,16,52,.72)_26%,rgba(5,16,52,.22)_52%,rgba(5,16,52,0)_72%),linear-gradient(180deg,rgba(5,16,52,.46)_0%,rgba(5,16,52,0)_32%)]" />
+      <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(5,18,62,.60)_0%,rgba(5,18,62,.74)_60%,rgba(5,18,62,.80)_100%)] @min-[650px]/hero:bg-[linear-gradient(90deg,rgba(5,16,52,.88)_0%,rgba(5,16,52,.72)_26%,rgba(5,16,52,.22)_52%,rgba(5,16,52,0)_72%),linear-gradient(180deg,rgba(5,16,52,.46)_0%,rgba(5,16,52,0)_32%)]" />
     </div>
   )
 }
@@ -278,16 +278,16 @@ export function HeroLightPicker({ className }: { className?: string }) {
           type="button"
           aria-label={`Photo de la bannière. Libreville, ${time}`}
           className={cn(
-            'glass glass-hover inline-flex h-11 cursor-pointer items-center gap-2 rounded-full px-3.5 text-sm font-semibold transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring',
+            'glass glass-hover inline-flex h-(--commande) cursor-pointer items-center gap-2 rounded-full px-3.5 text-sm font-semibold transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring',
             className,
           )}
         >
-          <MapPin className="size-[18px]" />
+          <MapPin className="size-4.5" />
           <span className="tabular-nums">Libreville{time && `, ${time}`}</span>
           <ChevronDown className="size-4" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[318px] px-2 pt-4 pb-2.5">
+      <PopoverContent align="end" className="w-79.5 px-2 pt-4 pb-2.5">
         <PopoverHeading className="px-2.5 pb-2" title="La baie de Libreville" hint="La photo suit l’heure de votre poste." />
         {LIGHTS.map((light) => (
           <PopoverChoice
@@ -301,7 +301,7 @@ export function HeroLightPicker({ className }: { className?: string }) {
               setChoice(light.id)
               setOpen(false)
             }}
-            end={choice === light.id ? <Check className="size-[18px] text-primary" /> : undefined}
+            end={choice === light.id ? <Check className="size-4.5 text-primary" /> : undefined}
           />
         ))}
         <p className="mt-2 border-t border-border px-2.5 pt-2.5 text-xs text-muted-foreground">

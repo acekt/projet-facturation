@@ -53,7 +53,7 @@ function Shell({ children, user, logoutAction, alerts = null, grants = [] }: Adm
 
   // Fenêtre étroite : le menu se replie de lui-même. Le choix fait à la main l'emporte, jusqu'au prochain changement de
   // taille de fenêtre.
-  const isNarrow = useNarrowWindow(1100);
+  const isNarrow = useNarrowWindow(990);
   const [choice, setChoice] = useState<{ narrow: boolean; collapsed: boolean } | null>(null);
   const collapsed = choice?.narrow === isNarrow ? choice.collapsed : isNarrow;
   const openAlerts = alerts?.total ?? 0;

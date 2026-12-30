@@ -29,7 +29,7 @@ export function ForgotPassword({ disabled, onUseEmail }: { disabled?: boolean; o
           Mot de passe oublié&nbsp;?
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Mot de passe oublié" className="w-[336px]">
+      <PopoverContent align="end" aria-label="Mot de passe oublié" className="w-84">
         <div className="flex gap-3.5">
           <IconBubble icon={KeyRound} tone="ambre" className="size-10" />
           <PopoverHeading
@@ -71,7 +71,7 @@ export function LocalSpace({ className }: { className?: string }) {
           <ChevronUp aria-hidden="true" className="size-4" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="top" aria-label="Espace local" className="w-[348px]">
+      <PopoverContent side="top" aria-label="Espace local" className="w-87">
         <PopoverHeading
           title="Cet ordinateur suffit"
           hint={

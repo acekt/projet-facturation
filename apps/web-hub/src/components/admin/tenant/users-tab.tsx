@@ -39,9 +39,9 @@ export function UsersTab({ users, active, max }: { users: Tenant360Data["users"]
         <DataTableHead>
           <tr>
             <DataTableHeaderCell>Utilisateur</DataTableHeaderCell>
-            <DataTableHeaderCell className="@max-[519px]/tableau:hidden">Rôle</DataTableHeaderCell>
-            <DataTableHeaderCell className="@max-[519px]/tableau:hidden">État</DataTableHeaderCell>
-            <DataTableHeaderCell className="@max-[659px]/tableau:hidden">Ajouté le</DataTableHeaderCell>
+            <DataTableHeaderCell className="@max-[469px]/tableau:hidden">Rôle</DataTableHeaderCell>
+            <DataTableHeaderCell className="@max-[469px]/tableau:hidden">État</DataTableHeaderCell>
+            <DataTableHeaderCell className="@max-[589px]/tableau:hidden">Ajouté le</DataTableHeaderCell>
           </tr>
         </DataTableHead>
         <DataTableBody>
@@ -56,17 +56,17 @@ export function UsersTab({ users, active, max }: { users: Tenant360Data["users"]
                   titleText={name}
                   subtitle={
                     <>
-                      <span className="@max-[519px]/tableau:hidden">{user.email || "Sans adresse e-mail"}</span>
-                      <span className="flex items-center gap-2 pt-1 @min-[520px]/tableau:hidden">
+                      <span className="@max-[469px]/tableau:hidden">{user.email || "Sans adresse e-mail"}</span>
+                      <span className="flex items-center gap-2 pt-1 @min-[470px]/tableau:hidden">
                         {state}
                         {roleLabel(user.role)}
                       </span>
                     </>
                   }
                 />
-                <DataTableCell className="whitespace-nowrap @max-[519px]/tableau:hidden">{roleLabel(user.role)}</DataTableCell>
-                <DataTableCell className="@max-[519px]/tableau:hidden">{state}</DataTableCell>
-                <DateCell className="@max-[659px]/tableau:hidden">{formatDate(user.createdAt)}</DateCell>
+                <DataTableCell className="whitespace-nowrap @max-[469px]/tableau:hidden">{roleLabel(user.role)}</DataTableCell>
+                <DataTableCell className="@max-[469px]/tableau:hidden">{state}</DataTableCell>
+                <DateCell className="@max-[589px]/tableau:hidden">{formatDate(user.createdAt)}</DateCell>
               </DataTableRow>
             );
           })}

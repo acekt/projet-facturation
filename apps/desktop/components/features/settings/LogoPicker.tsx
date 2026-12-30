@@ -48,7 +48,7 @@ export function LogoPicker({
     >
       <div
         className={cn(
-          "flex size-[92px] shrink-0 items-center justify-center rounded-2xl border border-border bg-white p-2.5 transition-shadow",
+          "flex size-23 shrink-0 items-center justify-center rounded-2xl border border-border bg-white p-2.5 transition-shadow",
           isDragging && "border-primary shadow-[0_0_0_3px_var(--primary-light)]"
         )}
       >
@@ -56,7 +56,7 @@ export function LogoPicker({
       </div>
       <div className="min-w-0">
         <p className="text-sm font-semibold text-foreground">{logo ? "Votre logo" : "Logo par défaut"}</p>
-        <p className="text-sm text-muted-foreground">{LOGO_HINT}</p>
+        <p className="text-xs text-muted-foreground">{LOGO_HINT}</p>
         {!disabled && (
           <div className="flex flex-wrap gap-2 pt-2.5">
             <input

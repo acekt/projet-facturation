@@ -23,7 +23,7 @@ export function PanelError({ children }: { children: ReactNode }) {
   if (!children) return null;
   return (
     <p role="alert" className="flex items-start gap-3 rounded-xl bg-corail-soft px-4 py-3 text-sm font-medium text-corail-ink">
-      <CircleAlert aria-hidden="true" className="mt-0.5 size-[18px] shrink-0" />
+      <CircleAlert aria-hidden="true" className="mt-0.5 size-4.5 shrink-0" />
       <span className="min-w-0 text-pretty break-words">{children}</span>
     </p>
   );

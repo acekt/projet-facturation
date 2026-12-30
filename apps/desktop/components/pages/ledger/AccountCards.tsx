@@ -26,7 +26,7 @@ function accountDetails({ balance, methods }: LedgerAccount): string[] {
 /** L'argent là où il est : un compte par carte. Choisir une carte montre ses seules écritures. */
 export function AccountCards({ accounts, value, onChange }: { accounts: LedgerAccount[]; value: "all" | LedgerAccountKey; onChange: (value: "all" | LedgerAccountKey) => void }) {
   return (
-    <div role="group" aria-label="Soldes des comptes" className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-[18px] @max-[819px]/livre:gap-3">
+    <div role="group" aria-label="Soldes des comptes" className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(min(100%,--spacing(47.5)),1fr))] gap-4.5 @max-[739px]/livre:gap-3">
       {accounts.map((account) => {
         const { label, icon: Icon, surface } = ACCOUNT_LOOK[account.key]
         const isChosen = value === account.key
@@ -40,16 +40,16 @@ export function AccountCards({ accounts, value, onChange }: { accounts: LedgerAc
             title={isChosen ? "Montrer tous les comptes" : `Montrer les écritures\u00a0: ${label}`}
             onClick={() => onChange(isChosen ? "all" : account.key)}
             className={cn(
-              "relative isolate flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-[20px] px-5 pt-4 pb-4 text-left shadow-[inset_0_1px_0_rgba(255,255,255,.35),0_24px_36px_-26px_rgba(9,24,66,.8)] transition-transform duration-150 ease-out hover:-translate-y-0.5 focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-ring motion-reduce:transition-none motion-reduce:hover:translate-y-0 aria-pressed:ring-3 aria-pressed:ring-primary aria-pressed:ring-offset-3 aria-pressed:ring-offset-background [@media(min-height:860px)]:min-h-[148px] @max-[819px]/livre:px-4",
+              "relative isolate flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-3xl px-5 pt-4 pb-4 text-left shadow-[inset_0_1px_0_rgba(255,255,255,.35),0_24px_36px_-26px_rgba(9,24,66,.8)] transition-transform duration-150 ease-out hover:-translate-y-0.5 focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-ring motion-reduce:transition-none motion-reduce:hover:translate-y-0 aria-pressed:ring-3 aria-pressed:ring-primary aria-pressed:ring-offset-3 aria-pressed:ring-offset-background [@media(min-height:770px)]:min-h-37 @max-[739px]/livre:px-4",
               surface
             )}
           >
-            <svg aria-hidden="true" viewBox="0 0 400 60" preserveAspectRatio="none" className="absolute inset-x-0 bottom-0 -z-10 h-10 w-full [@media(max-height:859px)]:hidden">
+            <svg aria-hidden="true" viewBox="0 0 400 60" preserveAspectRatio="none" className="absolute inset-x-0 bottom-0 -z-10 h-10 w-full [@media(max-height:769px)]:hidden">
               <path d={`${line}L400 60L0 60Z`} fill="currentColor" fillOpacity=".12" />
               <path d={line} fill="none" stroke="currentColor" strokeOpacity=".75" strokeWidth="2" vectorEffect="non-scaling-stroke" />
             </svg>
-            <span className="flex w-full items-center gap-2.5 text-[15.5px] font-semibold">
-              <Icon aria-hidden="true" className="size-[21px] shrink-0" />
+            <span className="flex w-full items-center gap-2.5 text-base font-semibold">
+              <Icon aria-hidden="true" className="size-5.25 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{label}</span>
               {isChosen && (
                 <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-white text-[#0b2a8c]">
@@ -57,12 +57,12 @@ export function AccountCards({ accounts, value, onChange }: { accounts: LedgerAc
                 </span>
               )}
             </span>
-            <span className="block w-full truncate pt-2.5 text-[30px] leading-[1.15] font-bold tracking-[-.035em] [@media(max-height:859px)]:pt-1 [@media(max-height:859px)]:text-[25px] @max-[819px]/livre:text-[21px]">
+            <span className="block w-full truncate pt-2.5 text-3xl leading-[1.15] font-bold tracking-[-.035em] [@media(max-height:769px)]:pt-1 [@media(max-height:769px)]:text-2xl @max-[739px]/livre:text-xl">
               {formatNumberOnly(account.balance)}
-              <span className="text-[15px] font-medium tracking-normal"> FCFA</span>
+              <span className="text-base font-medium tracking-normal"> FCFA</span>
             </span>
             {/* Sur une ligne : un mode qui n'y tient pas passe dessous et disparaît entier, plutôt qu'un montant coupé. */}
-            <span className="flex h-[1.45em] w-full flex-wrap gap-x-3.5 overflow-hidden text-sm opacity-90 [@media(max-height:699px)]:sr-only" title={details.join(", ")}>
+            <span className="mt-1 flex h-[1.45em] w-full flex-wrap gap-x-3.5 overflow-hidden text-sm opacity-90 [@media(max-height:629px)]:sr-only" title={details.join(", ")}>
               {details.map((detail) => (
                 <span key={detail} className="max-w-full truncate">{detail}</span>
               ))}

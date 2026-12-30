@@ -38,7 +38,7 @@ export function SecuritySettingsTab({ formData, setFormData, errors, setErrors, 
           error={errors.sessionTimeout?.[0]}
           hint={minutes === 0 ? "Jamais\u00a0: à éviter si plusieurs personnes utilisent ce poste." : `La session se ferme après ${formatIdleDelay(minutes)} sans activité.`}
         >
-          {(aria) => <NumberField {...aria} value={minutes} onValueChange={setMinutes} className="max-w-[160px] tabular-nums" disabled={!isAdmin} />}
+          {(aria) => <NumberField {...aria} value={minutes} onValueChange={setMinutes} className="max-w-40 tabular-nums" disabled={!isAdmin} />}
         </FieldRow>
       </div>
     </SectionCard>

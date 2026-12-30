@@ -80,7 +80,7 @@ export function StockCountDialog({ open, onOpenChange, items, onRecorded }: Stoc
     <DetailsDialog
       open={open}
       onOpenChange={(next) => (next || !isApplying) && onOpenChange(next)}
-      media={<IconBubble icon={ClipboardCheck} tone="violet" className="size-12 [&_svg]:size-[22px]" />}
+      media={<IconBubble icon={ClipboardCheck} tone="violet" className="size-12 [&_svg]:size-5.5" />}
       title="Inventaire"
       description="Écrivez ce que vous avez compté. Un article laissé vide ne change pas."
       footer={
@@ -110,7 +110,7 @@ export function StockCountDialog({ open, onOpenChange, items, onRecorded }: Stoc
               <li key={item.id} className="flex items-center gap-3 py-2.5">
                 <ServiceIcon service={item} />
                 <div className="min-w-0 flex-1 leading-snug">
-                  <p className="truncate text-[15px] font-semibold" title={name}>{name}</p>
+                  <p className="truncate text-base font-semibold" title={name}>{name}</p>
                   <p className="truncate text-sm text-muted-foreground tabular-nums">Attendu&nbsp;: {formatStockQuantity(getStockQuantity(item), item.unit)}</p>
                 </div>
                 {delta !== null && (
@@ -126,7 +126,7 @@ export function StockCountDialog({ open, onOpenChange, items, onRecorded }: Stoc
                   value={value}
                   onChange={(event) => setCounted((known) => ({ ...known, [item.id]: digits(event.target.value) }))}
                   disabled={isApplying}
-                  className="w-[104px] shrink-0 text-right font-semibold tabular-nums"
+                  className="w-26 shrink-0 text-right font-semibold tabular-nums"
                 />
               </li>
             );

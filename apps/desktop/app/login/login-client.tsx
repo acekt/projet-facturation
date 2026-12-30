@@ -393,14 +393,14 @@ export default function LoginClient() {
     <AuthScene
       aside={
         <>
-          <BrandLogo className="gap-3.5 text-[32px]" markClassName="size-[46px]" seal="#14308f" />
-          <p className="mt-[clamp(24px,8vh,74px)] max-w-[9.6em] text-[clamp(40px,5vw,70px)] leading-[1.02] font-bold tracking-[-0.04em] text-balance">
+          <BrandLogo className="gap-3.5 text-4xl" markClassName="size-11.5" seal="#14308f" />
+          <p className="mt-[clamp(20px,7.2vh,66px)] max-w-[9.6em] text-[clamp(36px,4.5vw,62px)] leading-[1.02] font-bold tracking-[-0.04em] text-balance">
             Devis, factures et&nbsp;avoirs
           </p>
           <p className="mt-5 max-w-[19em] text-xl leading-snug text-[#dce6ff]">Gérez votre activité, même sans connexion Internet.</p>
-          <p className="mt-auto flex max-w-[288px] items-center gap-3.5 text-sm text-[#dce6ff]">
-            <span aria-hidden="true" className="glass inline-flex size-11 shrink-0 items-center justify-center rounded-[13px]">
-              <ShieldCheck className="size-[22px]" />
+          <p className="mt-auto flex max-w-72 items-center gap-3.5 text-sm text-[#dce6ff]">
+            <span aria-hidden="true" className="glass inline-flex size-11 shrink-0 items-center justify-center rounded-xl">
+              <ShieldCheck className="size-5.5" />
             </span>
             Vos données restent enregistrées sur cet ordinateur.
           </p>
@@ -409,31 +409,31 @@ export default function LoginClient() {
       illustration={
         <Illustration
           name="facture"
-          className="absolute right-[512px] -bottom-[34px] hidden h-auto w-[clamp(400px,38vw,640px)] animate-in drop-shadow-[0_40px_34px_rgba(2,8,36,.55)] duration-900 ease-out fade-in-0 slide-in-from-bottom-9 slide-in-from-left-6 spin-in-[-5deg] motion-reduce:animate-none min-[66rem]:block [@media(max-height:719px)]:hidden"
+          className="absolute right-128 -bottom-8.5 hidden h-auto w-[clamp(--spacing(100),34vw,--spacing(160))] animate-in drop-shadow-[0_40px_34px_rgba(2,8,36,.55)] duration-900 ease-out fade-in-0 slide-in-from-bottom-9 slide-in-from-left-6 spin-in-[-5deg] motion-reduce:animate-none min-[59.5rem]:block [@media(max-height:649px)]:hidden"
         />
       }
     >
-      <div className="flex min-h-full flex-col px-[clamp(20px,4.2vw,60px)] pt-5 pb-6 [--champ:56px] [@media(max-height:719px)]:pt-4 [@media(max-height:719px)]:pb-4 [@media(max-height:719px)]:[--champ:48px]">
+      <div className="flex min-h-full flex-col px-[clamp(18px,3.8vw,54px)] pt-5 pb-6 [--champ:56px] [@media(max-height:649px)]:pt-4 [@media(max-height:649px)]:pb-4 [@media(max-height:649px)]:[--champ:48px]">
         <div className="flex min-h-10 items-center gap-3">
-          <BrandLogo className="min-[66rem]:hidden" seal="var(--card)" />
+          <BrandLogo className="min-[59.5rem]:hidden" seal="var(--card)" />
           <div className="ml-auto flex items-center gap-3">
             <UpdateButton />
             <ThemeToggle />
           </div>
         </div>
 
-        <div className="my-auto py-5 [@media(max-height:719px)]:py-3">
-          <h1 className="text-[40px] leading-[1.1] font-bold tracking-[-0.035em] text-balance [@media(max-height:719px)]:text-3xl">
+        <div className="my-auto py-5 [@media(max-height:649px)]:py-3">
+          <h1 className="text-5xl leading-[1.1] font-bold tracking-[-0.035em] text-balance [@media(max-height:649px)]:text-3xl">
             {isForgotPassword ? "Mot de passe oublié" : "Bienvenue"}
           </h1>
-          <p className="pt-2 pb-7 text-lg text-pretty text-muted-foreground [@media(max-height:719px)]:pt-1 [@media(max-height:719px)]:pb-4 [@media(max-height:719px)]:text-base">
+          <p className="pt-2 pb-7 text-lg text-pretty text-muted-foreground [@media(max-height:649px)]:pt-1 [@media(max-height:649px)]:pb-4 [@media(max-height:649px)]:text-base">
             {isForgotPassword ? "Un lien par e-mail vous permet d'en choisir un nouveau." : "Connectez-vous à votre espace de travail."}
           </p>
 
           <form
             onSubmit={isForgotPassword ? handleForgotPassword : handleLogin}
             noValidate
-            className="flex flex-col gap-[18px] [@media(max-height:719px)]:gap-3.5"
+            className="flex flex-col gap-4.5 [@media(max-height:649px)]:gap-3.5"
           >
             {message && (
               <div id="login-message" role={message.tone === "error" ? "alert" : "status"}>
@@ -523,7 +523,7 @@ export default function LoginClient() {
               </>
             )}
 
-            <Button type="submit" size="lg" className="h-(--champ) w-full rounded-[15px] text-lg" disabled={busy}>
+            <Button type="submit" size="lg" className="h-(--champ) w-full rounded-xl text-lg" disabled={busy}>
               {busy ? <Loader2 className="size-5 animate-spin" /> : isForgotPassword ? <Mail className="size-5" /> : <LogIn className="size-5" />}
               {isRedirecting
                 ? "Ouverture de votre espace…"
@@ -545,14 +545,14 @@ export default function LoginClient() {
   );
 }
 
-const FIELD_CLASS = "h-(--champ) rounded-[15px] pl-[50px] text-base";
+const FIELD_CLASS = "h-(--champ) rounded-xl pl-12.5 text-base";
 
 /** Champ avec son icône à gauche. */
 function FieldWithIcon({ icon: Icon, children }: { icon: React.ComponentType<{ className?: string }>; children: React.ReactNode }) {
   return (
     <div className="relative">
       {children}
-      <Icon className="pointer-events-none absolute top-1/2 left-4 z-10 size-[21px] -translate-y-1/2 text-muted-foreground" />
+      <Icon className="pointer-events-none absolute top-1/2 left-4 z-10 size-5.25 -translate-y-1/2 text-muted-foreground" />
     </div>
   );
 }

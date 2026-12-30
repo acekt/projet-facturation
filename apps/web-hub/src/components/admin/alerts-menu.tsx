@@ -27,7 +27,7 @@ export function AlertCount({ count, className }: { count: number; className?: st
     <span
       aria-hidden="true"
       className={cn(
-        "absolute min-w-5 rounded-full bg-[#d5343a] px-[5px] py-[3px] text-center text-[11.5px] leading-[1.2] font-bold text-white tabular-nums ring-2",
+        "absolute min-w-5 rounded-full bg-[#d5343a] px-1.25 py-[3px] text-center text-2xs leading-[1.2] font-bold text-white tabular-nums ring-2",
         className,
       )}
     >
@@ -48,17 +48,17 @@ export function AlertsMenu({ alerts, triggerVariant }: { alerts: OpenAlerts | nu
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button variant={triggerVariant} size="icon" aria-label={label} className="relative max-md:hidden">
-          {alerts === null ? <BellOff className="size-[19px]" aria-hidden="true" /> : <Bell className="size-[19px]" aria-hidden="true" />}
-          {total > 0 && <AlertCount count={total} className={cn("-top-[5px] -right-[5px]", triggerVariant === "glass" ? "ring-[rgba(10,26,72,.9)]" : "ring-background")} />}
+          {alerts === null ? <BellOff className="size-4.75" aria-hidden="true" /> : <Bell className="size-4.75" aria-hidden="true" />}
+          {total > 0 && <AlertCount count={total} className={cn("-top-1.25 -right-1.25", triggerVariant === "glass" ? "ring-[rgba(10,26,72,.9)]" : "ring-background")} />}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Alertes ouvertes" className="flex w-[396px] flex-col overflow-hidden p-0">
-        <p className="shrink-0 px-[18px] pt-4 pb-2 text-base font-bold tracking-[-0.01em]">
+      <PopoverContent align="end" aria-label="Alertes ouvertes" className="flex w-99 flex-col overflow-hidden p-0">
+        <p className="shrink-0 px-4.5 pt-4 pb-2 text-base font-bold tracking-[-0.01em]">
           Alertes ouvertes
           {total > 0 && <span className="ml-2 text-sm font-medium tracking-normal text-muted-foreground">{formatNumber(total)}</span>}
         </p>
         {alerts === null ? (
-          <div className="px-[18px] pb-5 text-sm">
+          <div className="px-4.5 pb-5 text-sm">
             <p className="text-pretty text-muted-foreground">Les alertes n&apos;ont pas pu être lues. Les autres pages restent utilisables.</p>
             <Button variant="soft" size="sm" className="mt-3" disabled={reading} onClick={() => startReading(() => router.refresh())}>
               <RefreshCw className={cn(reading && "animate-spin")} aria-hidden="true" />

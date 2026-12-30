@@ -18,9 +18,9 @@ import { downloadCsv, formatFcfa, formatLongDate, formatPercent, formatShortDay,
 import type { FinancialOverviewData, TopTenantRevenue } from "@/lib/kpi/financeQueries";
 
 const COLUMN = {
-  recovery: "hidden @min-[620px]/liste:table-cell",
-  paid: "hidden @min-[820px]/liste:table-cell",
-  due: "hidden @min-[960px]/liste:table-cell",
+  recovery: "hidden @min-[560px]/liste:table-cell",
+  paid: "hidden @min-[740px]/liste:table-cell",
+  due: "hidden @min-[860px]/liste:table-cell",
 };
 
 function TopTenants({ tenants }: { tenants: TopTenantRevenue[] }) {
@@ -53,7 +53,7 @@ function TopTenants({ tenants }: { tenants: TopTenantRevenue[] }) {
                   subtitle={`${t.planName}, ${plural(t.invoicesCount, "facture")}`}
                   link={<Link href={`/admin/tenants/${t.tenantId}`} prefetch={false} />}
                 />
-                <DataTableCell align="right" className="text-[15px] font-bold whitespace-nowrap tabular-nums">{formatFcfa(t.invoicedXaf)}</DataTableCell>
+                <DataTableCell align="right" className="text-base font-bold whitespace-nowrap tabular-nums">{formatFcfa(t.invoicedXaf)}</DataTableCell>
                 <DataTableCell align="right" className={cn(COLUMN.paid, "whitespace-nowrap tabular-nums")}>{formatFcfa(t.paidXaf)}</DataTableCell>
                 <DataTableCell align="right" className={cn(COLUMN.due, "whitespace-nowrap tabular-nums")}>{formatFcfa(t.outstandingXaf)}</DataTableCell>
                 <DataTableCell className={COLUMN.recovery}><RecoveryMeter rate={t.recoveryRate} className="w-28" /></DataTableCell>

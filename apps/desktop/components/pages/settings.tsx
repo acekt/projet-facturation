@@ -194,7 +194,7 @@ export function SettingsPage() {
       <SampleDocument
         settings={formData}
         nextNumbers={nextNumbers}
-        className="sticky top-0 hidden w-[264px] shrink-0 [--feuille:.28] @min-[660px]/section:flex @min-[800px]/section:w-[348px] @min-[800px]/section:[--feuille:.385]"
+        className="sticky top-0 hidden w-66 shrink-0 [--feuille:.252] @min-[590px]/section:flex @min-[720px]/section:w-87 @min-[720px]/section:[--feuille:.346]"
       />
     </div>
   )
@@ -206,7 +206,7 @@ export function SettingsPage() {
         value={section}
         onValueChange={(next) => isSection(next) && setSection(next)}
         orientation="vertical"
-        className="min-h-0 flex-1 gap-5 @min-[900px]/reglages:flex-row @min-[900px]/reglages:gap-[26px]"
+        className="min-h-0 flex-1 gap-5 @min-[810px]/reglages:flex-row @min-[810px]/reglages:gap-6.5"
       >
         <SettingsNav items={items} />
         {/* Jusqu'au bas de la fenêtre : sans la marge négative, les cartes seraient coupées net au-dessus du bord. */}

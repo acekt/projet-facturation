@@ -47,16 +47,16 @@ export function CommandPaletteTrigger({ onClick, onPhoto = false, className }: {
       onClick={onClick}
       aria-label="Rechercher une entreprise ou une page (Ctrl+K)"
       className={cn(
-        "flex h-11 min-w-0 max-w-[430px] flex-[99_1_0%] cursor-pointer items-center gap-2.5 rounded-lg pr-2 pl-3.5 text-left text-sm transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring",
+        "flex h-(--commande) min-w-0 max-w-107.5 flex-[99_1_0%] cursor-pointer items-center gap-2.5 rounded-lg pr-2 pl-3.5 text-left text-sm transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring",
         onPhoto ? "glass glass-hover" : "border border-border bg-card text-muted-foreground shadow-xs hover:border-input hover:bg-surface-hover",
         className,
       )}
     >
-      <Search className="size-[18px] shrink-0" aria-hidden="true" />
+      <Search className="size-4.5 shrink-0" aria-hidden="true" />
       <span className={cn("min-w-0 flex-1 truncate", onPhoto && "text-[#e4ecff]")}>Une entreprise, une page</span>
       <kbd
         className={cn(
-          "shrink-0 rounded-[7px] px-2 py-1 font-sans text-xs font-semibold @max-[620px]/barre:hidden",
+          "shrink-0 rounded-sm px-2 py-1 font-sans text-xs font-semibold @max-[560px]/barre:hidden",
           onPhoto ? "bg-white/18 text-white" : "bg-surface-sunken text-muted-foreground",
         )}
       >

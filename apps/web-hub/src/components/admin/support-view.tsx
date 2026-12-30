@@ -114,11 +114,11 @@ export function SupportView({ tenantId, tenantName, reason, kind, query, page, t
             prefetch={false}
             aria-current={value === kind ? "page" : undefined}
             className={cn(
-              "inline-flex h-11 items-center gap-2 rounded-xl px-4 text-[15px] font-semibold transition-colors focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring",
+              "inline-flex h-(--commande) items-center gap-2 rounded-xl px-4 text-base font-semibold transition-colors focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring",
               value === kind ? TONE_SOFT[tone] : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
             )}
           >
-            <Icon aria-hidden="true" className="size-[18px]" />
+            <Icon aria-hidden="true" className="size-4.5" />
             {label}
           </Link>
         ))}
@@ -134,7 +134,7 @@ export function SupportView({ tenantId, tenantName, reason, kind, query, page, t
               <Form key={`${kind}|${query}`} action={base} prefetch={false} scroll={false} role="search" className="flex w-full flex-wrap items-center gap-2.5">
                 <input type="hidden" name="kind" value={kind} />
                 <div className="relative min-w-0 flex-[1_1_240px]">
-                  <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3.5 size-[18px] -translate-y-1/2 text-muted-foreground" />
+                  <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3.5 size-4.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     type="search"
                     name="q"
@@ -142,7 +142,7 @@ export function SupportView({ tenantId, tenantName, reason, kind, query, page, t
                     maxLength={100}
                     aria-label={`Rechercher dans les ${current.label.toLowerCase()}`}
                     placeholder={kind === "clients" ? "Nom, e-mail ou téléphone" : "Numéro, client ou objet"}
-                    className="border-transparent bg-surface-sunken pl-[42px] text-ellipsis focus-visible:bg-card"
+                    className="border-transparent bg-surface-sunken pl-10.5 text-ellipsis focus-visible:bg-card"
                   />
                 </div>
                 <Button type="submit" variant="outline">Rechercher</Button>
@@ -175,7 +175,7 @@ export function SupportView({ tenantId, tenantName, reason, kind, query, page, t
                     <DataTableHeaderCell>État</DataTableHeaderCell>
                     {kind !== "clients" && (
                       <>
-                        <DataTableHeaderCell className="@max-[619px]/liste:hidden">Date</DataTableHeaderCell>
+                        <DataTableHeaderCell className="@max-[559px]/liste:hidden">Date</DataTableHeaderCell>
                         <DataTableHeaderCell align="right" className="@max-[479px]/liste:hidden">Montant TTC</DataTableHeaderCell>
                       </>
                     )}
@@ -194,7 +194,7 @@ export function SupportView({ tenantId, tenantName, reason, kind, query, page, t
                       <DataTableCell><StatePill state={row.state} /></DataTableCell>
                       {kind !== "clients" && (
                         <>
-                          <DateCell className="@max-[619px]/liste:hidden">{row.day}</DateCell>
+                          <DateCell className="@max-[559px]/liste:hidden">{row.day}</DateCell>
                           <AmountCell className="@max-[479px]/liste:hidden">{row.amount}</AmountCell>
                         </>
                       )}
@@ -214,7 +214,7 @@ export function SupportView({ tenantId, tenantName, reason, kind, query, page, t
 function DocumentPanel({ opened, icon, tone, closeHref }: { opened: NonNullable<SupportViewProps["opened"]>; icon: LucideIcon; tone: Tone; closeHref: string }) {
   const { detail, error } = opened;
   return (
-    <section aria-label="Document ouvert" className="panel min-w-0 flex-[1_1_380px] animate-in px-5 pt-4 pb-5 duration-200 fade-in-0 @min-[940px]/support:order-last">
+    <section aria-label="Document ouvert" className="panel min-w-0 flex-[1_1_380px] animate-in px-5 pt-4 pb-5 duration-200 fade-in-0 @min-[850px]/support:order-last">
       <div className="flex items-start gap-3.5 pb-3">
         <IconBubble icon={detail ? icon : FileText} tone={detail ? tone : "neutre"} className="size-11 [&_svg]:size-5" />
         <div className="min-w-0 flex-1">

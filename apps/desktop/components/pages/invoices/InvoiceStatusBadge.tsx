@@ -35,7 +35,7 @@ export function InvoiceStatusBadge({ invoice, creditNotes, showRemaining = false
   return (
     <span className="inline-flex flex-col items-start gap-0.5">
       {pill}
-      <span className="pl-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums">Reste {formatCurrency(summary.remaining)}</span>
+      <span className="pl-1 text-xs leading-snug whitespace-nowrap text-muted-foreground tabular-nums">Reste {formatCurrency(summary.remaining)}</span>
     </span>
   );
 }

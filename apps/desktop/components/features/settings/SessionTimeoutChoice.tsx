@@ -28,7 +28,7 @@ export function SessionTimeoutChoice({
             onClick={() => onChange(option.value)}
             disabled={disabled}
             className={cn(
-              "h-11 rounded-lg border px-3 text-sm font-semibold whitespace-nowrap transition-colors enabled:cursor-pointer focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60",
+              "h-(--commande) rounded-lg border px-3 text-sm font-semibold whitespace-nowrap transition-colors enabled:cursor-pointer focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60",
               value === option.value ? "border-primary bg-primary-light text-primary" : "border-border enabled:hover:border-input enabled:hover:bg-surface-hover"
             )}
           >

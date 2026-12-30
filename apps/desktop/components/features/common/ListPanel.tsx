@@ -85,7 +85,7 @@ export function ListToolbar({
   return (
     <div className="w-full">
       <div className="flex w-full flex-wrap items-center gap-x-1 gap-y-2">
-        <div className="mr-1.5 min-w-0 flex-1 basis-[180px]">
+        <div className="mr-1.5 min-w-0 flex-1 basis-45">
           <SearchBar placeholder={searchPlaceholder} value={searchValue} onChange={onSearchChange} />
         </div>
         <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
@@ -135,11 +135,11 @@ export interface FilterOption {
  * était coupé net (« Toutes les année »). Dans une barre étroite, il ne reste que l'icône ; le libellé reste lu.
  */
 export const FILTER_VALUE_CLASS =
-  "flex items-center gap-2 min-w-0 [&>[data-slot=select-value]]:block [&>[data-slot=select-value]]:min-w-0 [&>[data-slot=select-value]]:truncate @max-[619px]/outils:[&>[data-slot=select-value]]:sr-only"
+  "flex items-center gap-2 min-w-0 [&>[data-slot=select-value]]:block [&>[data-slot=select-value]]:min-w-0 [&>[data-slot=select-value]]:truncate @max-[559px]/outils:[&>[data-slot=select-value]]:sr-only"
 
 /** Réglage de liste posé dans la barre d'outils : un bouton discret plutôt qu'un champ encadré. */
 export const TOOLBAR_SELECT_CLASS =
-  "w-auto max-w-[230px] shrink-0 border-transparent bg-transparent px-3 font-semibold hover:border-transparent hover:bg-primary-light hover:text-primary @max-[619px]/outils:px-2.5"
+  "w-auto max-w-57.5 shrink-0 border-transparent bg-transparent px-3 font-semibold hover:border-transparent hover:bg-primary-light hover:text-primary @max-[559px]/outils:px-2.5"
 
 /** Liste déroulante de filtre : même taille, même icône, même libellé accessible sur toutes les pages. */
 export function FilterSelect({
@@ -165,7 +165,7 @@ export function FilterSelect({
         className={cn(TOOLBAR_SELECT_CLASS, className)}
       >
         <div className={FILTER_VALUE_CLASS}>
-          <Icon className="size-[18px] shrink-0 text-current" />
+          <Icon className="size-4.5 shrink-0 text-current" />
           <SelectValue placeholder={label} />
         </div>
       </SelectTrigger>
@@ -184,7 +184,7 @@ export function FilterSelect({
 export function ListLoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div role="alert" className="mx-5 mb-2 flex flex-wrap items-center gap-3 rounded-xl bg-corail-soft px-4 py-2.5 text-sm font-medium text-corail-ink">
-      <AlertCircle aria-hidden="true" className="size-[18px] shrink-0" />
+      <AlertCircle aria-hidden="true" className="size-4.5 shrink-0" />
       <span className="min-w-0 flex-1">{message}</span>
       <Button type="button" variant="outline" size="sm" onClick={onRetry}>
         Réessayer

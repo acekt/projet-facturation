@@ -19,7 +19,7 @@ export function EntityIcon({ children, tone = "primary", size = "md" }: { childr
     <div
       className={cn(
         "flex items-center justify-center shrink-0",
-        size === "sm" ? "size-9 rounded-lg [&_svg]:size-[17px]" : "size-[42px] rounded-xl [&_svg]:size-5",
+        size === "sm" ? "size-9 rounded-lg [&_svg]:size-4.25" : "size-10.5 rounded-xl [&_svg]:size-5",
         TONES[tone]
       )}
     >

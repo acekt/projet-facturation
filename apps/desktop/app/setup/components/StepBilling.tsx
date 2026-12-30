@@ -141,7 +141,7 @@ export function StepBilling({ wizard }: StepBillingProps) {
               clearError('mentionsLegales');
             }}
             maxLength={4500}
-            className="min-h-[92px]"
+            className="min-h-23"
           />
         )}
       </FieldRow>

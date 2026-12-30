@@ -86,11 +86,11 @@ function TenantMenu({ tenant, onExtend, onToggle }: { tenant: TenantListItem; on
 
 /** Colonnes montrées selon la largeur de la liste ; sur un téléphone, l'état et l'échéance passent sous le nom. */
 const COLUMN = {
-  state: "hidden @min-[520px]/liste:table-cell",
-  deadline: "hidden @min-[640px]/liste:table-cell",
-  plan: "hidden @min-[820px]/liste:table-cell",
-  quotas: "hidden @min-[1000px]/liste:table-cell",
-  menu: "@max-[519px]/liste:hidden",
+  state: "hidden @min-[470px]/liste:table-cell",
+  deadline: "hidden @min-[580px]/liste:table-cell",
+  plan: "hidden @min-[740px]/liste:table-cell",
+  quotas: "hidden @min-[900px]/liste:table-cell",
+  menu: "@max-[469px]/liste:hidden",
 };
 
 export function TenantsTable({ initialTenants, plans = [] }: { initialTenants: TenantListItem[]; plans?: TenantPlanOption[] }) {
@@ -225,8 +225,8 @@ export function TenantsTable({ initialTenants, plans = [] }: { initialTenants: T
                     titleText={t.name}
                     subtitle={
                       <>
-                        <span className="@max-[519px]/liste:hidden">{`${t.country || "Pays non renseigné"}, inscrite le ${formatDate(t.createdAt)}`}</span>
-                        <span className="flex items-center gap-2 pt-1 @min-[520px]/liste:hidden">
+                        <span className="@max-[469px]/liste:hidden">{`${t.country || "Pays non renseigné"}, inscrite le ${formatDate(t.createdAt)}`}</span>
+                        <span className="flex items-center gap-2 pt-1 @min-[470px]/liste:hidden">
                           <TenantStatePill state={t.licence.state} />
                           {t.licence.deadline && formatDate(t.licence.deadline)}
                         </span>
@@ -237,11 +237,11 @@ export function TenantsTable({ initialTenants, plans = [] }: { initialTenants: T
                   <DataTableCell className={COLUMN.state}><TenantStatePill state={t.licence.state} /></DataTableCell>
                   <DataTableCell className={cn(COLUMN.deadline, "whitespace-nowrap")}>
                     {t.licence.deadline && <span className="block tabular-nums">{formatDate(t.licence.deadline)}</span>}
-                    <span className="block text-[13.5px] font-normal text-muted-foreground">{deadlineText(t.licence)}</span>
+                    <span className="block text-xs font-normal text-muted-foreground">{deadlineText(t.licence)}</span>
                   </DataTableCell>
                   <DataTableCell className={cn(COLUMN.plan, "whitespace-nowrap")}>
                     <span className="block">{t.planName ?? "Sans formule"}</span>
-                    {t.planName && <span className="block text-[13.5px] font-normal text-muted-foreground tabular-nums">{formatPlanPrice(t.priceXaf, t.billingPeriod)}</span>}
+                    {t.planName && <span className="block text-xs font-normal text-muted-foreground tabular-nums">{formatPlanPrice(t.priceXaf, t.billingPeriod)}</span>}
                   </DataTableCell>
                   <DataTableCell className={cn(COLUMN.quotas, "whitespace-nowrap")}><Quota used={t.devicesCount} max={t.maxDevices} /></DataTableCell>
                   <DataTableCell className={cn(COLUMN.quotas, "whitespace-nowrap")}><Quota used={t.usersCount} max={t.maxUsers} /></DataTableCell>

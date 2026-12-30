@@ -133,7 +133,7 @@ export function BillingSettingsTab({ formData, setFormData, errors, setErrors, i
                 value={formData.mentionsLegales || ""}
                 onChange={(e) => setField("mentionsLegales", e.target.value)}
                 maxLength={5000}
-                className="min-h-[120px]"
+                className="min-h-30"
                 disabled={!isAdmin}
               />
             )}

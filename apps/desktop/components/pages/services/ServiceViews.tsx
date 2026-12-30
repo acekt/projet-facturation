@@ -141,7 +141,7 @@ export function ServiceViews({
               key={service.id}
               entityId={service.id}
               index={index}
-              icon={<ServiceIcon service={service} className="size-[42px]" />}
+              icon={<ServiceIcon service={service} className="size-10.5" />}
               title={service.name}
               badge={isTrackedService(service) ? <StockLevelBadge item={service} /> : undefined}
               subtitle={[categoryOf(service), stock && `${stock} en stock`, service.description].filter(Boolean).join(", ")}
@@ -165,7 +165,7 @@ export function ServiceViews({
               key={service.id}
               entityId={service.id}
               index={index}
-              icon={<ServiceIcon service={service} className="size-[42px]" />}
+              icon={<ServiceIcon service={service} className="size-10.5" />}
               badge={isTrackedService(service) ? <StockLevelBadge item={service} /> : undefined}
               actions={actionsOf(service)}
               title={service.name}
@@ -188,9 +188,9 @@ export function ServiceViews({
       <DataTableHead>
         <DataTableRow>
           <DataTableHeaderCell>Service</DataTableHeaderCell>
-          <DataTableHeaderCell className="@max-[539px]/tableau:hidden">Stock</DataTableHeaderCell>
+          <DataTableHeaderCell className="@max-[489px]/tableau:hidden">Stock</DataTableHeaderCell>
           <DataTableHeaderCell align="right">Prix unitaire HT</DataTableHeaderCell>
-          <DataTableHeaderCell className="w-px @min-[940px]/liste:hidden"><span className="sr-only">Actions</span></DataTableHeaderCell>
+          <DataTableHeaderCell className="w-px @min-[850px]/liste:hidden"><span className="sr-only">Actions</span></DataTableHeaderCell>
         </DataTableRow>
       </DataTableHead>
       <DataTableBody onKeyDown={moveBetweenRows}>
@@ -204,7 +204,7 @@ export function ServiceViews({
               selected={service.id === selectedId}
               onOpen={() => open(service)}
             />
-            <DataTableCell className="py-2 whitespace-nowrap @max-[539px]/tableau:hidden">
+            <DataTableCell className="py-2 whitespace-nowrap @max-[489px]/tableau:hidden">
               {isTrackedService(service) ? (
                 <span className="flex items-center gap-2.5">
                   <StockLevelBadge item={service} />
@@ -215,7 +215,7 @@ export function ServiceViews({
               )}
             </DataTableCell>
             <AmountCell data-end="">{formatNumberOnly(service.unitPrice)}</AmountCell>
-            <ActionsCell className="@min-[940px]/liste:hidden">{actionsOf(service)}</ActionsCell>
+            <ActionsCell className="@min-[850px]/liste:hidden">{actionsOf(service)}</ActionsCell>
           </DataTableRow>
         ))}
       </DataTableBody>

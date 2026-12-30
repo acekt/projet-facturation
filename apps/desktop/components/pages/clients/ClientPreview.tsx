@@ -27,15 +27,15 @@ function BusinessCard({ client }: { client: Client }) {
   const known = rows.filter((row) => row.value);
   return (
     <div key={client.id} className="flex w-full animate-in flex-col items-center duration-200 fade-in-0">
-      <Illustration name="boutique" className="relative z-10 -mb-6 h-[clamp(64px,13vh,124px)] w-auto drop-shadow-[0_16px_16px_rgba(3,10,40,.5)]" />
-      <div className="w-full rounded-[20px] bg-white px-5 pt-9 pb-4 text-[#0b1a47] shadow-[0_2px_4px_rgba(3,10,40,.25),0_30px_50px_-14px_rgba(3,10,40,.75)]">
-        <p className="line-clamp-2 text-center text-[17px] leading-tight font-bold tracking-[-0.015em]" title={client.name}>{client.name}</p>
+      <Illustration name="boutique" className="relative z-10 -mb-6 h-[clamp(--spacing(16),12vh,--spacing(31))] w-auto drop-shadow-[0_16px_16px_rgba(3,10,40,.5)]" />
+      <div className="w-full rounded-3xl bg-white px-5 pt-9 pb-4 text-[#0b1a47] shadow-[0_2px_4px_rgba(3,10,40,.25),0_30px_50px_-14px_rgba(3,10,40,.75)]">
+        <p className="line-clamp-2 text-center text-lg leading-tight font-bold tracking-[-0.015em]" title={client.name}>{client.name}</p>
         {known.length === 0 ? (
           <p className="pt-2 pb-1 text-center text-sm text-[#55648f]">Aucune coordonnée enregistrée.</p>
         ) : (
           <dl className="mt-3 divide-y divide-[#e3e9f7] text-sm">
             {known.map(({ icon: Icon, label, value }) => (
-              <div key={label} className="flex items-center gap-2.5 py-[7px]">
+              <div key={label} className="flex items-center gap-2.5 py-1.75">
                 <dt className="shrink-0">
                   <Icon aria-hidden="true" className="size-4 text-[#1450f5]" />
                   <span className="sr-only">{label}</span>

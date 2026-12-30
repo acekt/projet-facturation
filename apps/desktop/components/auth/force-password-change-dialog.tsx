@@ -137,7 +137,7 @@ export function ForcePasswordChangeDialog({
       }}
     >
       <DialogContent
-        className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[480px]"
+        className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-120"
         showCloseButton={!isMandatory}
         onInteractOutside={(e) => {
           if (isMandatory) e.preventDefault()
@@ -147,7 +147,7 @@ export function ForcePasswordChangeDialog({
         }}
       >
         <DialogHead
-          media={<IconTile icon={KeyRound} className="size-11 rounded-[14px]" />}
+          media={<IconTile icon={KeyRound} className="size-11 rounded-xl" />}
           title={isMandatory ? "Choisissez votre mot de passe" : "Changer mon mot de passe"}
           description={isMandatory ? "Obligatoire avant d'utiliser Facturier." : "Il servira dès votre prochaine connexion."}
         />

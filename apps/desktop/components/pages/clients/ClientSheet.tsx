@@ -78,7 +78,7 @@ export function ClientSheet({ client, balance, file, creditNotes, user, todayIso
           <div className="flex flex-wrap items-center gap-x-6 gap-y-5">
             <Illustration
               name="boutique"
-              className="-my-3 -ml-1.5 hidden h-[126px] w-auto shrink-0 drop-shadow-[0_18px_18px_rgba(3,10,40,.5)] @min-[760px]/hero:[@media(min-height:700px)]:block"
+              className="-my-3 -ml-1.5 hidden h-31.5 w-auto shrink-0 drop-shadow-[0_18px_18px_rgba(3,10,40,.5)] @min-[680px]/hero:[@media(min-height:630px)]:block"
             />
             <div className="min-w-0 flex-[1_1_340px]">
               <button
@@ -89,10 +89,10 @@ export function ClientSheet({ client, balance, file, creditNotes, user, todayIso
                 <ArrowLeft aria-hidden="true" className="size-4" />
                 Tous les clients
               </button>
-              <h1 ref={titleRef} tabIndex={-1} className="pt-0.5 text-[clamp(1.75rem,5.4cqi,2.25rem)] leading-[1.12] font-bold tracking-[-0.032em] text-balance break-words outline-none">
+              <h1 ref={titleRef} tabIndex={-1} className="pt-0.5 text-[clamp(1.5rem,4.9cqi,1.875rem)] leading-[1.12] font-bold tracking-[-0.032em] text-balance break-words outline-none">
                 {client.name}
               </h1>
-              <p className="pt-1.5 text-[17px] leading-snug text-pretty text-[#e2eaff]">{clientHeadline(client, file, balance, todayIso)}</p>
+              <p className="pt-1.5 text-lg leading-snug text-pretty text-[#e2eaff]">{clientHeadline(client, file, balance, todayIso)}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               {rights.canInvoice && (
@@ -192,11 +192,11 @@ function ContactPopover({ client, onEdit }: { client: Client; onEdit?: (client: 
           <Contact /> Contact <ChevronDown className="size-4" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[346px]">
+      <PopoverContent align="end" className="w-86.5">
         <PopoverHeading title="Coordonnées" hint="Reprises sur les factures et les devis." />
         <dl className="text-sm">
           {rows.map(([label, value]) => (
-            <div key={label} className="flex items-baseline justify-between gap-4 py-[7px]">
+            <div key={label} className="flex items-baseline justify-between gap-4 py-1.75">
               <dt className="shrink-0 text-muted-foreground">{label}</dt>
               <dd className={value ? "min-w-0 text-right font-semibold break-words text-foreground tabular-nums select-text" : "text-muted-foreground"}>{value || "Non renseigné"}</dd>
             </div>
@@ -307,7 +307,7 @@ function ClientFigures({ client, balance, file, todayIso }: { client: Client; ba
   );
 }
 
-const TAB_TABLE = "[--ligne:50px]";
+const TAB_TABLE = "[--ligne:44px]";
 
 function InvoicesTab({ file, creditNotes, todayIso, resetKey, onOpen }: { file: ClientFile; creditNotes: CreditNote[]; todayIso: string; resetKey: string; onOpen: (invoice: Invoice) => void }) {
   const { visible, remaining, showMore } = useShowMore(file.invoices, ROWS, resetKey);
@@ -324,7 +324,7 @@ function InvoicesTab({ file, creditNotes, todayIso, resetKey, onOpen }: { file: 
         <DataTableHead>
           <DataTableRow>
             <DataTableHeaderCell>Facture</DataTableHeaderCell>
-            <DataTableHeaderCell className="@max-[519px]/tableau:hidden">Émise le</DataTableHeaderCell>
+            <DataTableHeaderCell className="@max-[469px]/tableau:hidden">Émise le</DataTableHeaderCell>
             <DataTableHeaderCell>État</DataTableHeaderCell>
             <DataTableHeaderCell align="right">Montant TTC</DataTableHeaderCell>
           </DataTableRow>
@@ -338,7 +338,7 @@ function InvoicesTab({ file, creditNotes, todayIso, resetKey, onOpen }: { file: 
                 className="w-[34%] max-w-none whitespace-nowrap"
                 onOpen={() => onOpen(invoice)}
               />
-              <DateCell className="@max-[519px]/tableau:hidden">{formatDayInWords(invoice.date, todayIso)}</DateCell>
+              <DateCell className="@max-[469px]/tableau:hidden">{formatDayInWords(invoice.date, todayIso)}</DateCell>
               <DataTableCell className="py-2 whitespace-nowrap">
                 <InvoiceStatusBadge invoice={invoice} creditNotes={creditNotes} />
               </DataTableCell>
@@ -367,7 +367,7 @@ function QuotesTab({ quotes, todayIso, resetKey, onOpen }: { quotes: Quote[]; to
         <DataTableHead>
           <DataTableRow>
             <DataTableHeaderCell>Devis</DataTableHeaderCell>
-            <DataTableHeaderCell className="@max-[519px]/tableau:hidden">Établi le</DataTableHeaderCell>
+            <DataTableHeaderCell className="@max-[469px]/tableau:hidden">Établi le</DataTableHeaderCell>
             <DataTableHeaderCell>État</DataTableHeaderCell>
             <DataTableHeaderCell align="right">Montant TTC</DataTableHeaderCell>
           </DataTableRow>
@@ -381,7 +381,7 @@ function QuotesTab({ quotes, todayIso, resetKey, onOpen }: { quotes: Quote[]; to
                 className="w-[34%] max-w-none whitespace-nowrap"
                 onOpen={() => onOpen(quote)}
               />
-              <DateCell className="@max-[519px]/tableau:hidden">{formatDayInWords(quote.date, todayIso)}</DateCell>
+              <DateCell className="@max-[469px]/tableau:hidden">{formatDayInWords(quote.date, todayIso)}</DateCell>
               <DataTableCell className="py-2 whitespace-nowrap">
                 <QuoteStatusBadge quote={quote} />
               </DataTableCell>
@@ -432,9 +432,9 @@ function NextStepCard({ step, client, onOpenInvoice, onOpenQuote, onRemind }: {
 }) {
   const look = step.kind === "overdue" ? ({ icon: ClockAlert, tone: "corail" } as const) : step.kind === "credit" ? ({ icon: Undo2, tone: "ambre" } as const) : ({ icon: Hourglass, tone: "violet" } as const);
   return (
-    <section aria-label="Prochaine étape" className="panel px-5 py-[18px]">
+    <section aria-label="Prochaine étape" className="panel px-5 py-4.5">
       <div className="flex items-start gap-3.5">
-        <IconBubble {...look} className="size-[42px] [&_svg]:size-5" />
+        <IconBubble {...look} className="size-10.5 [&_svg]:size-5" />
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-bold tracking-[-0.01em] text-pretty">{step.title}</h2>
           <p className="pt-0.5 text-sm text-pretty text-muted-foreground tabular-nums">{step.text}</p>

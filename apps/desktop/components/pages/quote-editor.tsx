@@ -537,7 +537,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
             onDiscountChange={(d) => updateDraft("discount", d)}
             disabled={isLocked}
           >
-            <Button type="button" variant="outline" className="@min-[900px]/editeur:hidden" onClick={() => setPreviewOpen(true)} disabled={!selectedClient || isSubmitting}>
+            <Button type="button" variant="outline" className="@min-[810px]/editeur:hidden" onClick={() => setPreviewOpen(true)} disabled={!selectedClient || isSubmitting}>
               <Eye /> Aperçu
             </Button>
             {!isConverted && (

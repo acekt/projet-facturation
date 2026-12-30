@@ -12,7 +12,7 @@ import { auditAction, auditDetailRows } from "@/lib/labels";
 /** Un compte supprimé garde ses actions au journal, sans son adresse. */
 export const auditActor = (log: Pick<HubAuditItem, "actorEmail">): string => log.actorEmail || "Compte supprimé";
 
-const code = (value: string) => <span className="font-code text-[13px] font-normal break-all">{value}</span>;
+const code = (value: string) => <span className="font-code text-xs font-normal break-all">{value}</span>;
 
 /** Une ligne du journal, avec tout ce qui a été enregistré. */
 export function AuditPanel({ log, open, onOpenChange }: { log: HubAuditItem | null; open: boolean; onOpenChange: (open: boolean) => void }) {

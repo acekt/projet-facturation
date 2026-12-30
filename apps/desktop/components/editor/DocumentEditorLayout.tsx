@@ -40,10 +40,10 @@ export function DocumentEditorLayout({ title, status, onBack, backLabel, steps, 
       </EditorHeader>
       <div className="flex min-h-0 flex-1 gap-5 pb-1">
         {/* Fenêtre basse : le client et les dates défilent avec les lignes, sinon il ne reste la place que d'un article. */}
-        <div ref={formRef} className="panel flex min-w-0 flex-1 flex-col overflow-hidden [@media(max-height:719px)]:overflow-y-auto [@media(max-height:719px)]:overscroll-contain [@media(max-height:719px)]:scroll-pb-[132px]">
+        <div ref={formRef} className="panel flex min-w-0 flex-1 flex-col overflow-hidden [@media(max-height:649px)]:overflow-y-auto [@media(max-height:649px)]:overscroll-contain [@media(max-height:649px)]:scroll-pb-33">
           {header}
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-[22px] pb-5 [@media(max-height:719px)]:flex-[1_0_auto] [@media(max-height:719px)]:overflow-visible">{children}</div>
-          <div className="shrink-0 [@media(max-height:719px)]:sticky [@media(max-height:719px)]:bottom-0 [@media(max-height:719px)]:z-10">{footer}</div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-5.5 pb-5 [@media(max-height:649px)]:flex-[1_0_auto] [@media(max-height:649px)]:overflow-visible">{children}</div>
+          <div className="shrink-0 [@media(max-height:649px)]:sticky [@media(max-height:649px)]:bottom-0 [@media(max-height:649px)]:z-10">{footer}</div>
         </div>
         {stage}
       </div>
@@ -74,7 +74,7 @@ export function DraftStatus({ number, isDirty, savedLabel }: { number: React.Rea
 /** Objet du document, écrit directement en tête des lignes. */
 export function SubjectField({ value, onChange, placeholder, label, disabled }: { value: string; onChange: (value: string) => void; placeholder: string; label: string; disabled: boolean }) {
   return (
-    <label className="group -mx-[22px] mb-3.5 flex shrink-0 cursor-text items-center gap-3 border-b border-border px-[22px] transition-colors focus-within:bg-surface-hover hover:bg-surface-hover has-disabled:cursor-default has-disabled:hover:bg-transparent">
+    <label className="group -mx-5.5 mb-3.5 flex shrink-0 cursor-text items-center gap-3 border-b border-border px-5.5 transition-colors focus-within:bg-surface-hover hover:bg-surface-hover has-disabled:cursor-default has-disabled:hover:bg-transparent">
       <PenLine aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-focus-within:text-primary" />
       <span className="sr-only">{label}</span>
       <input
@@ -86,7 +86,7 @@ export function SubjectField({ value, onChange, placeholder, label, disabled }: 
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
         disabled={disabled}
-        className="h-12 min-w-0 flex-1 bg-transparent text-sm font-medium outline-none placeholder:font-normal placeholder:text-muted-foreground"
+        className="h-11 min-w-0 flex-1 bg-transparent text-sm font-medium outline-none placeholder:font-normal placeholder:text-muted-foreground"
       />
     </label>
   );
@@ -103,7 +103,7 @@ export function NotesField({ value, onChange, placeholder, disabled }: { value: 
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
-        className="min-h-[76px] resize-none"
+        className="min-h-19 resize-none"
         disabled={disabled}
       />
     </div>

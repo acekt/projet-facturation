@@ -74,7 +74,7 @@ export function BackupsCard({ state, className }: { state: BackupsState; classNa
                 <IconBubble icon={Archive} tone="turquoise" />
                 <span className="min-w-0 text-sm">
                   <span className="block font-semibold text-foreground">{backupTitle(backup)}</span>
-                  <span className="block text-muted-foreground">
+                  <span className="block text-xs text-muted-foreground">
                     {backupLabel(backup.label)}, {formatBackupSize(backup.sizeBytes)}
                   </span>
                 </span>
@@ -128,7 +128,7 @@ function RestoreNotices({ status, onChanged }: { status: RestoreStatus; onChange
       {lastResult && (
         <div role={succeeded ? "status" : "alert"} className={cn("rounded-xl px-4 py-3 text-sm", TONE_SOFT[succeeded ? "turquoise" : "corail"])}>
           <p className="flex items-center gap-2 font-semibold">
-            {succeeded ? <CircleCheck aria-hidden="true" className="size-[18px] shrink-0" /> : <CircleAlert aria-hidden="true" className="size-[18px] shrink-0" />}
+            {succeeded ? <CircleCheck aria-hidden="true" className="size-4.5 shrink-0" /> : <CircleAlert aria-hidden="true" className="size-4.5 shrink-0" />}
             {succeeded ? "Sauvegarde restaurée" : "Restauration non appliquée"}
           </p>
           <p className="pt-1 break-words">
@@ -152,7 +152,7 @@ function RestoreNotices({ status, onChanged }: { status: RestoreStatus; onChange
       {pending && (
         <div role="status" className={cn("rounded-xl px-4 py-3 text-sm", TONE_SOFT.ambre)}>
           <p className="flex items-center gap-2 font-semibold">
-            <RotateCcw aria-hidden="true" className="size-[18px] shrink-0" />
+            <RotateCcw aria-hidden="true" className="size-4.5 shrink-0" />
             Restauration prête
           </p>
           <p className="pt-1 text-pretty">

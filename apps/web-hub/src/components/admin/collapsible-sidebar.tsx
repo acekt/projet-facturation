@@ -50,15 +50,15 @@ export function CollapsibleSidebar({ collapsed, onToggle, openAlerts = 0 }: Coll
         aria-current={isActive ? "page" : undefined}
         aria-label={collapsed ? [title, meaning].filter(Boolean).join(", ") : undefined}
         title={collapsed ? undefined : meaning}
-        className={cn("menu-item [@media(max-height:719px)]:min-h-9", collapsed && "justify-center px-0")}
+        className={cn("menu-item [@media(max-height:649px)]:min-h-9", collapsed && "justify-center px-0")}
       >
-        <Icon className="size-[19px] shrink-0" aria-hidden="true" />
+        <Icon className="size-4.75 shrink-0" aria-hidden="true" />
         {!collapsed && <span className="min-w-0 flex-1 truncate">{menu}</span>}
         {count > 0 && (
           <span
             className={cn(
               "rounded-full text-center leading-none font-bold text-white tabular-nums",
-              collapsed ? "absolute top-0 right-0 min-w-5 bg-[#2e66ff] px-1 py-[3px] text-[11px]" : "min-w-[22px] px-1.5 py-[5px] text-[12.5px]",
+              collapsed ? "absolute top-0 right-0 min-w-5 bg-[#2e66ff] px-1 py-[3px] text-2xs" : "min-w-5.5 px-1.5 py-1.25 text-2xs",
               !collapsed && (isActive ? "bg-white/25" : "bg-[rgba(191,205,242,.16)]"),
             )}
           >
@@ -82,7 +82,7 @@ export function CollapsibleSidebar({ collapsed, onToggle, openAlerts = 0 }: Coll
     <aside
       className={cn(
         "on-photo relative z-40 hidden h-full shrink-0 flex-col overflow-hidden bg-(image:--menu-fond) pt-5 pb-3.5 transition-[width] duration-200 ease-out md:flex",
-        collapsed ? "w-[76px] px-3" : "w-[248px] px-3.5",
+        collapsed ? "w-19 px-3" : "w-62 px-3.5",
       )}
     >
       {/* La photo n'occupe que la place laissée sous le menu : dans une fenêtre basse, elle s'efface devant les rubriques. */}
@@ -91,12 +91,12 @@ export function CollapsibleSidebar({ collapsed, onToggle, openAlerts = 0 }: Coll
         alt=""
         aria-hidden="true"
         draggable={false}
-        className="pointer-events-none absolute bottom-0 left-0 h-[clamp(110px,calc(100vh-520px),330px)] w-[248px] max-w-none object-cover opacity-[.62] select-none [mask-image:linear-gradient(180deg,transparent,#000_60%)]"
+        className="pointer-events-none absolute bottom-0 left-0 h-[clamp(--spacing(27.5),calc(100vh_-_--spacing(130)),--spacing(82.5))] w-62 max-w-none object-cover opacity-[.62] select-none [mask-image:linear-gradient(180deg,transparent,#000_60%)]"
         style={{ objectPosition: "26% 78%" }}
       />
 
       <div className={cn("relative flex items-center pb-4", collapsed ? "flex-col gap-3" : "justify-between pl-2")}>
-        {collapsed ? <BrandMark className="size-[34px]" /> : <BrandLogo suffix="Hub" markClassName="size-[33px]" className="gap-2 text-[21px]" />}
+        {collapsed ? <BrandMark className="size-8.5" /> : <BrandLogo suffix="Hub" markClassName="size-8.25" className="gap-2 text-xl" />}
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -104,9 +104,9 @@ export function CollapsibleSidebar({ collapsed, onToggle, openAlerts = 0 }: Coll
               onClick={onToggle}
               aria-label={toggleLabel}
               aria-expanded={!collapsed}
-              className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] text-sidebar-foreground transition-colors hover:bg-white/8 hover:text-white focus-visible:outline-3 focus-visible:outline-ring"
+              className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-foreground transition-colors hover:bg-white/8 hover:text-white focus-visible:outline-3 focus-visible:outline-ring"
             >
-              <ToggleIcon className="size-[18px]" aria-hidden="true" />
+              <ToggleIcon className="size-4.5" aria-hidden="true" />
             </button>
           </TooltipTrigger>
           <TooltipContent side="right">{toggleLabel}</TooltipContent>
@@ -130,11 +130,11 @@ export function CollapsibleSidebar({ collapsed, onToggle, openAlerts = 0 }: Coll
           collapsed ? "justify-center" : "gap-2.5",
         )}
       >
-        <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-white text-[#103fc6]">
-          <ShieldCheck className="size-[19px]" />
+        <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-md bg-white text-[#103fc6]">
+          <ShieldCheck className="size-4.75" />
         </span>
         {!collapsed && (
-          <p className="min-w-0 text-[12.5px] leading-tight text-[#b7c6ee]">
+          <p className="min-w-0 text-xs leading-tight text-[#b7c6ee]">
             <span className="block truncate text-sm font-semibold text-white">Console Facturier</span>
             Super-administration
           </p>

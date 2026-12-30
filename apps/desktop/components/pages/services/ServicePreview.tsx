@@ -23,10 +23,10 @@ function ServiceCard({ service }: { service: Service }) {
     <div key={service.id} className="flex w-full animate-in flex-col items-center duration-200 fade-in-0">
       <Illustration
         name={isTrackedService(service) ? "carton" : "outils"}
-        className="relative z-10 -mb-7 h-[clamp(84px,18vh,168px)] w-auto drop-shadow-[0_16px_16px_rgba(3,10,40,.5)]"
+        className="relative z-10 -mb-7 h-[clamp(--spacing(21),16vh,--spacing(42))] w-auto drop-shadow-[0_16px_16px_rgba(3,10,40,.5)]"
       />
-      <div className="w-full rounded-[20px] bg-white px-5 pt-10 pb-5 text-center text-[#0b1a47] shadow-[0_2px_4px_rgba(3,10,40,.25),0_30px_50px_-14px_rgba(3,10,40,.75)]">
-        <p className="line-clamp-2 text-[17px] leading-tight font-bold tracking-[-0.015em]" title={service.name}>{service.name}</p>
+      <div className="w-full rounded-3xl bg-white px-5 pt-10 pb-5 text-center text-[#0b1a47] shadow-[0_2px_4px_rgba(3,10,40,.25),0_30px_50px_-14px_rgba(3,10,40,.75)]">
+        <p className="line-clamp-2 text-lg leading-tight font-bold tracking-[-0.015em]" title={service.name}>{service.name}</p>
         <p className="truncate pt-1 text-sm font-medium text-[#1450f5]">{categoryOf(service)}</p>
         <p className="line-clamp-3 pt-2 text-sm text-pretty text-[#55648f]" title={description || undefined}>{description || "Aucune description."}</p>
       </div>

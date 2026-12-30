@@ -13,11 +13,16 @@ import { NATURE_LOOK } from "./CreditNoteNatureBadge"
 import { CreditNoteActionsMenu, isRefundable, type CreditNoteHandlers } from "./CreditNoteViews"
 
 /** Ce que l'avoir a changé, en une phrase. Le texte vient de la règle de classement : il ne peut pas la contredire. */
-export function creditNoteEffect(note: CreditNote, invoiceInfo: InvoiceStatusInfo | null): string {
+export function creditNoteEffect(note: CreditNote, invoiceInfo: InvoiceStatusInfo | null): React.ReactNode {
   const nature = getCreditNoteNatureInfo(note, invoiceInfo)
   if (nature.key !== "deducted" || !invoiceInfo) return nature.description
-  const left = invoiceInfo.remainingAmount === 0 ? "Plus rien à payer." : `Reste ${formatCurrency(invoiceInfo.remainingAmount)} à payer.`
-  return `Déduit de la facture ${resolveCreditNoteInvoiceNumber(note, undefined, invoiceInfo)}. ${left}`
+  // Ni le numéro ni le montant ne se coupent en fin de ligne.
+  return (
+    <>
+      Déduit de la facture <span className="whitespace-nowrap">{resolveCreditNoteInvoiceNumber(note, undefined, invoiceInfo)}</span>.{" "}
+      {invoiceInfo.remainingAmount === 0 ? "Plus rien à payer." : <>Reste <span className="whitespace-nowrap">{formatCurrency(invoiceInfo.remainingAmount)}</span> à payer.</>}
+    </>
+  )
 }
 
 interface CreditNotePreviewProps extends CreditNoteHandlers {

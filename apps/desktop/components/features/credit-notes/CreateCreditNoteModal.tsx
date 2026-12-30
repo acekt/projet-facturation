@@ -412,7 +412,7 @@ export function CreateCreditNoteModal({
             </>
           )
         }
-        className="sm:max-w-[780px]"
+        className="sm:max-w-195"
       >
         {/* Entrée dans un champ n'émet pas l'avoir : l'action est définitive, elle passe par son bouton. */}
         <div

@@ -25,10 +25,10 @@ export default function SetupClient() {
   return (
     <AuthScene
       aside={<SetupLeftPanel wizard={wizard} />}
-      className="max-w-[640px] overflow-clip [--marge:clamp(20px,3.4vw,44px)] min-[66rem]:w-[600px]"
+      className="max-w-160 overflow-clip [--marge:clamp(20px,3.4vw,44px)] min-[59.5rem]:w-150"
     >
       <header className="flex shrink-0 items-center gap-4 px-(--marge) pt-5">
-        <BrandMark className="size-9 min-[66rem]:hidden" seal="var(--card)" />
+        <BrandMark className="size-9 min-[59.5rem]:hidden" seal="var(--card)" />
         <ol aria-label="Étapes de l'installation" className="-ml-1.5 flex min-w-0 items-center gap-1">
           {STEPS.map(({ id, label }) => {
             const isCurrent = step === id;
@@ -42,7 +42,7 @@ export default function SetupClient() {
                   disabled={loading}
                   onClick={() => (id === 1 ? setStep(1) : goToAdmin())}
                   className={cn(
-                    'flex h-11 items-center gap-2.5 rounded-full pr-3.5 pl-1.5 text-sm transition-colors enabled:cursor-pointer focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring',
+                    'flex h-(--commande) items-center gap-2.5 rounded-full pr-3.5 pl-1.5 text-sm transition-colors enabled:cursor-pointer focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring',
                     isCurrent ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground enabled:hover:text-foreground'
                   )}
                 >

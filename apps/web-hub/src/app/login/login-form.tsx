@@ -57,7 +57,7 @@ export function LoginForm() {
   };
 
   return (
-    <form noValidate onSubmit={handleSubmit} onInput={(e) => recheck(e.currentTarget)} className="flex flex-col gap-[18px] [@media(max-height:719px)]:gap-3.5">
+    <form noValidate onSubmit={handleSubmit} onInput={(e) => recheck(e.currentTarget)} className="flex flex-col gap-4.5 [@media(max-height:649px)]:gap-3.5">
       {message && <AuthError id="login-error">{message}</AuthError>}
 
       <FieldRow id="email" label="Adresse e-mail" error={errors.email}>

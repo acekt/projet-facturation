@@ -235,7 +235,7 @@ export function UserEditor({ onBack, editingId }: UserEditorProps) {
               <FieldRow id="name" label="Nom complet" required error={errors.name}>
                 {(aria) => <Input {...aria} value={formData.name} onChange={(e) => setField("name", e.target.value)} autoFocus={!editingId} />}
               </FieldRow>
-              <div className="grid gap-4 @min-[560px]/formulaire:grid-cols-2">
+              <div className="grid gap-4 @min-[500px]/formulaire:grid-cols-2">
                 <FieldRow
                   id="email"
                   label="Adresse e-mail"
@@ -357,7 +357,7 @@ function BadgeStage({ name, email, role, isActive }: { name: string; email: stri
   return (
     <aside
       aria-label="Aperçu du compte"
-      className="hidden w-[372px] shrink-0 flex-col overflow-y-auto overscroll-contain rounded-[20px] bg-[radial-gradient(90%_60%_at_50%_0%,#2f66ff_0%,#1546d6_46%,#0b2a8c_100%)] px-6 pt-10 pb-6 text-white @min-[900px]/editeur:flex"
+      className="hidden w-93 shrink-0 flex-col overflow-y-auto overscroll-contain rounded-3xl bg-[radial-gradient(90%_60%_at_50%_0%,#2f66ff_0%,#1546d6_46%,#0b2a8c_100%)] px-6 pt-10 pb-6 text-white @min-[810px]/editeur:flex"
     >
       <div className="flex flex-1 items-center justify-center pb-7">
         <AccessBadge name={name} email={email} role={role} isActive={isActive} />

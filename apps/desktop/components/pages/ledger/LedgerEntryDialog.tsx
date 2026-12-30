@@ -167,7 +167,7 @@ export function LedgerEntryDialog({ isOpen, onOpenChange, defaultType = "IN", on
     <FormDialog
       open={isOpen}
       onOpenChange={onOpenChange}
-      media={<IconBubble icon={isIncome ? ArrowDownLeft : ArrowUpRight} tone={isIncome ? "turquoise" : "ambre"} className="size-12 [&_svg]:size-[22px]" />}
+      media={<IconBubble icon={isIncome ? ArrowDownLeft : ArrowUpRight} tone={isIncome ? "turquoise" : "ambre"} className="size-12 [&_svg]:size-5.5" />}
       title={isIncome ? "Nouvelle recette" : "Nouvelle dépense"}
       description={isIncome ? "Argent reçu en dehors d'une facture : les règlements de factures s'inscrivent tout seuls." : "Argent sorti de la caisse, du téléphone ou de la banque."}
       onSubmit={handleSubmit}
@@ -251,7 +251,7 @@ export function LedgerEntryDialog({ isOpen, onOpenChange, defaultType = "IN", on
             maxLength={1000}
             placeholder={isIncome ? "Vente au comptoir de deux extincteurs" : "Carburant pour l'intervention à Owendo"}
             disabled={isSubmitting}
-            className="min-h-[72px]"
+            className="min-h-18"
           />
         )}
       </FieldRow>
@@ -331,7 +331,7 @@ export function LedgerEntryDialog({ isOpen, onOpenChange, defaultType = "IN", on
                 type="button"
                 disabled={isSubmitting || isReadingProof}
                 onClick={() => fileInputRef.current?.click()}
-                className="flex min-h-14 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border-[1.5px] border-dashed border-input px-4 text-sm font-medium text-muted-foreground transition-colors hover:border-primary hover:bg-surface-hover hover:text-foreground focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60"
+                className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border-[1.5px] border-dashed border-input px-4 text-sm font-medium text-muted-foreground transition-colors hover:border-primary hover:bg-surface-hover hover:text-foreground focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60"
               >
                 {isReadingProof ? <Loader2 className="size-5 animate-spin motion-reduce:animate-none" /> : <ImagePlus className="size-5 text-primary" />}
                 {isReadingProof ? "Préparation de l'image…" : "Joindre la photo d'un reçu ou d'une facture"}

@@ -43,8 +43,8 @@ export interface ChartScope {
   columns?: boolean
 }
 
-const PLOT_HEIGHT = 244
-const LABEL_GAP = 18
+const PLOT_HEIGHT = 220
+const LABEL_GAP = 16
 const FILL: Record<SeriesTone, string> = { turquoise: "bg-turquoise", ambre: "bg-ambre", royal: "bg-royal" }
 
 const valueOf = (point: CashflowPoint, key: SeriesKey) => Number(point[key] ?? 0) || 0
@@ -58,7 +58,7 @@ function endMark(lastIndex: number, tone: SeriesTone, shift: number) {
     return (
       <g key={index}>
         <circle cx={cx} cy={cy} r={5} fill={`var(--${tone})`} stroke="var(--card)" strokeWidth={2.5} />
-        <text x={cx + 11} y={cy + shift} dy=".35em" fontSize={14} fontWeight={700} fill="var(--foreground)">
+        <text x={cx + 11} y={cy + shift} dy=".35em" fontSize={13} fontWeight={700} fill="var(--foreground)">
           {formatCompactAmount(amount, 2)}
         </text>
       </g>
@@ -85,8 +85,8 @@ function FiguresTable({ points, view }: { points: CashflowPoint[]; view: ChartVi
   const withBalance = (values: number[]) => (view.balance ? [...values, values[0] - values[1]] : values)
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <table className="w-full text-sm tabular-nums">
-        <thead className="sticky top-0 bg-popover text-xs text-muted-foreground">
+      <table className="w-full border-separate border-spacing-0 text-sm tabular-nums">
+        <thead className="sticky -top-px bg-popover text-xs text-muted-foreground">
           <tr>
             <th scope="col" className="py-2 text-left font-medium">
               Date
@@ -98,9 +98,9 @@ function FiguresTable({ points, view }: { points: CashflowPoint[]; view: ChartVi
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody className="[&>tr>*]:border-t [&>tr>*]:border-border">
           {rows.map((row, index) => (
-            <tr key={`${row.label}-${index}`} className="border-t border-border">
+            <tr key={`${row.label}-${index}`}>
               <th scope="row" className="py-1.5 text-left font-medium whitespace-nowrap">
                 {row.label}
               </th>
@@ -112,8 +112,8 @@ function FiguresTable({ points, view }: { points: CashflowPoint[]; view: ChartVi
             </tr>
           ))}
         </tbody>
-        <tfoot className="sticky bottom-0 bg-popover">
-          <tr className="border-t-2 border-border font-bold">
+        <tfoot className="sticky -bottom-px bg-popover [&>tr>*]:border-t-2 [&>tr>*]:border-border">
+          <tr className="font-bold">
             <th scope="row" className="py-2 text-left">
               Total
             </th>
@@ -137,7 +137,7 @@ interface PlotProps {
   height?: number
 }
 
-const AXIS_TICK = { fontSize: 13, fill: "var(--muted-foreground)" }
+const AXIS_TICK = { fontSize: 12, fill: "var(--muted-foreground)" }
 
 /** Repères communs aux deux dessins. Des éléments, pas un composant : recharts ne reconnaît que ses propres enfants directs. */
 function axes(points: CashflowPoint[], view: ChartView, cursor: React.ComponentProps<typeof Tooltip>["cursor"], animated: boolean) {
@@ -248,7 +248,7 @@ function ChartMenu({
 }) {
   const [open, setOpen] = React.useState(false)
   if (views.length < 2 && scopes.length < 2) return null
-  const check = <Check className="size-[18px] text-primary" />
+  const check = <Check className="size-4.5 text-primary" />
   const pick = (action: () => void) => () => {
     action()
     setOpen(false)
@@ -261,7 +261,7 @@ function ChartMenu({
           <ChevronDown aria-hidden="true" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[320px] px-2 pt-4 pb-3">
+      <PopoverContent align="end" className="w-80 px-2 pt-4 pb-3">
         <PopoverHeading className="px-2.5 pb-2" title="Ce que montre le graphique" />
         {scopes.length > 1 &&
           scopes.map((s) => (
@@ -309,7 +309,7 @@ export function ActivityChart({ title, scopes, views }: { title: string; scopes:
     <SectionCard
       title={title}
       hint={
-        <span className="flex flex-wrap gap-x-[18px] gap-y-1 pt-0.5">
+        <span className="flex flex-wrap gap-x-4.5 gap-y-1 pt-0.5">
           {view.series.map((s) => (
             <span key={s.key} className="inline-flex items-center gap-2">
               <span aria-hidden="true" className={cn("h-[3px] w-3.5 rounded-full", FILL[s.tone])} />
@@ -328,7 +328,7 @@ export function ActivityChart({ title, scopes, views }: { title: string; scopes:
                   Tous les chiffres
                 </Button>
               </PopoverTrigger>
-              <PopoverContent align="end" className="flex w-[400px] flex-col overflow-hidden">
+              <PopoverContent align="end" className="flex w-100 flex-col overflow-hidden">
                 <PopoverHeading title={title} hint={`${scope.label}, montants en FCFA.`} />
                 <FiguresTable points={points} view={view} />
               </PopoverContent>
@@ -360,7 +360,7 @@ export function ActivityChart({ title, scopes, views }: { title: string; scopes:
 function PointCard({ point, view }: { point: CashflowPoint; view: ChartView }) {
   const values = view.series.map((s) => valueOf(point, s.key))
   return (
-    <div className="min-w-[210px] rounded-xl bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg">
+    <div className="min-w-52.5 rounded-xl bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg">
       <p className="pb-1 font-bold">{point.label}</p>
       {view.series.map((s, index) => (
         <p key={s.key} className="flex items-center justify-between gap-5 py-0.5">

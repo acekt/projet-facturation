@@ -40,7 +40,7 @@ export const DocumentSheet = React.memo(function DocumentSheet({
 export function SheetExpand({ onExpand, disabled, title }: { onExpand: () => void; disabled?: boolean; title?: string }) {
   return (
     <>
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-[120px] bg-linear-to-t from-fond-feuille from-6% via-fond-feuille/72 via-46% to-fond-feuille/0" />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-30 bg-linear-to-t from-fond-feuille from-6% via-fond-feuille/72 via-46% to-fond-feuille/0" />
       <Button type="button" variant="outline" className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full shadow-md" onClick={onExpand} disabled={disabled} title={title}>
         <Maximize2 className="size-4" />
         Voir en grand

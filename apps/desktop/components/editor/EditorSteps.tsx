@@ -30,20 +30,20 @@ export function EditorSteps({
         const isCurrent = index === position;
         return (
           <li key={step} className="flex items-center gap-1">
-            {index > 0 && <span aria-hidden="true" className={cn("h-0.5 w-5 rounded-full @min-[960px]/editeur:w-[34px]", index <= position ? "bg-turquoise" : "bg-border")} />}
+            {index > 0 && <span aria-hidden="true" className={cn("h-0.5 w-5 rounded-full @min-[860px]/editeur:w-8.5", index <= position ? "bg-turquoise" : "bg-border")} />}
             <button
               type="button"
               aria-current={isCurrent ? "step" : undefined}
               onClick={() => onSelect(step)}
               className={cn(
-                "flex h-11 cursor-pointer items-center gap-2.5 rounded-full text-sm font-medium transition-colors focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring",
-                isCurrent ? "bg-card pr-3.5 pl-1.5 font-semibold text-foreground shadow-sm" : "px-1.5 text-muted-foreground hover:text-foreground @min-[820px]/editeur:pr-3.5"
+                "flex h-(--commande) cursor-pointer items-center gap-2.5 rounded-full text-sm font-medium transition-colors focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring",
+                isCurrent ? "bg-card pr-3.5 pl-1.5 font-semibold text-foreground shadow-sm" : "px-1.5 text-muted-foreground hover:text-foreground @min-[740px]/editeur:pr-3.5"
               )}
             >
               <StepBubble number={index + 1} state={isDone ? "done" : isCurrent ? "current" : "next"} />
-              <span className={cn(!isCurrent && "sr-only @min-[820px]/editeur:not-sr-only")}>
+              <span className={cn(!isCurrent && "sr-only @min-[740px]/editeur:not-sr-only")}>
                 {labels[step]}
-                {step === "final" && finalDetail && <span className="hidden @min-[820px]/editeur:inline"> {finalDetail}</span>}
+                {step === "final" && finalDetail && <span className="hidden @min-[740px]/editeur:inline"> {finalDetail}</span>}
               </span>
               {isDone && <span className="sr-only">, terminé</span>}
             </button>

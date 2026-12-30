@@ -196,7 +196,7 @@ export const HEALTH: Record<"champion" | "stable" | "watch" | "churn_risk", { la
   champion: { label: "Très active", plural: "Très actives", range: "80 à 100", tone: "turquoise" },
   stable: { label: "Stable", plural: "Stables", range: "60 à 79", tone: "royal" },
   watch: { label: "À surveiller", plural: "À surveiller", range: "40 à 59", tone: "ambre" },
-  churn_risk: { label: "À risque", plural: "À risque", range: "moins de 40", tone: "corail" },
+  churn_risk: { label: "À risque", plural: "À risque", range: "sous 40", tone: "corail" },
 };
 
 /** Ancienneté du dernier signe de vie d'un poste. */

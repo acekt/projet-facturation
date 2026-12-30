@@ -232,10 +232,10 @@ export function ClientViews({
       <DataTableHead>
         <DataTableRow>
           <DataTableHeaderCell>Client</DataTableHeaderCell>
-          <DataTableHeaderCell className="@max-[619px]/tableau:hidden">Dernière facture</DataTableHeaderCell>
+          <DataTableHeaderCell className="@max-[559px]/tableau:hidden">Dernière facture</DataTableHeaderCell>
           <DataTableHeaderCell>État</DataTableHeaderCell>
           <DataTableHeaderCell align="right">Reste à payer</DataTableHeaderCell>
-          <DataTableHeaderCell className="w-px @min-[940px]/liste:hidden"><span className="sr-only">Actions</span></DataTableHeaderCell>
+          <DataTableHeaderCell className="w-px @min-[850px]/liste:hidden"><span className="sr-only">Actions</span></DataTableHeaderCell>
         </DataTableRow>
       </DataTableHead>
       <DataTableBody onKeyDown={moveBetweenRows}>
@@ -251,14 +251,14 @@ export function ClientViews({
                 selected={client.id === selectedId}
                 onOpen={() => open(client)}
               />
-              <DateCell className="@max-[619px]/tableau:hidden">{formatDayInWords(balance.lastInvoiceOn, todayIso)}</DateCell>
+              <DateCell className="@max-[559px]/tableau:hidden">{formatDayInWords(balance.lastInvoiceOn, todayIso)}</DateCell>
               <DataTableCell className="py-2 whitespace-nowrap">
                 <ClientStateBadge client={client} balance={balance} />
               </DataTableCell>
               <AmountCell data-end="" className={cn(balance.remaining === 0 && "font-medium text-muted-foreground")}>
                 {formatNumberOnly(balance.remaining)}
               </AmountCell>
-              <ActionsCell className="@min-[940px]/liste:hidden">{actionsOf(client)}</ActionsCell>
+              <ActionsCell className="@min-[850px]/liste:hidden">{actionsOf(client)}</ActionsCell>
             </DataTableRow>
           );
         })}

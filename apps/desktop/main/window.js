@@ -2,7 +2,8 @@
 
 const path = require('path');
 const fs = require('fs');
-const { BrowserWindow, dialog, nativeImage, app, nativeTheme } = require('electron');
+const { BrowserWindow, dialog, nativeImage, app, nativeTheme, screen } = require('electron');
+const { openingSize } = require('./window-size');
 
 /** Fond de fenêtre avant le premier rendu : celui des pages, pour éviter un éclair d'une autre couleur (ADR-0109). */
 const WINDOW_BACKGROUND = { light: '#f3f6fc', dark: '#0a1228' };
@@ -203,8 +204,7 @@ function createMainWindow({
   const appIcon = resolveAppIcon(resourcesPath, baseDir, logToFile);
   const isDark = nativeTheme && nativeTheme.shouldUseDarkColors;
   const winOpts = {
-    width: 1280,
-    height: 820,
+    ...openingSize(screen.getPrimaryDisplay().workAreaSize),
     minWidth: 900,
     minHeight: 600,
     title: 'Facturier — Gestion & Facturation',
@@ -285,11 +285,11 @@ function createMainWindow({
   :root{color-scheme:light dark;--fond:#f3f6fc;--encre:#0b1533;--gris:#536080;--creux:#e7eeff;--bouton:#1450f5}
   @media (prefers-color-scheme:dark){:root{--fond:#0a1228;--encre:#eef3ff;--gris:#a6b3d3;--creux:#1a2650;--bouton:#2f62f2}}
   body{margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;
-    background:var(--fond);color:var(--encre);font:400 15px/1.5 'Segoe UI',system-ui,sans-serif;-webkit-app-region:drag}
-  h1{margin:0;font-size:22px;letter-spacing:-.02em} p{margin:0;max-width:480px;text-align:center;color:var(--gris)}
+    background:var(--fond);color:var(--encre);font:400 14px/1.5 'Segoe UI',system-ui,sans-serif;-webkit-app-region:drag}
+  h1{margin:0;font-size:20px;letter-spacing:-.02em} p{margin:0;max-width:480px;text-align:center;color:var(--gris)}
   code{max-width:480px;padding:8px 14px;border-radius:10px;background:var(--creux);font:13px/1.4 Consolas,monospace;word-break:break-all}
-  button{-webkit-app-region:no-drag;margin-top:8px;height:44px;padding:0 22px;border:0;border-radius:12px;background:var(--bouton);
-    color:#fff;font:600 15px 'Segoe UI',system-ui,sans-serif;cursor:pointer}
+  button{-webkit-app-region:no-drag;margin-top:8px;height:36px;padding:0 18px;border:0;border-radius:10px;background:var(--bouton);
+    color:#fff;font:600 13px 'Segoe UI',system-ui,sans-serif;cursor:pointer}
   button:focus-visible{outline:3px solid var(--bouton);outline-offset:2px} small{color:var(--gris);font-size:12px}
 </style></head>
 <body>

@@ -18,8 +18,8 @@ export function StateScreen({ illustration, title, children, detail, actions, fu
   role?: "alert";
 }) {
   const card = (
-    <div role={role} className={cn("m-auto w-full max-w-[480px] rounded-[26px] bg-card px-7 pt-7 pb-8 text-center text-card-foreground", full ? "shadow-[0_40px_80px_-30px_rgba(3,10,40,.75)]" : "shadow-sm")}>
-      <Illustration name={illustration} className="mx-auto h-[128px] w-[150px]" />
+    <div role={role} className={cn("m-auto w-full max-w-120 rounded-4xl bg-card px-7 pt-7 pb-8 text-center text-card-foreground", full ? "shadow-[0_40px_80px_-30px_rgba(3,10,40,.75)]" : "shadow-sm")}>
+      <Illustration name={illustration} className="mx-auto h-32 w-37.5" />
       <h1 className="pt-4 text-2xl font-bold tracking-[-0.025em] text-balance">{title}</h1>
       <div className="pt-2 text-sm text-pretty text-muted-foreground">{children}</div>
       {detail}

@@ -103,7 +103,7 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "flex h-11 w-fit cursor-pointer items-center justify-between gap-2 rounded-lg border border-input bg-card px-3.5 py-2 text-sm whitespace-nowrap text-foreground outline-none transition-[border-color,box-shadow] duration-150 hover:border-slate-400 focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/16 data-[state=open]:border-ring data-[state=open]:ring-4 data-[state=open]:ring-ring/16 aria-invalid:border-destructive aria-invalid:ring-4 aria-invalid:ring-destructive/16 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-60 data-[placeholder]:text-muted-foreground data-[size=sm]:h-9 data-[size=sm]:rounded-md [&_svg:not([class*='text-'])]:text-muted-foreground [&[data-state=closed]:not([disabled]):not([data-disabled])]:pointer-events-auto *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate *:data-[slot=select-value]:has-[svg]:flex *:data-[slot=select-value]:has-[svg]:items-center *:data-[slot=select-value]:has-[svg]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "flex h-(--commande) w-fit cursor-pointer items-center justify-between gap-2 rounded-lg border border-input bg-card px-3.5 py-2 text-sm whitespace-nowrap text-foreground outline-none transition-[border-color,box-shadow] duration-150 hover:border-slate-400 focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/16 data-[state=open]:border-ring data-[state=open]:ring-4 data-[state=open]:ring-ring/16 aria-invalid:border-destructive aria-invalid:ring-4 aria-invalid:ring-destructive/16 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-60 data-[placeholder]:text-muted-foreground data-[size=sm]:h-9 data-[size=sm]:rounded-md [&_svg:not([class*='text-'])]:text-muted-foreground [&[data-state=closed]:not([disabled]):not([data-disabled])]:pointer-events-auto *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate *:data-[slot=select-value]:has-[svg]:flex *:data-[slot=select-value]:has-[svg]:items-center *:data-[slot=select-value]:has-[svg]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -187,7 +187,7 @@ function SelectItem({
     >
       <span className="absolute right-2.5 flex size-4 items-center justify-center">
         <SelectPrimitive.ItemIndicator>
-          <CheckIcon className="size-[18px] text-primary" />
+          <CheckIcon className="size-4.5 text-primary" />
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>

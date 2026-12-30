@@ -236,7 +236,7 @@ export function FullScreenDocumentViewer({
           >
             <ZoomOut />
           </Button>
-          <Button variant="ghost" size="sm" className="w-[62px] px-0 tabular-nums" onClick={() => setZoomLevel(1)} title="Ajuster à l'écran">
+          <Button variant="ghost" size="sm" className="w-15.5 px-0 tabular-nums" onClick={() => setZoomLevel(1)} title="Ajuster à l'écran">
             {Math.round(zoomLevel * 100)}&nbsp;%
           </Button>
           <Button

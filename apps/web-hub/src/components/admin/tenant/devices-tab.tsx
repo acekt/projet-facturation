@@ -51,9 +51,9 @@ export function DevicesTab({ tenantId, devices, runs, max, now }: {
             <DataTableHead>
               <tr>
                 <DataTableHeaderCell>Poste</DataTableHeaderCell>
-                <DataTableHeaderCell className="@max-[619px]/tableau:hidden">Dernier signal</DataTableHeaderCell>
-                <DataTableHeaderCell className="@max-[759px]/tableau:hidden">Synchronisé</DataTableHeaderCell>
-                <DataTableHeaderCell className="@max-[519px]/tableau:hidden">État</DataTableHeaderCell>
+                <DataTableHeaderCell className="@max-[559px]/tableau:hidden">Dernier signal</DataTableHeaderCell>
+                <DataTableHeaderCell className="@max-[679px]/tableau:hidden">Synchronisé</DataTableHeaderCell>
+                <DataTableHeaderCell className="@max-[469px]/tableau:hidden">État</DataTableHeaderCell>
                 <DataTableHeaderCell><span className="sr-only">Libérer le poste</span></DataTableHeaderCell>
               </tr>
             </DataTableHead>
@@ -64,24 +64,24 @@ export function DevicesTab({ tenantId, devices, runs, max, now }: {
                 return (
                   <DataTableRow key={d.deviceId}>
                     <LeadCell
-                      media={<IconBubble icon={look.icon} tone={look.tone} className="size-[38px]" />}
+                      media={<IconBubble icon={look.icon} tone={look.tone} className="size-9.5" />}
                       title={name}
                       titleText={name}
                       subtitle={
                         <>
-                          <span className="@max-[519px]/tableau:hidden">{deviceSystem(d)}</span>
-                          <span className="flex items-center gap-2 pt-1 @min-[520px]/tableau:hidden">
+                          <span className="@max-[469px]/tableau:hidden">{deviceSystem(d)}</span>
+                          <span className="flex items-center gap-2 pt-1 @min-[470px]/tableau:hidden">
                             <DeviceStatusPill status={d.lastStatus} />
                             {capitalize(formatRelative(d.lastSeenAt, now))}
                           </span>
                         </>
                       }
                     />
-                    <DateCell title={formatDateTime(d.lastSeenAt)} className="@max-[619px]/tableau:hidden">{capitalize(formatRelative(d.lastSeenAt, now))}</DateCell>
-                    <DateCell title={d.lastSyncAt ? formatDateTime(d.lastSyncAt) : undefined} className="@max-[759px]/tableau:hidden">
+                    <DateCell title={formatDateTime(d.lastSeenAt)} className="@max-[559px]/tableau:hidden">{capitalize(formatRelative(d.lastSeenAt, now))}</DateCell>
+                    <DateCell title={d.lastSyncAt ? formatDateTime(d.lastSyncAt) : undefined} className="@max-[679px]/tableau:hidden">
                       {capitalize(formatRelative(d.lastSyncAt, now))}
                     </DateCell>
-                    <DataTableCell className="@max-[519px]/tableau:hidden"><DeviceStatusPill status={d.lastStatus} /></DataTableCell>
+                    <DataTableCell className="@max-[469px]/tableau:hidden"><DeviceStatusPill status={d.lastStatus} /></DataTableCell>
                     <DataTableCell align="right" className="w-px pl-0 whitespace-nowrap">
                       <Button
                         type="button"
@@ -96,7 +96,7 @@ export function DevicesTab({ tenantId, devices, runs, max, now }: {
                         }}
                       >
                         <Unplug aria-hidden="true" />
-                        <span className="@max-[519px]/tableau:hidden">Libérer</span>
+                        <span className="@max-[469px]/tableau:hidden">Libérer</span>
                       </Button>
                     </DataTableCell>
                   </DataTableRow>
@@ -113,13 +113,13 @@ export function DevicesTab({ tenantId, devices, runs, max, now }: {
             <CardEmpty icon={<IconBubble icon={RefreshCw} />}>Aucune synchronisation enregistrée.</CardEmpty>
           </div>
         ) : (
-          <DataTable variant="list" aria-label="Dernières synchronisations" className="[--ligne:52px]">
+          <DataTable variant="list" aria-label="Dernières synchronisations" className="[--ligne:46px]">
             <DataTableHead>
               <tr>
                 <DataTableHeaderCell>Poste</DataTableHeaderCell>
-                <DataTableHeaderCell align="right" className="@max-[559px]/tableau:hidden">Envoyés</DataTableHeaderCell>
-                <DataTableHeaderCell align="right" className="@max-[559px]/tableau:hidden">Reçus</DataTableHeaderCell>
-                <DataTableHeaderCell align="right" className="@max-[659px]/tableau:hidden">Durée</DataTableHeaderCell>
+                <DataTableHeaderCell align="right" className="@max-[499px]/tableau:hidden">Envoyés</DataTableHeaderCell>
+                <DataTableHeaderCell align="right" className="@max-[499px]/tableau:hidden">Reçus</DataTableHeaderCell>
+                <DataTableHeaderCell align="right" className="@max-[589px]/tableau:hidden">Durée</DataTableHeaderCell>
                 <DataTableHeaderCell>Résultat</DataTableHeaderCell>
               </tr>
             </DataTableHead>
@@ -127,9 +127,9 @@ export function DevicesTab({ tenantId, devices, runs, max, now }: {
               {runs.map((run) => (
                 <DataTableRow key={run.id}>
                   <LeadCell title={names.get(run.deviceId) ?? "Poste libéré"} subtitle={formatDateTime(run.createdAt)} />
-                  <DataTableCell align="right" className="tabular-nums @max-[559px]/tableau:hidden">{formatNumber(run.pushed)}</DataTableCell>
-                  <DataTableCell align="right" className="tabular-nums @max-[559px]/tableau:hidden">{formatNumber(run.pulled)}</DataTableCell>
-                  <DataTableCell align="right" className="whitespace-nowrap tabular-nums @max-[659px]/tableau:hidden">{formatDuration(run.durationMs)}</DataTableCell>
+                  <DataTableCell align="right" className="tabular-nums @max-[499px]/tableau:hidden">{formatNumber(run.pushed)}</DataTableCell>
+                  <DataTableCell align="right" className="tabular-nums @max-[499px]/tableau:hidden">{formatNumber(run.pulled)}</DataTableCell>
+                  <DataTableCell align="right" className="whitespace-nowrap tabular-nums @max-[589px]/tableau:hidden">{formatDuration(run.durationMs)}</DataTableCell>
                   <DataTableCell>
                     {run.errorCount > 0
                       ? <StatusPill tone="corail" icon={CloudAlert}>{plural(run.errorCount, "erreur")}</StatusPill>

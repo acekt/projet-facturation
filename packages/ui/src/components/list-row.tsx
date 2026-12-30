@@ -6,7 +6,7 @@ import { cn } from '@workspace/ui/lib/utils'
 
 /** Une ligne, coupée si elle est trop longue ; sur un téléphone, deux : un nom coupé à dix lettres ne dit plus rien. */
 const CUT = 'truncate max-sm:line-clamp-2 max-sm:whitespace-normal'
-const OPEN_CLASS = cn('block w-full cursor-pointer text-left text-[15px] leading-snug font-semibold text-foreground outline-none', CUT)
+const OPEN_CLASS = cn('block w-full cursor-pointer text-left text-base leading-snug font-semibold text-foreground outline-none', CUT)
 
 /**
  * Première cellule d'une ligne de liste : initiales ou icône, nom, précision. Le nom est un bouton, ou un lien, qui couvre
@@ -35,7 +35,7 @@ export function LeadCell({
   className?: string
 }) {
   return (
-    <th scope="row" className={cn('w-full max-w-0 py-2 pr-3 pl-3.5 text-left align-middle font-normal', className)}>
+    <th scope="row" className={cn('w-full max-w-0 py-1.5 pr-3 pl-3.5 text-left align-middle font-normal', className)}>
       <span className="flex min-w-0 items-center gap-3">
         {media}
         <span className="min-w-0 flex-1">
@@ -53,11 +53,11 @@ export function LeadCell({
               {title}
             </button>
           ) : (
-            <span className={cn('block text-[15px] leading-snug font-semibold text-foreground', CUT)} title={titleText}>
+            <span className={cn('block text-base leading-snug font-semibold text-foreground', CUT)} title={titleText}>
               {title}
             </span>
           )}
-          {subtitle && <span className={cn('block text-[13.5px] leading-snug text-muted-foreground tabular-nums', CUT)}>{subtitle}</span>}
+          {subtitle && <span className={cn('block text-xs leading-snug text-muted-foreground tabular-nums', CUT)}>{subtitle}</span>}
         </span>
       </span>
     </th>

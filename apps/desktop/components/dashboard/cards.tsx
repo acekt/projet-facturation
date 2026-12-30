@@ -185,7 +185,7 @@ export function StockWatchCard({ stock, onNavigate }: { stock: DashboardData["st
                   <p className="line-clamp-2 leading-snug font-semibold break-words" title={name}>
                     {name}
                   </p>
-                  <p className="text-sm text-muted-foreground tabular-nums">
+                  <p className="text-xs text-muted-foreground tabular-nums">
                     Il en reste {formatNumberOnly(item.stockQuantity)}, seuil {formatNumberOnly(item.minStockAlert)}
                   </p>
                 </div>
@@ -205,7 +205,7 @@ export function OutlookCard({ data, onNavigate }: { data: DashboardData; onNavig
   const alerts = stock.lowStockCount + stock.outOfStockCount
   const expected = forecast.expectedInflows30d + forecast.weightedQuotesPipeline
   const treasury = data.cashPosition?.total ?? forecast.projectedNetCash30d - expected + ledgerSummary.averageMonthlyExpenses
-  const opens = <ChevronRight aria-hidden="true" className="size-[17px] shrink-0 text-muted-foreground" />
+  const opens = <ChevronRight aria-hidden="true" className="size-4.25 shrink-0 text-muted-foreground" />
   return (
     <SectionCard title="À suivre" className="px-3.5 pb-3 [&>div:first-child]:px-2.5">
       <button type="button" className={choiceClassName} onClick={() => dispatchCommandNavigation(onNavigate, "quotes", "", "pending")}>
@@ -224,11 +224,11 @@ export function OutlookCard({ data, onNavigate }: { data: DashboardData; onNavig
               icon={TrendingUp}
               tone="turquoise"
               title={`${formatCurrency(expected)} attendus`} hint="Dans les 30 prochains jours"
-              end={<ChevronDown aria-hidden="true" className="size-[17px] shrink-0 text-muted-foreground" />}
+              end={<ChevronDown aria-hidden="true" className="size-4.25 shrink-0 text-muted-foreground" />}
             />
           </button>
         </PopoverTrigger>
-        <PopoverContent align="end" className="w-[344px]">
+        <PopoverContent align="end" className="w-86">
           <PopoverHeading title="Trésorerie prévue dans 30 jours" />
           <PopoverRow label="Trésorerie aujourd'hui" value={formatNumberOnly(treasury)} />
           <PopoverRow label="Factures à échéance" value={`+ ${formatNumberOnly(forecast.expectedInflows30d)}`} />

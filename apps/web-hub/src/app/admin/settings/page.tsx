@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 export const instant = false;
 
 /** Valeur technique : elle se compare lettre à lettre avec celle de l'hébergeur. */
-const Code = ({ children }: { children: string }) => <span className="font-code text-[13px] font-normal break-all">{children}</span>;
+const Code = ({ children }: { children: string }) => <span className="font-code text-xs font-normal break-all">{children}</span>;
 
 const Configured = ({ ok }: { ok: boolean }) =>
   ok ? <StatusPill tone="turquoise" icon={Check}>Configurée</StatusPill> : <StatusPill tone="ambre" icon={CircleAlert}>Absente</StatusPill>;

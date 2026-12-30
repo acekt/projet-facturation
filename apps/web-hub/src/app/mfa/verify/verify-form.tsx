@@ -131,7 +131,7 @@ export function MfaVerifyForm() {
 
   const busy = status === "checking" || status === "done";
   return (
-    <form onSubmit={verify} className="space-y-[18px]">
+    <form onSubmit={verify} className="space-y-4.5">
       <TotpCodeField
         id="totp-code"
         label="Code à 6 chiffres"

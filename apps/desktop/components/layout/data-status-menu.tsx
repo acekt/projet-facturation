@@ -71,12 +71,12 @@ export function DataStatusMenu({
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
-        <Button variant={triggerVariant} aria-label={`État des données : ${label.toLowerCase()}`} className="px-3.5 @max-[860px]/barre:w-11 @max-[860px]/barre:px-0">
+        <Button variant={triggerVariant} aria-label={`État des données : ${label.toLowerCase()}`} className="px-3.5 @max-[770px]/barre:w-(--commande) @max-[770px]/barre:px-0">
           <Icon aria-hidden="true" />
-          <span className="@max-[860px]/barre:hidden">{label}</span>
+          <span className="@max-[770px]/barre:hidden">{label}</span>
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="État des données" className="w-[340px]">
+      <PopoverContent align="end" aria-label="État des données" className="w-85">
         <PopoverHeading title={title} hint={hint} />
         {state?.enabled && (
           <PopoverRow label="Dernière synchronisation" value={state.lastSyncAt ? formatTimestampRelative(state.lastSyncAt) : "jamais"} />

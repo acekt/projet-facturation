@@ -40,7 +40,7 @@ export function LedgerEntryDetailsDialog({ isOpen, onOpenChange, entry, onDelete
       open={isOpen}
       onOpenChange={onOpenChange}
       className="sm:max-w-xl"
-      media={<IconBubble icon={isIncome ? ArrowDownLeft : ArrowUpRight} tone={isIncome ? "turquoise" : "neutre"} className="size-12 [&_svg]:size-[22px]" />}
+      media={<IconBubble icon={isIncome ? ArrowDownLeft : ArrowUpRight} tone={isIncome ? "turquoise" : "neutre"} className="size-12 [&_svg]:size-5.5" />}
       title={title}
       description={entry.category || "Sans catégorie"}
       status={<StatusPill tone={isIncome ? "turquoise" : "neutre"}>{isIncome ? "Recette" : "Dépense"}</StatusPill>}

@@ -30,12 +30,12 @@ export function ThemeSwitch({
       title={isDark ? 'Passer au thème clair' : 'Passer au thème sombre'}
       onClick={() => onChange(isDark ? 'light' : 'dark')}
       className={cn(
-        'relative flex h-10 w-[76px] shrink-0 cursor-pointer items-center justify-around rounded-full bg-surface-sunken text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)] focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring',
+        'relative flex h-10 w-19 shrink-0 cursor-pointer items-center justify-around rounded-full bg-surface-sunken text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)] focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring',
         className,
       )}
     >
-      <Sun aria-hidden="true" className="size-[17px]" />
-      <Moon aria-hidden="true" className="size-[17px]" />
+      <Sun aria-hidden="true" className="size-4.25" />
+      <Moon aria-hidden="true" className="size-4.25" />
       <span
         aria-hidden="true"
         className={cn(
@@ -43,7 +43,7 @@ export function ThemeSwitch({
           isDark ? 'translate-x-9 bg-royal text-white' : 'bg-card text-primary',
         )}
       >
-        <Knob className="size-[17px]" />
+        <Knob className="size-4.25" />
       </span>
     </button>
   )

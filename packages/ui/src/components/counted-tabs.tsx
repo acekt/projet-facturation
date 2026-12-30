@@ -40,15 +40,15 @@ export function CountedTabsList({ label, tabs, className }: { label: string; tab
             key={value}
             value={value}
             className={cn(
-              "group h-11 flex-none gap-2 rounded-xl px-3.5 text-[15px] hover:bg-surface-hover data-[state=active]:shadow-none [&_svg:not([class*='size-'])]:size-[18px]",
+              "group h-(--commande) flex-none gap-2 rounded-xl px-3.5 text-base hover:bg-surface-hover data-[state=active]:shadow-none [&_svg:not([class*='size-'])]:size-4.5",
               four ? "@max-[439px]/onglets:px-3" : "@max-[439px]/onglets:gap-1.5 @max-[439px]/onglets:px-2.5 @max-[439px]/onglets:text-sm @max-[339px]/onglets:px-2",
               ACTIVE[tone]
             )}
           >
-            <Icon aria-hidden="true" className={cn("size-[18px]", four ? "@max-[619px]/onglets:hidden" : "@max-[439px]/onglets:hidden")} />
+            <Icon aria-hidden="true" className={cn("size-4.5", four ? "@max-[559px]/onglets:hidden" : "@max-[439px]/onglets:hidden")} />
             {title}
             {count !== undefined && (
-              <span className="min-w-[22px] rounded-full bg-surface-sunken px-1.5 py-[3px] text-center text-xs leading-tight tabular-nums group-data-[state=active]:bg-card">
+              <span className="min-w-5.5 rounded-full bg-surface-sunken px-1.5 py-[3px] text-center text-xs leading-tight tabular-nums group-data-[state=active]:bg-card">
                 {count}
               </span>
             )}

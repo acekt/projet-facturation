@@ -13,7 +13,7 @@ import { capitalize } from "@/lib/utils/french";
 
 /** Les dernières factures soldées : assez pour voir une habitude, assez peu pour lire chaque barre. */
 const SHOWN = 5;
-const HEIGHT = 168;
+const HEIGHT = 150;
 const monthFormat = new Intl.DateTimeFormat("fr-FR", { month: "short", timeZone: "UTC" });
 const inDays = (count: number) => `${count} jour${count > 1 ? "s" : ""}`;
 
@@ -59,7 +59,7 @@ export function PaymentDelayCard({ delays, todayIso, onOpen }: { delays: Settlem
                       aria-label={`${displayDocumentNumber(delay.number)}, ${formatCurrency(delay.amount)}, réglée en ${inDays(delay.days)}${late ? ", après l'échéance" : ""}`}
                       className="group flex h-full cursor-pointer flex-col items-center justify-end rounded-lg px-2 focus-visible:outline-3 focus-visible:outline-ring"
                     >
-                      <span className={cn("relative rounded-md bg-card px-1 pb-0.5 text-[15px] font-bold tabular-nums", late && "text-corail-ink")}>{delay.days}</span>
+                      <span className={cn("relative rounded-md bg-card px-1 pb-0.5 text-base font-bold tabular-nums", late && "text-corail-ink")}>{delay.days}</span>
                       <span
                         className={cn("relative w-6 rounded-t-[5px] transition-[filter] group-hover:brightness-110", late ? "bg-corail" : "bg-turquoise")}
                         style={{ height: Math.max(3, heightOf(delay.days)) }}

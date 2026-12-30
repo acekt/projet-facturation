@@ -46,7 +46,7 @@ export function SearchPicker<T>({ trigger, label, items, keyOf, matches, renderI
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
         align="start"
-        className={cn("flex w-(--radix-popover-trigger-width) min-w-[340px] flex-col overflow-hidden p-0", className)}
+        className={cn("flex w-(--radix-popover-trigger-width) min-w-85 flex-col overflow-hidden p-0", className)}
         onCloseAutoFocus={(event) => {
           const next = hasPicked.current ? focusAfterSelect?.() : null
           hasPicked.current = false
@@ -55,9 +55,9 @@ export function SearchPicker<T>({ trigger, label, items, keyOf, matches, renderI
           next.focus()
         }}
       >
-        <Command shouldFilter={false} label={label} className="min-h-0 **:data-[slot=command-input-wrapper]:h-12">
+        <Command shouldFilter={false} label={label} className="min-h-0 **:data-[slot=command-input-wrapper]:h-11">
           <CommandInput value={query} onValueChange={setQuery} placeholder={label} />
-          <CommandList label={label} className="max-h-[min(340px,46vh)] p-1.5">
+          <CommandList label={label} className="max-h-[min(--spacing(85),46vh)] p-1.5">
             {found.length === 0 && <p className="px-4 py-6 text-center text-sm text-pretty text-muted-foreground">{empty(query.trim())}</p>}
             {found.slice(0, MAX_SHOWN).map((item) => (
               <CommandItem

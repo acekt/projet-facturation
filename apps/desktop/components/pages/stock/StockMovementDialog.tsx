@@ -89,7 +89,7 @@ export function StockMovementDialog({ request, onOpenChange, items, onRecorded }
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => (open || !isSaving) && onOpenChange(open)}>
-      <DialogContent className="sm:max-w-[480px]">
+      <DialogContent className="sm:max-w-120">
         <DialogHeader>
           <DialogTitle>{isEntry ? "Entrée de stock" : "Sortie de stock"}</DialogTitle>
           <DialogDescription>Le mouvement est enregistré à votre nom.</DialogDescription>

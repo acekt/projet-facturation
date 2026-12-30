@@ -44,11 +44,11 @@ export function AccountField({ accounts, selected, disabled, onSelect, onOther, 
             type="button"
             disabled={disabled}
             aria-labelledby={`${id}-label ${id}-value`}
-            className="flex h-(--champ) w-full cursor-pointer items-center gap-3 rounded-[15px] border border-input bg-card pr-4 pl-2 text-left outline-none transition-[border-color,box-shadow] hover:border-[#8ea3d3] focus-visible:border-primary focus-visible:shadow-[0_0_0_4px_var(--primary-light)] disabled:pointer-events-none disabled:opacity-60 data-[state=open]:border-primary data-[state=open]:shadow-[0_0_0_4px_var(--primary-light)]"
+            className="flex h-(--champ) w-full cursor-pointer items-center gap-3 rounded-xl border border-input bg-card pr-4 pl-2 text-left outline-none transition-[border-color,box-shadow] hover:border-[#8ea3d3] focus-visible:border-primary focus-visible:shadow-[0_0_0_4px_var(--primary-light)] disabled:pointer-events-none disabled:opacity-60 data-[state=open]:border-primary data-[state=open]:shadow-[0_0_0_4px_var(--primary-light)]"
           >
             <InitialsAvatar name={selected.name} />
             <AccountIdentity id={`${id}-value`} account={selected} />
-            <ChevronsUpDown aria-hidden="true" className="size-[18px] shrink-0 text-muted-foreground" />
+            <ChevronsUpDown aria-hidden="true" className="size-4.5 shrink-0 text-muted-foreground" />
           </button>
         </PopoverTrigger>
         <PopoverContent
@@ -74,7 +74,7 @@ export function AccountField({ accounts, selected, disabled, onSelect, onOther, 
                   {isSelected && (
                     <Check
                       aria-hidden="true"
-                      className="pointer-events-none absolute top-1/2 right-4 size-[18px] -translate-y-1/2 text-primary group-hover:opacity-0 group-has-[[data-remove]:focus-visible]:opacity-0"
+                      className="pointer-events-none absolute top-1/2 right-4 size-4.5 -translate-y-1/2 text-primary group-hover:opacity-0 group-has-[[data-remove]:focus-visible]:opacity-0"
                     />
                   )}
                   <button

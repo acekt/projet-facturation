@@ -57,9 +57,9 @@ export function SampleDocument({ settings, nextNumbers, className }: { settings:
         Voir en grand
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex max-h-[94vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[880px]">
+        <DialogContent className="flex max-h-[94vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-220">
           <DialogHead
-            media={<IconTile icon={FileText} className="size-11 rounded-[14px]" />}
+            media={<IconTile icon={FileText} className="size-11 rounded-xl" />}
             title={TITLES[type]}
             description="Avec les réglages affichés à l'écran, même s'ils ne sont pas encore enregistrés."
           />

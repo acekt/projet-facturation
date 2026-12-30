@@ -27,7 +27,7 @@ export function ExportButton({ onClick, disabled, besidePrimary = false }: {
       onClick={onClick}
       disabled={disabled}
       title={disabled ? "Rien à exporter" : "Fichier CSV, à ouvrir avec Excel"}
-      className={cn(besidePrimary && "max-sm:w-11 max-sm:px-0 max-sm:has-[>svg]:px-0")}
+      className={cn(besidePrimary && "max-sm:w-(--commande) max-sm:px-0 max-sm:has-[>svg]:px-0")}
     >
       <Download aria-hidden="true" />
       <span className={cn(besidePrimary && "max-sm:sr-only")}>Exporter</span>
@@ -59,7 +59,7 @@ export function RefreshButton({ variant = "outline" }: { variant?: "outline" | "
       onClick={refresh}
       className={cn(variant === "glass" && "rounded-full")}
     >
-      <RefreshCw className={cn("size-[18px]", pending && "animate-spin motion-reduce:animate-none")} aria-hidden="true" />
+      <RefreshCw className={cn("size-4.5", pending && "animate-spin motion-reduce:animate-none")} aria-hidden="true" />
     </Button>
   );
 }
@@ -76,10 +76,10 @@ function QuietSelect<T extends string>({ label, icon: Icon, value, onChange, opt
     <Select value={value} onValueChange={(next) => onChange(next as T)}>
       <SelectTrigger
         aria-label={label}
-        className="max-w-[230px] shrink-0 border-transparent bg-transparent px-3 font-semibold hover:border-transparent hover:bg-primary-light hover:text-primary [&>svg]:hidden"
+        className="max-w-57.5 shrink-0 border-transparent bg-transparent px-3 font-semibold hover:border-transparent hover:bg-primary-light hover:text-primary [&>svg]:hidden"
       >
-        <span className="flex min-w-0 items-center gap-2 [&>[data-slot=select-value]]:truncate @max-[619px]/liste:[&>[data-slot=select-value]]:sr-only">
-          <Icon className="size-[18px] shrink-0 text-current" aria-hidden="true" />
+        <span className="flex min-w-0 items-center gap-2 [&>[data-slot=select-value]]:truncate @max-[559px]/liste:[&>[data-slot=select-value]]:sr-only">
+          <Icon className="size-4.5 shrink-0 text-current" aria-hidden="true" />
           <SelectValue />
         </span>
       </SelectTrigger>

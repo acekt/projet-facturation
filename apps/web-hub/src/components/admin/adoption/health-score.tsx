@@ -41,14 +41,14 @@ export function HealthScore({ tenant }: { tenant: TenantHealthDetail }) {
         <button
           type="button"
           aria-label={`Score ${ofName(tenant.tenantName)} : ${totalScore} sur 100. Voir le détail`}
-          className="group relative z-[1] -mx-1.5 inline-flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl px-1.5 hover:bg-card focus-visible:outline-3 focus-visible:outline-ring data-[state=open]:bg-card"
+          className="group relative z-[1] -mx-1.5 inline-flex min-h-(--commande) cursor-pointer items-center gap-2.5 rounded-xl px-1.5 hover:bg-card focus-visible:outline-3 focus-visible:outline-ring data-[state=open]:bg-card"
         >
           <span className="w-7 text-right text-base font-bold tabular-nums">{totalScore}</span>
-          <HealthPill level={category} className="@max-[519px]/liste:hidden" />
+          <HealthPill level={category} className="@max-[469px]/liste:hidden" />
           <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[320px]" aria-label={`Détail du score ${ofName(tenant.tenantName)}`}>
+      <PopoverContent align="start" className="w-80" aria-label={`Détail du score ${ofName(tenant.tenantName)}`}>
         <PopoverHeading
           title={`${totalScore} sur 100`}
           hint={isGracePeriod ? "Inscrite depuis moins de 7 jours\u00a0: quelques points lui sont donnés d'avance." : "Recalculé à chaque ouverture de la page."}
@@ -61,7 +61,7 @@ export function HealthScore({ tenant }: { tenant: TenantHealthDetail }) {
                 <span className="text-muted-foreground tabular-nums"><strong className="font-bold text-foreground">{f.score}</strong>{` sur ${f.max}`}</span>
               </p>
               <Meter share={(f.score / f.max) * 100} tone={tone} className="my-1" />
-              <p className="text-[13.5px] text-muted-foreground">{reason(f.key, tenant)}</p>
+              <p className="text-xs text-muted-foreground">{reason(f.key, tenant)}</p>
             </li>
           ))}
         </ul>

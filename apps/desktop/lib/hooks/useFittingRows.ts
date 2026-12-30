@@ -17,7 +17,7 @@ interface FittingRowsOptions {
  * Nombre de lignes qui tiennent dans la zone : chaque page d'une liste s'affiche entière, sans second ascenseur. La
  * référence se pose sur la zone de contenu, dont la hauteur ne dépend pas du nombre de lignes.
  */
-export function useFittingRows({ row, head, fallback, min = 5, max = 30 }: FittingRowsOptions): [React.RefCallback<HTMLElement>, number] {
+export function useFittingRows({ row, head, fallback, min = 4, max = 30 }: FittingRowsOptions): [React.RefCallback<HTMLElement>, number] {
   const [count, setCount] = React.useState(fallback)
   const ref = React.useCallback(
     (element: HTMLElement | null) => {

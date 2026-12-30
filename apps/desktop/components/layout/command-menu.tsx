@@ -151,7 +151,7 @@ function CommandResults({ search, onNavigate, onClose }: { search: string; onNav
   ].filter((group) => group.entries.length > 0)
 
   return (
-    <CommandList className="max-h-[420px]">
+    <CommandList className="max-h-105">
       {groups.length === 0 && (
         <p role="status" className="py-10 text-center text-sm text-muted-foreground">
           Aucun résultat pour «&nbsp;{search.trim()}&nbsp;».

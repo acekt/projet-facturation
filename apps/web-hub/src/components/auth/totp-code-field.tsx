@@ -40,7 +40,7 @@ export function TotpCodeField({ id, label, value, onChange, disabled, invalid, e
           aria-invalid={invalid || undefined}
           aria-describedby={invalid ? errorId : undefined}
           onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 6))}
-          className={`${AUTH_FIELD_CLASS} pr-[50px] text-center text-[22px] font-semibold tracking-[0.32em] tabular-nums placeholder:font-normal placeholder:text-muted-foreground/55`}
+          className={`${AUTH_FIELD_CLASS} pr-12.5 text-center text-2xl font-semibold tracking-[0.32em] tabular-nums placeholder:font-normal placeholder:text-muted-foreground/55`}
           autoFocus={autoFocus}
           required
         />

@@ -54,7 +54,7 @@ export function ContractTab({ tenant, plan, plans, usersCount, devicesCount }: {
                 tenant.status === "trial" ? "Fin de l'essai" : "Échéance de la licence",
                 licence.deadline ? `${formatLongDate(licence.deadline)} (${deadlineText(licence).toLowerCase()})` : deadlineText(licence),
               ],
-              ["Identifiant", <span key="id" className="font-code text-[13px] font-normal break-all text-muted-foreground select-all">{tenant.id}</span>],
+              ["Identifiant", <span key="id" className="font-code text-xs font-normal break-all text-muted-foreground select-all">{tenant.id}</span>],
             ]}
           />
         </div>

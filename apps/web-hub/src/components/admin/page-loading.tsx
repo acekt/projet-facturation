@@ -14,8 +14,8 @@ export function ListBones({ rows = 6 }: { rows?: number }) {
   return (
     <div className="panel p-3">
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex h-[62px] items-center gap-3.5 px-3">
-          <Bone className="size-[38px] shrink-0 rounded-xl" />
+        <div key={i} className="flex h-15.5 items-center gap-3.5 px-3">
+          <Bone className="size-9.5 shrink-0 rounded-xl" />
           <div className="min-w-0 flex-1 space-y-2">
             <Bone className="h-3.5 w-2/5" />
             <Bone className="h-3 w-1/4" />
@@ -37,16 +37,16 @@ export function PhotoPageLoading() {
             <PhotoBone className="h-10 w-72 max-w-full" />
             <PhotoBone className="h-5 w-96 max-w-full" />
             <PhotoBone className="h-5 w-64 max-w-full" />
-            <PhotoBone className="h-11 w-52 max-w-full" />
+            <PhotoBone className="h-(--commande) w-52 max-w-full" />
           </div>
         }
-        slab={<div className="panel h-[146px] max-sm:h-[240px]" />}
+        slab={<div className="panel h-36.5 max-sm:h-60" />}
       >
-        <div className="grid gap-5 pt-5 lg:grid-cols-[minmax(0,1fr)_336px]">
+        <div className="grid gap-5 pt-5 lg:grid-cols-[minmax(0,1fr)_--spacing(84)]">
           <ListBones />
           <div className="space-y-5 max-lg:hidden">
-            <div className="panel h-[240px]" />
-            <div className="panel h-[180px]" />
+            <div className="panel h-60" />
+            <div className="panel h-45" />
           </div>
         </div>
       </PhotoPage>
@@ -59,15 +59,15 @@ export function ListPageLoading() {
   return (
     <HubPage>
       <div role="status" aria-label="Chargement de la page" className="animate-pulse space-y-5 motion-reduce:animate-none">
-        <div className="flex min-h-[72px] items-center gap-4">
-          <Bone className="size-[64px] shrink-0 rounded-2xl" />
+        <div className="flex min-h-18 items-center gap-4">
+          <Bone className="size-16 shrink-0 rounded-2xl" />
           <div className="space-y-2.5">
             <Bone className="h-7 w-56" />
             <Bone className="h-4 w-80 max-w-full" />
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {Array.from({ length: 4 }, (_, i) => <div key={i} className="panel h-[84px]" />)}
+          {Array.from({ length: 4 }, (_, i) => <div key={i} className="panel h-21" />)}
         </div>
         <ListBones />
       </div>

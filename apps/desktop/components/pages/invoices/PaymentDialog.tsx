@@ -132,7 +132,7 @@ function PaymentForm({ onOpenChange, onSubmit, ...opened }: Pick<PaymentDialogPr
           hint={shownError ? undefined : amount === remaining ? "La facture sera soldée." : `Il restera ${formatCurrency(remaining - amount)} à payer.`}
         >
           {(aria) => (
-            <NumberField {...aria} value={amount} onValueChange={setAmount} emptyWhenZero disabled={isSubmitting} className="h-14 px-4 text-xl font-bold tracking-[-0.02em] tabular-nums" />
+            <NumberField {...aria} value={amount} onValueChange={setAmount} emptyWhenZero disabled={isSubmitting} className="h-12 px-4 text-xl font-bold tracking-[-0.02em] tabular-nums" />
           )}
         </FieldRow>
         {quick.length > 1 && (

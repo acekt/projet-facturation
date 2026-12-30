@@ -142,7 +142,7 @@ export function StockPage() {
         description={stockHeadline({ total: counts.all, low: counts.low_stock, out: counts.out_of_stock })}
         actions={
           <>
-            <Button variant="outline" className="@min-[960px]/stock:hidden" onClick={() => openHistory(null)}>
+            <Button variant="outline" className="@min-[860px]/stock:hidden" onClick={() => openHistory(null)}>
               <ArrowLeftRight /> Mouvements
             </Button>
             <Button variant="outline" onClick={() => setIsExportModalOpen(true)}>
@@ -170,7 +170,7 @@ export function StockPage() {
                 placeholder="Rechercher"
                 value={searchQuery}
                 onChange={setSearchQuery}
-                className="min-w-0 flex-1 basis-[190px] @max-[659px]/outils:basis-full [&_input]:bg-card [&_input]:shadow-sm"
+                className="min-w-0 flex-1 basis-47.5 @max-[589px]/outils:basis-full [&_input]:bg-card [&_input]:shadow-sm"
               />
               <SegmentedControl
                 label="État du stock"
@@ -211,7 +211,7 @@ export function StockPage() {
           ) : (
             // La zone défilante va jusqu'au bas de la fenêtre, et ses marges laissent la place à l'ombre des cartes.
             <div ref={scrollRef} className="-mx-3 -mb-6 min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-0.5 pb-8">
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,290px),1fr))] gap-4">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,--spacing(72.5)),1fr))] gap-4">
                 {visible.map((item) => (
                   <StockCard
                     key={item.id}
@@ -237,7 +237,7 @@ export function StockPage() {
           version={movementsVersion}
           totalValue={totalValue}
           onOpenAll={() => openHistory(null)}
-          className="hidden w-[344px] shrink-0 self-start @min-[960px]/stock:flex"
+          className="hidden w-86 shrink-0 self-start @min-[860px]/stock:flex"
         />
       </div>
 

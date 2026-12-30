@@ -19,14 +19,14 @@ export function Timeline({ events, className }: { events: readonly TimelineEvent
     <ol className={cn("px-3.5 pt-2", className)}>
       {events.map(({ id, icon, tone, title, when, text }, index) => (
         <li key={id} className="relative flex gap-3.5 pb-4">
-          {index < events.length - 1 && <span aria-hidden="true" className="absolute top-[42px] bottom-1 left-[18.5px] w-px bg-border" />}
-          <IconBubble icon={icon} tone={tone} className="size-[38px]" />
+          {index < events.length - 1 && <span aria-hidden="true" className="absolute top-10.5 bottom-1 left-[calc(--spacing(4.75)-0.5px)] w-px bg-border" />}
+          <IconBubble icon={icon} tone={tone} className="size-9.5" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <p className="min-w-0 font-semibold break-words text-foreground">{title}</p>
-              <p className="shrink-0 text-sm whitespace-nowrap text-muted-foreground tabular-nums">{when}</p>
+              <p className="min-w-0 text-sm font-semibold break-words text-foreground">{title}</p>
+              <p className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums">{when}</p>
             </div>
-            {text && <div className="text-sm break-words text-muted-foreground tabular-nums">{text}</div>}
+            {text && <div className="text-xs break-words text-muted-foreground tabular-nums">{text}</div>}
           </div>
         </li>
       ))}

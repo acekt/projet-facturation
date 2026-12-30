@@ -33,27 +33,28 @@ export function StockCard({ item, canRecord, onOpenHistory, onAddStock, onRecord
   const { tone, outline, ink } = LEVEL[level];
   const needsStock = level !== "in_stock";
   return (
-    <article data-entity-id={item.id} data-level={level} aria-label={name} className={cn("@container/article panel flex min-w-0 flex-col px-[18px] pt-4 pb-[18px]", outline)}>
+    <article data-entity-id={item.id} data-level={level} aria-label={name} className={cn("@container/article panel flex min-w-0 flex-col px-4.5 pt-4 pb-4.5", outline)}>
       <div className="flex items-center gap-3">
-        <IconBubble icon={categoryIcon(item)} tone={tone} className="size-[44px] [&_svg]:size-[21px]" />
+        <IconBubble icon={categoryIcon(item)} tone={tone} className="size-11 [&_svg]:size-5.25" />
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-base leading-snug font-semibold text-foreground" title={name === item.name ? name : `${name}, service «\u00a0${item.name}\u00a0»`}>{name}</h3>
+          <h3 className="line-clamp-2 text-base leading-snug font-semibold break-words text-foreground" title={name === item.name ? name : `${name}, service «\u00a0${item.name}\u00a0»`}>{name}</h3>
           <p className="truncate text-sm text-muted-foreground tabular-nums">{formatNumberOnly(Math.round(Number(item.unitPrice) || 0))} FCFA HT</p>
         </div>
       </div>
-      <div className="flex items-end justify-between gap-3 pt-2.5 pb-2.5">
-        <p className="min-w-0 truncate text-[15px] text-muted-foreground">
-          <span className="mr-1.5 text-[36px] leading-none font-bold tracking-[-0.04em] text-foreground tabular-nums">{formatNumberOnly(getStockQuantity(item))}</span>
+      {/* Un nom sur deux lignes ne décale pas les quantités : elles restent alignées d'une carte à l'autre. */}
+      <div className="mt-auto flex items-end justify-between gap-3 pt-2.5 pb-2.5">
+        <p className="min-w-0 truncate text-base text-muted-foreground">
+          <span className="mr-1.5 text-3xl leading-none font-bold tracking-[-0.03em] text-foreground tabular-nums">{formatNumberOnly(getStockQuantity(item))}</span>
           {stockUnitSuffix(item.unit)}
         </p>
         <p className={cn("shrink-0 pb-0.5 text-sm tabular-nums", ink)}>{level === "out_of_stock" ? "En rupture, seuil" : "Seuil"} {formatNumberOnly(getStockThreshold(item))}</p>
       </div>
       <StockGauge item={item} />
-      <div className="mt-auto flex gap-2 pt-4">
+      <div className="flex gap-2 pt-4">
         {needsStock && canRecord ? (
           <Button type="button" className="min-w-0 flex-1" onClick={() => onAddStock(item)}>
             <PackagePlus />
-            <span className="truncate">Entrée<span className="sr-only @min-[300px]/article:not-sr-only"> de stock</span></span>
+            <span className="truncate">Entrée<span className="sr-only @min-[270px]/article:not-sr-only"> de stock</span></span>
           </Button>
         ) : (
           <Button type="button" variant="outline" className="min-w-0 flex-1" onClick={() => onOpenHistory(item)}>

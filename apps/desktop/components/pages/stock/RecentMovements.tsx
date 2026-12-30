@@ -36,11 +36,11 @@ export function RecentMovements({ version, totalValue, onOpenAll, className }: {
   const { rows, failed } = useRecentMovements(version);
   return (
     <section aria-labelledby={titleId} className={cn("panel flex max-h-full min-h-0 flex-col overflow-hidden", className)}>
-      <div className="flex shrink-0 items-center justify-between gap-3 px-[22px] pt-5 pb-1.5">
+      <div className="flex shrink-0 items-center justify-between gap-3 px-5.5 pt-5 pb-1.5">
         <h2 id={titleId} className="title-card">Derniers mouvements</h2>
         {rows && rows.length > 0 && <CardLink onClick={onOpenAll}>Tout voir</CardLink>}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[22px] pb-1">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5.5 pb-1">
         {rows === null ? (
           <p role="status" className="py-6 text-sm text-muted-foreground">{failed ? "Les mouvements ne peuvent pas être lus pour le moment." : "Lecture des mouvements…"}</p>
         ) : rows.length === 0 ? (
@@ -56,15 +56,15 @@ export function RecentMovements({ version, totalValue, onOpenAll, className }: {
               // Le prénom suffit dans la colonne ; le nom entier est dans l'info-bulle et dans « Tout voir ».
               const short = [movement.source, row.createdByName?.trim().split(/\s+/)[0]].filter(Boolean).join(", ");
               return (
-                <li key={row.id} className="flex items-center gap-3 py-[11px]">
-                  <IconBubble icon={movement.icon} tone={movement.tone} className="size-[38px]" />
+                <li key={row.id} className="flex items-center gap-3 py-2.75">
+                  <IconBubble icon={movement.icon} tone={movement.tone} className="size-9.5" />
                   <div className="min-w-0 flex-1 leading-snug">
-                    <p className="truncate text-[15px] font-semibold" title={name}>{name}</p>
-                    <p className="truncate text-sm text-muted-foreground" title={detail}>{short}</p>
+                    <p className="line-clamp-2 text-sm leading-snug font-semibold break-words" title={name}>{name}</p>
+                    <p className="truncate text-xs text-muted-foreground" title={detail}>{short}</p>
                   </div>
                   <div className="shrink-0 text-right leading-snug">
-                    <p className="text-base font-bold tabular-nums">{movement.signed}</p>
-                    <p className="text-sm text-muted-foreground tabular-nums" title={formatTimestamp(row.createdAt)}>{formatTimestampCompact(row.createdAt)}</p>
+                    <p className="text-sm font-bold tabular-nums">{movement.signed}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums" title={formatTimestamp(row.createdAt)}>{formatTimestampCompact(row.createdAt)}</p>
                   </div>
                 </li>
               );

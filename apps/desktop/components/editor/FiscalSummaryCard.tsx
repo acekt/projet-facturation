@@ -35,7 +35,7 @@ export function FiscalSummaryCard({ documentType, totals, rates, taxes, onTaxesC
   const line = "flex items-baseline justify-between gap-4 text-sm text-muted-foreground";
   const amount = "font-semibold whitespace-nowrap text-foreground tabular-nums";
   return (
-    <div className="shrink-0 border-t border-border bg-surface-sunken px-[22px] pt-4 pb-[18px]">
+    <div className="shrink-0 border-t border-border bg-surface-sunken px-5.5 pt-4 pb-4.5">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="flex flex-wrap gap-2">
           <TaxesPopover
@@ -50,30 +50,30 @@ export function FiscalSummaryCard({ documentType, totals, rates, taxes, onTaxesC
           />
           <DiscountPopover subtotal={totals.subtotal} discount={discount} onDiscountChange={onDiscountChange} isTooHigh={isDiscountTooHigh} disabled={disabled} />
         </div>
-        <dl className="w-full max-w-[330px] min-w-[260px] flex-1 space-y-1">
+        <dl className="w-full max-w-82.5 min-w-65 flex-1 space-y-1">
           {discount > 0 && (
             <>
-              <div className={cn(line, "[@media(max-height:719px)]:hidden")}>
+              <div className={cn(line, "[@media(max-height:649px)]:hidden")}>
                 <dt>Total brut HT</dt>
                 <dd className={amount}>{formatNumberOnly(totals.subtotal)}</dd>
               </div>
-              <div className={cn(line, "[@media(max-height:719px)]:hidden")}>
+              <div className={cn(line, "[@media(max-height:649px)]:hidden")}>
                 <dt>Remise</dt>
                 <dd className={amount}>{`\u2212 ${formatNumberOnly(discount)}`}</dd>
               </div>
             </>
           )}
-          <div className={cn(line, "[@media(max-height:719px)]:hidden")}>
+          <div className={cn(line, "[@media(max-height:649px)]:hidden")}>
             <dt>Total hors taxes</dt>
             <dd className={amount}>{formatNumberOnly(totals.netHT)}</dd>
           </div>
-          <div className={cn(line, "[@media(max-height:719px)]:hidden")}>
+          <div className={cn(line, "[@media(max-height:649px)]:hidden")}>
             <dt>{taxNames || "Aucune taxe"}</dt>
             <dd className={amount}>{formatNumberOnly(totals.cssAmount + totals.tpsAmount + totals.tvaAmount)}</dd>
           </div>
           <div className="flex items-baseline justify-between gap-4 pt-1">
             <dt className="font-bold">Total TTC</dt>
-            <dd aria-live="polite" className="text-[27px] leading-[1.15] font-bold tracking-[-0.03em] whitespace-nowrap tabular-nums">
+            <dd aria-live="polite" className="text-3xl leading-[1.15] font-bold tracking-[-0.03em] whitespace-nowrap tabular-nums">
               {formatNumberOnly(totals.total)}
               <span className="text-sm font-medium tracking-normal text-muted-foreground"> FCFA</span>
             </dd>
@@ -108,7 +108,7 @@ function DiscountPopover({
           <Tag /> Remise <ChevronUp className="size-4 text-muted-foreground" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-[320px] space-y-4">
+      <PopoverContent side="top" align="start" className="w-80 space-y-4">
         <PopoverHeading title="Remise sur le total" hint="Déduite du total brut, avant les taxes." className="pb-0" />
         <QuickChoices
           label="Remise en pourcentage"

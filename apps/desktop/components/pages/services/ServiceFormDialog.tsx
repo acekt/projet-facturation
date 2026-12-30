@@ -163,7 +163,7 @@ export function ServiceFormDialog({
       onSubmit={handleSubmit}
       isPending={isSubmitting}
       submitLabel={isEdit ? "Enregistrer les modifications" : "Enregistrer le service"}
-      className="sm:max-w-[600px]"
+      className="sm:max-w-150"
     >
       <FieldRow id="service-name" label="Désignation" required error={errors.name}>
         {(aria) => (
@@ -200,7 +200,7 @@ export function ServiceFormDialog({
             value={formData.description}
             onChange={(e) => set({ description: e.target.value })}
             maxLength={5000}
-            className="max-h-40 min-h-[72px]"
+            className="max-h-40 min-h-18"
             disabled={isSubmitting}
           />
         )}

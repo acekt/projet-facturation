@@ -30,7 +30,7 @@ export function Segmented<T extends string>({
             aria-pressed={isActive}
             onClick={() => onChange(option.value)}
             className={cn(
-              'flex h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-sm px-2.5 text-sm font-semibold whitespace-nowrap transition-colors select-none focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring',
+              'flex h-[calc(var(--commande)_-_--spacing(2))] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-sm px-2.5 text-sm font-semibold whitespace-nowrap transition-colors select-none focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring',
               isActive ? 'bg-segment text-foreground shadow-[0_1px_2px_rgba(9,24,66,.14)]' : 'text-muted-foreground hover:text-foreground',
             )}
           >

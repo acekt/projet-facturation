@@ -29,9 +29,9 @@ const whenOf = ({ daysRemaining }: Pick<ExpiringTenantLicense, "daysRemaining">)
 const INK: Record<Exclude<When, "all">, string> = { late: "text-corail-ink", soon: "text-ambre-ink", month: "text-muted-foreground" };
 
 const COLUMN = {
-  deadline: "hidden @min-[520px]/liste:table-cell",
-  state: "hidden @min-[620px]/liste:table-cell",
-  plan: "hidden @min-[820px]/liste:table-cell",
+  deadline: "hidden @min-[470px]/liste:table-cell",
+  state: "hidden @min-[560px]/liste:table-cell",
+  plan: "hidden @min-[740px]/liste:table-cell",
 };
 
 function RenewalsList({ licences, onExtend }: { licences: ExpiringTenantLicense[]; onExtend: (licence: ExpiringTenantLicense) => void }) {
@@ -84,8 +84,8 @@ function RenewalsList({ licences, onExtend }: { licences: ExpiringTenantLicense[
                     titleText={l.tenantName}
                     subtitle={
                       <>
-                        <span className="@max-[519px]/liste:hidden @min-[820px]/liste:hidden">{l.planName}</span>
-                        <span className={cn("@min-[520px]/liste:hidden", INK[whenOf(l)])}>{deadlineText({ daysLeft: l.daysRemaining, state: l.state })}</span>
+                        <span className="@max-[469px]/liste:hidden @min-[740px]/liste:hidden">{l.planName}</span>
+                        <span className={cn("@min-[470px]/liste:hidden", INK[whenOf(l)])}>{deadlineText({ daysLeft: l.daysRemaining, state: l.state })}</span>
                       </>
                     }
                     link={<Link href={`/admin/tenants/${l.tenantId}`} prefetch={false} />}
@@ -94,12 +94,12 @@ function RenewalsList({ licences, onExtend }: { licences: ExpiringTenantLicense[
                   <DataTableCell className={cn(COLUMN.plan, "whitespace-nowrap")}>{l.planName}</DataTableCell>
                   <DataTableCell className={cn(COLUMN.deadline, "whitespace-nowrap")}>
                     <span className="block tabular-nums">{formatDate(l.licenseExpiresAt)}</span>
-                    <span className={cn("block text-[13.5px]", INK[whenOf(l)])}>{deadlineText({ daysLeft: l.daysRemaining, state: l.state })}</span>
+                    <span className={cn("block text-xs", INK[whenOf(l)])}>{deadlineText({ daysLeft: l.daysRemaining, state: l.state })}</span>
                   </DataTableCell>
                   <DataTableCell align="right" className="relative z-[1] w-px pl-0 whitespace-nowrap">
                     <Button size="sm" variant="soft" aria-label={`Prolonger la licence ${ofName(l.tenantName)}`} onClick={() => onExtend(l)}>
                       <CalendarPlus aria-hidden="true" />
-                      <span className="@max-[519px]/liste:hidden">Prolonger</span>
+                      <span className="@max-[469px]/liste:hidden">Prolonger</span>
                     </Button>
                   </DataTableCell>
                 </DataTableRow>

@@ -65,9 +65,9 @@ const LIVE_TEXT: Record<LiveState, string> = {
 };
 
 const COLUMN = {
-  date: "hidden @min-[620px]/liste:table-cell",
-  exchanged: "hidden @min-[780px]/liste:table-cell",
-  duration: "hidden @min-[900px]/liste:table-cell",
+  date: "hidden @min-[560px]/liste:table-cell",
+  exchanged: "hidden @min-[700px]/liste:table-cell",
+  duration: "hidden @min-[810px]/liste:table-cell",
 };
 
 export function RunList({ runs, deviceOf, onOpen, live }: RunListProps & { live: LiveState }) {
@@ -102,10 +102,10 @@ export function RunList({ runs, deviceOf, onOpen, live }: RunListProps & { live:
               {pageRows.map((run) => (
                 <DataTableRow key={run.id}>
                   <LeadCell
-                    media={<IconBubble icon={run.errorCount > 0 ? CloudAlert : RefreshCw} tone={run.errorCount > 0 ? "corail" : "turquoise"} className="size-[38px]" />}
+                    media={<IconBubble icon={run.errorCount > 0 ? CloudAlert : RefreshCw} tone={run.errorCount > 0 ? "corail" : "turquoise"} className="size-9.5" />}
                     title={run.tenantName}
                     titleText={run.tenantName}
-                    subtitle={<>{deviceOf(run)}<span className="@min-[620px]/liste:hidden">{`, ${formatDateTime(run.createdAt)}`}</span></>}
+                    subtitle={<>{deviceOf(run)}<span className="@min-[560px]/liste:hidden">{`, ${formatDateTime(run.createdAt)}`}</span></>}
                     onOpen={() => onOpen(run)}
                   />
                   <DateCell className={COLUMN.date}>{formatDateTime(run.createdAt)}</DateCell>
@@ -157,16 +157,16 @@ export function FailureList({ runs, deviceOf, onOpen }: RunListProps) {
                 onClick={() => onOpen(run)}
                 className="flex w-full cursor-pointer items-start gap-3.5 rounded-xl px-3.5 py-3.5 text-left transition-colors hover:bg-surface-hover focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ring"
               >
-                <IconBubble icon={CloudAlert} tone="corail" className="size-[38px]" />
+                <IconBubble icon={CloudAlert} tone="corail" className="size-9.5" />
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-baseline justify-between gap-x-4">
-                    <span className="min-w-0 text-[15px] leading-snug font-semibold break-words">{run.tenantName}</span>
-                    <span className="text-[13.5px] whitespace-nowrap text-muted-foreground tabular-nums">{formatDateTime(run.createdAt)}</span>
+                    <span className="min-w-0 text-base leading-snug font-semibold break-words">{run.tenantName}</span>
+                    <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">{formatDateTime(run.createdAt)}</span>
                   </span>
                   <span className="line-clamp-2 text-sm break-words text-corail-ink">
                     {run.errors.length > 0 ? runErrorText(run.errors[0]) : "Le poste n'a pas transmis le détail de l'erreur."}
                   </span>
-                  <span className="block text-[13.5px] text-muted-foreground">
+                  <span className="block text-xs text-muted-foreground">
                     {`${deviceOf(run)}${run.errorCount > 1 ? `, et ${plural(run.errorCount - 1, "autre erreur", "autres erreurs")}` : ""}`}
                   </span>
                 </span>

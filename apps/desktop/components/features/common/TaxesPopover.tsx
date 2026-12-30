@@ -43,7 +43,7 @@ export function TaxesPopover({
           <Percent /> Taxes <ChevronUp className="size-4 text-muted-foreground" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-[336px]">
+      <PopoverContent side="top" align="start" className="w-84">
         <PopoverHeading title={title} hint={hint} />
         <div className="space-y-3.5 pt-2.5">
           {TAX_LINES.map(({ key, name, rate, amount }) => (

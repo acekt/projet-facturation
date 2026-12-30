@@ -207,10 +207,10 @@ export function CreditNoteViews({
           <DataTableHead>
             <DataTableRow>
               <DataTableHeaderCell>Client</DataTableHeaderCell>
-              <DataTableHeaderCell className="@max-[619px]/tableau:hidden">Émis le</DataTableHeaderCell>
+              <DataTableHeaderCell className="@max-[559px]/tableau:hidden">Émis le</DataTableHeaderCell>
               <DataTableHeaderCell>État</DataTableHeaderCell>
               <DataTableHeaderCell align="right">Montant TTC</DataTableHeaderCell>
-              <DataTableHeaderCell className="w-px @min-[940px]/liste:hidden"><span className="sr-only">Actions</span></DataTableHeaderCell>
+              <DataTableHeaderCell className="w-px @min-[850px]/liste:hidden"><span className="sr-only">Actions</span></DataTableHeaderCell>
             </DataTableRow>
           </DataTableHead>
           <DataTableBody onKeyDown={moveBetweenRows}>
@@ -226,20 +226,20 @@ export function CreditNoteViews({
                     subtitle={
                       <>
                         {number}
-                        <span className="@min-[620px]/tableau:hidden">, {day}</span>
-                        <span className="@max-[759px]/tableau:hidden">, facture {invoiceNumber}</span>
-                        {reason && <span className="@max-[1019px]/tableau:hidden">, {reason}</span>}
+                        <span className="@min-[560px]/tableau:hidden">, {day}</span>
+                        <span className="@max-[679px]/tableau:hidden">, facture {invoiceNumber}</span>
+                        {reason && <span className="@max-[919px]/tableau:hidden">, {reason}</span>}
                       </>
                     }
                     selected={note.id === selectedId}
                     onOpen={() => open(note)}
                   />
-                  <DateCell className="@max-[619px]/tableau:hidden">{day}</DateCell>
+                  <DateCell className="@max-[559px]/tableau:hidden">{day}</DateCell>
                   <DataTableCell className="py-2 whitespace-nowrap">
                     <CreditNoteNatureBadge nature={nature} />
                   </DataTableCell>
                   <AmountCell data-end="">{formatNumberOnly(note.total)}</AmountCell>
-                  <ActionsCell className="@min-[940px]/liste:hidden">{actionsOf(note)}</ActionsCell>
+                  <ActionsCell className="@min-[850px]/liste:hidden">{actionsOf(note)}</ActionsCell>
                 </DataTableRow>
               )
             })}

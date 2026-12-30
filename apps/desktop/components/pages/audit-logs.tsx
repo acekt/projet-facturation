@@ -52,7 +52,7 @@ export function AuditLogsPage() {
   const [entityFilter, setEntityFilter] = React.useState("ALL")
   const [order, setOrder] = React.useState<"recent" | "oldest">("recent")
   const [currentPage, setCurrentPage] = React.useState(1)
-  const [bodyRef, pageSize] = useFittingRows({ row: 62, head: 10, fallback: AUDIT_PAGE_SIZE })
+  const [bodyRef, pageSize] = useFittingRows({ row: 50, head: 12, fallback: AUDIT_PAGE_SIZE })
   const [isExportModalOpen, setIsExportModalOpen] = React.useState(false)
   const [openedLog, setOpenedLog] = React.useState<AuditLogItem | null>(null)
   const [isDetailsOpen, setIsDetailsOpen] = React.useState(false)

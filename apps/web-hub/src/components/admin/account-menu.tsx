@@ -41,17 +41,17 @@ export function AccountMenu({ user, logoutAction, triggerVariant }: { user: HubU
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant={triggerVariant} aria-label={`Compte ${ofName(name)}`} className="gap-2 pr-2.5 pl-[5px] has-[>svg]:pr-2.5 has-[>svg]:pl-[5px]">
+        <Button variant={triggerVariant} aria-label={`Compte ${ofName(name)}`} className="gap-2 pr-2.5 pl-1.25 has-[>svg]:pr-2.5 has-[>svg]:pl-1.25">
           <span
             aria-hidden="true"
-            className="flex size-[34px] items-center justify-center rounded-[9px] bg-white text-[13.5px] font-bold text-[#103fc6] shadow-[inset_0_0_0_1px_rgba(16,63,198,.14)]"
+            className="flex size-8.5 items-center justify-center rounded-md bg-white text-xs font-bold text-[#103fc6] shadow-[inset_0_0_0_1px_rgba(16,63,198,.14)]"
           >
             {accountInitials(user)}
           </span>
           <ChevronDown className="size-4" aria-hidden="true" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Compte" className="w-[306px] px-2 pt-3.5 pb-2">
+      <PopoverContent align="end" aria-label="Compte" className="w-76.5 px-2 pt-3.5 pb-2">
         <PopoverHeading className="px-2.5 pb-2" title={<span className="block break-words">{name}</span>} hint={<span className="block break-all">{user.email}</span>} />
         <p className="flex items-center gap-2 px-2.5 pb-3 text-sm font-semibold text-turquoise-ink">
           <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />

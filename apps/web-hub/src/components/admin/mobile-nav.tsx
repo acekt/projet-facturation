@@ -21,7 +21,7 @@ const TABS = [
 const OTHERS = HUB_SECTIONS.filter((section) => !TABS.some((tab) => tab.href === section.href));
 
 const TAB_CLASS =
-  "relative flex min-h-[60px] min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-1 px-1 text-[12px] leading-none font-semibold text-muted-foreground transition-colors aria-[current=page]:text-primary focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ring";
+  "relative flex min-h-15 min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-1 px-1 text-2xs leading-none font-semibold text-muted-foreground transition-colors aria-[current=page]:text-primary focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ring";
 
 /** Barre du bas sur téléphone. */
 export function MobileNav({ openAlerts = 0 }: { openAlerts?: number }) {
@@ -45,7 +45,7 @@ export function MobileNav({ openAlerts = 0 }: { openAlerts?: number }) {
               className={TAB_CLASS}
             >
               <span className="relative">
-                <Icon className="size-[22px]" aria-hidden="true" />
+                <Icon className="size-5.5" aria-hidden="true" />
                 {count > 0 && <AlertCount count={count} className="-top-2 left-3 ring-card" />}
               </span>
               <span className="max-w-full truncate">{menu}</span>
@@ -60,7 +60,7 @@ export function MobileNav({ openAlerts = 0 }: { openAlerts?: number }) {
           onClick={() => setIsOpen(true)}
           className={TAB_CLASS}
         >
-          <Menu className="size-[22px]" aria-hidden="true" />
+          <Menu className="size-5.5" aria-hidden="true" />
           Plus
         </button>
       </nav>
@@ -79,7 +79,7 @@ export function MobileNav({ openAlerts = 0 }: { openAlerts?: number }) {
                   setIsOpen(false);
                 }}
                 aria-current={isActiveSection(href, activePath) ? "page" : undefined}
-                className={cn(choiceClassName, "min-h-[56px] aria-[current=page]:bg-primary-light")}
+                className={cn(choiceClassName, "min-h-14 aria-[current=page]:bg-primary-light")}
               >
                 <ChoiceContent icon={icon} tone="royal" title={menu} hint={description} />
               </Link>

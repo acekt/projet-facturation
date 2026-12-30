@@ -33,12 +33,12 @@ function Hero({ firstName, attention }: Pick<OverviewViewProps, "firstName" | "a
   const { greeting } = useHeroLight();
   const { lead, main, rest } = attentionSentence(attention);
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-5 @max-[719px]/hero:grid-cols-[auto_minmax(0,1fr)] @max-[719px]/hero:gap-x-2.5">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-5 @max-[649px]/hero:grid-cols-[auto_minmax(0,1fr)] @max-[649px]/hero:gap-x-2.5">
       <div className="col-span-2 min-w-0">
-        <h1 className="text-[clamp(1.875rem,7cqi,2.625rem)] leading-[1.08] font-bold tracking-[-0.032em]">
+        <h1 className="text-[clamp(1.6875rem,6.3cqi,2.25rem)] leading-[1.08] font-bold tracking-[-0.032em]">
           {`${greeting}, ${firstName || "équipe Facturier"}`}
         </h1>
-        <p className="max-w-[25em] pt-2.5 text-[19px] leading-[1.42] text-pretty text-[#dfe8ff]">
+        <p className="max-w-[25em] pt-2.5 text-lg leading-[1.42] text-pretty text-[#dfe8ff]">
           {lead && <><strong className="font-bold text-white">{lead}</strong> </>}
           {main}
           {rest && <><br />{rest}</>}
@@ -52,13 +52,13 @@ function Hero({ firstName, attention }: Pick<OverviewViewProps, "firstName" | "a
           </Link>
         </Button>
         {/* Dans une page étroite : l'essentiel sur une ligne. Les entreprises sont dans la barre du bas, la photo suit l'heure. */}
-        <Button asChild variant="glass" className="@max-[719px]/hero:hidden">
+        <Button asChild variant="glass" className="@max-[649px]/hero:hidden">
           <Link href="/admin/tenants">Voir les entreprises</Link>
         </Button>
       </div>
       <div className="flex items-center gap-2.5 pt-5">
         <RefreshButton variant="glass" />
-        <HeroLightPicker className="@max-[719px]/hero:hidden" />
+        <HeroLightPicker className="@max-[649px]/hero:hidden" />
       </div>
     </div>
   );

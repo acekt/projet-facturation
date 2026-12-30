@@ -14,11 +14,11 @@ export function DocumentStage({ type, data, onExpand, expandHint }: Pick<Documen
     <aside
       ref={ref}
       aria-label="Aperçu en direct"
-      className="no-print relative hidden w-[324px] shrink-0 flex-col items-center overflow-hidden rounded-[20px] bg-fond-feuille px-[18px] pt-[17px] pb-[76px] [--feuille:.355] @min-[900px]/editeur:flex @min-[1090px]/editeur:w-[424px] @min-[1090px]/editeur:[--feuille:.482]"
+      className="no-print relative hidden w-81 shrink-0 flex-col items-center overflow-hidden rounded-3xl bg-fond-feuille px-4.5 pt-4.25 pb-19 [--feuille:.32] @min-[810px]/editeur:flex @min-[980px]/editeur:w-106 @min-[980px]/editeur:[--feuille:.434]"
     >
       <div className="flex w-full shrink-0 items-baseline justify-between gap-3 pb-4">
         <h2 className="text-base font-bold">Aperçu en direct</h2>
-        <p className="hidden text-sm text-muted-foreground @min-[1090px]/editeur:block">A4, tel que le client le reçoit</p>
+        <p className="hidden text-sm text-muted-foreground @min-[980px]/editeur:block">A4, tel que le client le reçoit</p>
       </div>
       {isRendered && <DocumentSheet data={live} type={type} className="my-auto" />}
       <SheetExpand onExpand={onExpand} disabled={Boolean(expandHint)} title={expandHint} />

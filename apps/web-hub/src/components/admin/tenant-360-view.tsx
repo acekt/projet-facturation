@@ -75,7 +75,7 @@ export function Tenant360View({ data, plans, supportOpen, now }: {
           <div className="flex flex-wrap items-center gap-x-6 gap-y-5">
             <Illustration
               name="boutique"
-              className="-my-3 -ml-1.5 hidden h-[126px] w-auto shrink-0 drop-shadow-[0_18px_18px_rgba(3,10,40,.5)] @min-[760px]/hero:[@media(min-height:700px)]:block"
+              className="-my-3 -ml-1.5 hidden h-31.5 w-auto shrink-0 drop-shadow-[0_18px_18px_rgba(3,10,40,.5)] @min-[680px]/hero:[@media(min-height:630px)]:block"
             />
             <div className="min-w-0 flex-[1_1_340px]">
               <Link
@@ -86,10 +86,10 @@ export function Tenant360View({ data, plans, supportOpen, now }: {
                 Toutes les entreprises
               </Link>
               <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 pt-0.5">
-                <h1 className="min-w-0 text-[clamp(1.75rem,5.4cqi,2.25rem)] leading-[1.12] font-bold tracking-[-0.032em] text-balance break-words">{tenant.name}</h1>
+                <h1 className="min-w-0 text-[clamp(1.5rem,4.9cqi,1.875rem)] leading-[1.12] font-bold tracking-[-0.032em] text-balance break-words">{tenant.name}</h1>
                 <TenantStatePill state={licence.state} />
               </div>
-              <p className="pt-1.5 text-[17px] leading-snug text-pretty text-[#e2eaff]">{tenantHeadline(data)}</p>
+              <p className="pt-1.5 text-lg leading-snug text-pretty text-[#e2eaff]">{tenantHeadline(data)}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               {suspended ? (
@@ -102,7 +102,7 @@ export function Tenant360View({ data, plans, supportOpen, now }: {
                   <Link href={`/admin/tenants/${tenant.id}/support`}><FileText aria-hidden="true" /> Consulter les documents</Link>
                 </Button>
               ) : (
-                <Button variant="glass" onClick={() => setIsSupportOpen(true)} className="max-sm:w-11 max-sm:px-0 max-sm:has-[>svg]:px-0">
+                <Button variant="glass" onClick={() => setIsSupportOpen(true)} className="max-sm:w-(--commande) max-sm:px-0 max-sm:has-[>svg]:px-0">
                   <FolderLock aria-hidden="true" />
                   <span className="max-sm:sr-only">Accès support</span>
                 </Button>

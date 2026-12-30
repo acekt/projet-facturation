@@ -598,7 +598,7 @@ export function InvoiceEditor({ onBack, editingId }: InvoiceEditorProps) {
             onDiscountChange={setDiscount}
             disabled={isLocked}
           >
-            <Button type="button" variant="outline" className="@min-[900px]/editeur:hidden" onClick={() => setPreviewOpen(true)} disabled={!selectedClient || isSubmitting}>
+            <Button type="button" variant="outline" className="@min-[810px]/editeur:hidden" onClick={() => setPreviewOpen(true)} disabled={!selectedClient || isSubmitting}>
               <Eye /> Aperçu
             </Button>
             {!isImmutableFinalized && (

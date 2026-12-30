@@ -34,7 +34,7 @@ export function NoticeBar({
         TONES[tone]
       )}
     >
-      <Icon className="mt-px size-[19px] shrink-0" aria-hidden="true" />
+      <Icon className="mt-px size-4.75 shrink-0" aria-hidden="true" />
       {/* Le message entier reste lisible : une annonce coupée sur une ligne perdait sa date ou sa consigne. */}
       <div className="max-h-32 min-w-0 flex-1 overflow-y-auto break-words">{children}</div>
       {onDismiss && (

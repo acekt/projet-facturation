@@ -124,10 +124,10 @@ export function AlertList({ alerts, total }: { alerts: AlertItem[]; /** Clôtur�
               return (
                 <li key={alert.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-border px-3.5 py-3.5 first:border-t-0">
                   <div className="flex min-w-0 flex-[1_1_340px] items-start gap-3.5">
-                    <IconBubble icon={icon} tone={tone} className="size-[42px] [&_svg]:size-5" />
+                    <IconBubble icon={icon} tone={tone} className="size-10.5 [&_svg]:size-5" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                        <h2 className="min-w-0 text-[15px] leading-snug font-semibold break-words">
+                        <h2 className="min-w-0 text-base leading-snug font-semibold break-words">
                           {alert.tenantId ? (
                             <Link href={`/admin/tenants/${alert.tenantId}`} prefetch={false} className="rounded-sm hover:text-primary hover:underline focus-visible:outline-3 focus-visible:outline-ring">
                               {alert.tenantName || "Entreprise sans nom"}
@@ -140,14 +140,14 @@ export function AlertList({ alerts, total }: { alerts: AlertItem[]; /** Clôtur�
                         {alert.status !== "open" && status === "all" && <AlertStatusPill status={alert.status} />}
                       </div>
                       <p className="pt-0.5 text-sm text-pretty break-words text-foreground">{alert.message}</p>
-                      <p className="text-[13.5px] text-muted-foreground tabular-nums">
+                      <p className="text-xs text-muted-foreground tabular-nums">
                         {`Déclenchée le ${formatDateTime(alert.createdAt)}`}
                         {alert.resolvedAt && `, clôturée le ${formatDateTime(alert.resolvedAt)}`}
                       </p>
                     </div>
                   </div>
                   {alert.status !== "resolved" && (
-                    <div className="flex flex-wrap items-center gap-2 pl-[58px] @min-[720px]/liste:pl-0">
+                    <div className="flex flex-wrap items-center gap-2 pl-14.5 @min-[650px]/liste:pl-0">
                       {alert.status === "open" && (
                         <Button variant="soft" size="sm" disabled={busy} onClick={() => change(alert, "acknowledged")}>Prendre en charge</Button>
                       )}

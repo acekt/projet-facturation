@@ -100,10 +100,10 @@ export function UserViews({ users, currentUser, selectedId, onOpen, ...handlers 
       <DataTableHead>
         <DataTableRow>
           <DataTableHeaderCell>Utilisateur</DataTableHeaderCell>
-          <DataTableHeaderCell className="@max-[479px]/tableau:hidden">Rôle</DataTableHeaderCell>
-          <DataTableHeaderCell className="@max-[699px]/tableau:hidden">Dernière connexion</DataTableHeaderCell>
+          <DataTableHeaderCell className="@max-[429px]/tableau:hidden">Rôle</DataTableHeaderCell>
+          <DataTableHeaderCell className="@max-[629px]/tableau:hidden">Dernière connexion</DataTableHeaderCell>
           <DataTableHeaderCell>Accès</DataTableHeaderCell>
-          <DataTableHeaderCell className="w-px @min-[940px]/liste:hidden"><span className="sr-only">Actions</span></DataTableHeaderCell>
+          <DataTableHeaderCell className="w-px @min-[850px]/liste:hidden"><span className="sr-only">Actions</span></DataTableHeaderCell>
         </DataTableRow>
       </DataTableHead>
       <DataTableBody onKeyDown={moveBetweenRows}>
@@ -126,19 +126,19 @@ export function UserViews({ users, currentUser, selectedId, onOpen, ...handlers 
                 selected={user.id === selectedId}
                 onOpen={onOpen ? () => onOpen(user) : undefined}
               />
-              <DataTableCell className="py-2 whitespace-nowrap @max-[479px]/tableau:hidden">
+              <DataTableCell className="py-2 whitespace-nowrap @max-[429px]/tableau:hidden">
                 <span className="flex items-center gap-1.5">
-                  <RoleIcon aria-hidden="true" className={cn("size-[17px]", isAdmin ? "text-primary" : "text-muted-foreground")} />
+                  <RoleIcon aria-hidden="true" className={cn("size-4.25", isAdmin ? "text-primary" : "text-muted-foreground")} />
                   {roleLabel(user.role)}
                 </span>
               </DataTableCell>
-              <DataTableCell className="py-2 whitespace-nowrap text-muted-foreground tabular-nums @max-[699px]/tableau:hidden" title={formatTimestamp(user.last_login_at, "")}>
+              <DataTableCell className="py-2 whitespace-nowrap text-muted-foreground tabular-nums @max-[629px]/tableau:hidden" title={formatTimestamp(user.last_login_at, "")}>
                 {capitalize(formatTimestampRelative(user.last_login_at, now, "jamais"))}
               </DataTableCell>
               <DataTableCell data-end="" className="w-px py-2">
                 <StatusBadge variant={isActive ? "active" : "inactive"} label={isActive ? "Actif" : "Désactivé"} />
               </DataTableCell>
-              <ActionsCell className="@min-[940px]/liste:hidden">
+              <ActionsCell className="@min-[850px]/liste:hidden">
                 <UserActionsMenu user={user} currentUser={currentUser} {...handlers} />
               </ActionsCell>
             </DataTableRow>

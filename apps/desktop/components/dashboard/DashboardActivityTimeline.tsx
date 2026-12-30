@@ -40,18 +40,18 @@ export function DashboardActivityTimeline({
             const { title: headline, detail } = splitActivity(item.action)
             const last = index === shown.length - 1
             return (
-              <li key={item.id} className={last ? "relative flex gap-[13px]" : "relative flex gap-[13px] pb-3.5"}>
-                {!last && <span aria-hidden="true" className="absolute top-[42px] bottom-1 left-[17.5px] w-px bg-border" />}
+              <li key={item.id} className={last ? "relative flex gap-3.25" : "relative flex gap-3.25 pb-3.5"}>
+                {!last && <span aria-hidden="true" className="absolute top-10.5 bottom-1 left-[calc(--spacing(4.5)-0.5px)] w-px bg-border" />}
                 <IconBubble icon={icon} tone={tone} />
                 <div className="min-w-0 flex-1">
                   <p className="flex items-baseline justify-between gap-3">
-                    <span className="min-w-0 text-base font-semibold break-words text-foreground">{headline}</span>
-                    <time className="shrink-0 text-sm text-muted-foreground tabular-nums" title={item.at ? formatTimestamp(item.at) : item.time}>
+                    <span className="min-w-0 text-sm font-semibold break-words text-foreground">{headline}</span>
+                    <time className="shrink-0 text-xs text-muted-foreground tabular-nums" title={item.at ? formatTimestamp(item.at) : item.time}>
                       {item.at ? formatTimestampCompact(item.at) : item.time}
                     </time>
                   </p>
                   {(detail || showAuthor) && (
-                    <p className="line-clamp-2 text-sm break-words text-muted-foreground">{withWholeNumbers([detail, showAuthor ? `par ${item.client}` : null].filter(Boolean).join(", "))}</p>
+                    <p className="line-clamp-2 text-xs break-words text-muted-foreground">{withWholeNumbers([detail, showAuthor ? `par ${item.client}` : null].filter(Boolean).join(", "))}</p>
                   )}
                 </div>
               </li>

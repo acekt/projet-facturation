@@ -40,10 +40,10 @@ export function CopilotCard({ overdueCount, stockAlerts, onAsk }: CopilotCardPro
   return (
     <section
       aria-label="Copilot"
-      className="on-photo relative rounded-2xl bg-[radial-gradient(120%_90%_at_92%_6%,#3e7bff_0%,rgba(62,123,255,0)_58%),linear-gradient(165deg,#1746d8_0%,#0c2a86_52%,#081b57_100%)] px-[22px] pt-[22px] pb-[18px] shadow-[0_1px_2px_rgba(9,24,66,.2),0_26px_44px_-24px_rgba(12,42,134,.95)]"
+      className="on-photo relative rounded-2xl bg-[radial-gradient(120%_90%_at_92%_6%,#3e7bff_0%,rgba(62,123,255,0)_58%),linear-gradient(165deg,#1746d8_0%,#0c2a86_52%,#081b57_100%)] px-5.5 pt-5.5 pb-4.5 shadow-[0_1px_2px_rgba(9,24,66,.2),0_26px_44px_-24px_rgba(12,42,134,.95)]"
     >
-      <Illustration name="robot" className="absolute -top-9 -right-2.5 h-[195px] w-[174px] drop-shadow-[0_20px_20px_rgba(3,10,40,.45)]" />
-      <div className="min-h-[150px] max-w-[calc(100%-150px)]">
+      <Illustration name="robot" className="absolute -top-9 -right-2.5 h-48.75 w-43.5 drop-shadow-[0_20px_20px_rgba(3,10,40,.45)]" />
+      <div className="min-h-37.5 max-w-[calc(100%_-_--spacing(37.5))]">
         <h2 className="text-xl font-bold tracking-[-0.02em]">Copilot</h2>
         <p className="pt-1.5 text-base leading-[1.42] text-pretty text-[#e1eaff]">
           {overdueCount > 0
@@ -57,26 +57,26 @@ export function CopilotCard({ overdueCount, stockAlerts, onAsk }: CopilotCardPro
             key={prompt.label}
             type="button"
             onClick={() => onAsk(prompt.question)}
-            className="glass glass-hover inline-flex h-11 cursor-pointer items-center rounded-full px-3.5 text-sm font-semibold transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="glass glass-hover inline-flex h-(--commande) cursor-pointer items-center rounded-full px-3.5 text-sm font-semibold transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             {prompt.label}
           </button>
         ))}
       </div>
-      <form onSubmit={submit} className="flex items-center rounded-[13px] bg-white p-1 shadow-[0_14px_26px_-16px_rgba(3,10,40,.9)] focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-ring">
+      <form onSubmit={submit} className="flex items-center rounded-xl bg-white p-1 shadow-[0_14px_26px_-16px_rgba(3,10,40,.9)] focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-ring">
         <input
           aria-label="Question au Copilot"
           placeholder="Posez votre question"
           value={question}
           maxLength={MAX_QUESTION_LENGTH}
           onChange={(event) => setQuestion(event.target.value)}
-          className="h-11 min-w-0 flex-1 bg-transparent px-3 text-base text-[#0b1533] outline-none placeholder:text-[#536080]"
+          className="h-(--commande) min-w-0 flex-1 bg-transparent px-3 text-base text-[#0b1533] outline-none placeholder:text-[#536080]"
         />
         <button
           type="submit"
           aria-label="Envoyer la question"
           disabled={!question.trim()}
-          className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[10px] bg-[#1450f5] text-white transition-[background-color,opacity] hover:bg-[#0d3fd0] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#1450f5] disabled:cursor-default disabled:bg-[#8ba7f5]"
+          className="inline-flex size-(--commande) shrink-0 cursor-pointer items-center justify-center rounded-md bg-[#1450f5] text-white transition-[background-color,opacity] hover:bg-[#0d3fd0] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#1450f5] disabled:cursor-default disabled:bg-[#8ba7f5]"
         >
           <ArrowUp className="size-5" aria-hidden="true" />
         </button>

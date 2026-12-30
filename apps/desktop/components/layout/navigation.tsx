@@ -156,15 +156,15 @@ export function Sidebar({ currentPage, onPageChange, collapsed, onToggle, user: 
         aria-current={isActive ? "page" : undefined}
         aria-label={collapsed ? `${label}${badge ? ` ${badge.count}` : ""}` : undefined}
         title={badge && !collapsed ? `${badge.count} ${badge.meaning}` : undefined}
-        className={cn("menu-item [@media(max-height:779px)]:min-h-9", collapsed && "justify-center px-0")}
+        className={cn("menu-item [@media(max-height:699px)]:min-h-9", collapsed && "justify-center px-0")}
       >
-        <Icon className="size-[19px] shrink-0" aria-hidden="true" />
+        <Icon className="size-4.75 shrink-0" aria-hidden="true" />
         {!collapsed && <span className="min-w-0 flex-1 truncate">{label}</span>}
         {badge && (
           <span
             className={cn(
-              "min-w-[22px] rounded-full text-center text-[12.5px] leading-none font-bold text-white tabular-nums",
-              collapsed ? "absolute top-0 right-0 min-w-5 bg-[#2e66ff] px-1 py-[3px] text-[11px]" : "px-1.5 py-[5px]",
+              "min-w-5.5 rounded-full text-center text-2xs leading-none font-bold text-white tabular-nums",
+              collapsed ? "absolute top-0 right-0 min-w-5 bg-[#2e66ff] px-1 py-[3px] text-2xs" : "px-1.5 py-1.25",
               !collapsed && (isActive ? "bg-white/25" : "bg-[rgba(191,205,242,.16)]")
             )}
           >
@@ -191,7 +191,7 @@ export function Sidebar({ currentPage, onPageChange, collapsed, onToggle, user: 
     <aside
       className={cn(
         "on-photo relative z-40 flex h-full shrink-0 flex-col overflow-hidden bg-(image:--menu-fond) pt-5 pb-3.5 transition-[width] duration-200 ease-out",
-        collapsed ? "w-[76px] px-3" : "w-[248px] px-3.5"
+        collapsed ? "w-19 px-3" : "w-62 px-3.5"
       )}
     >
       {/* La photo n'occupe que la place laissée sous le menu : dans une fenêtre basse, elle s'efface devant les rubriques. */}
@@ -200,12 +200,12 @@ export function Sidebar({ currentPage, onPageChange, collapsed, onToggle, user: 
         alt=""
         aria-hidden="true"
         draggable={false}
-        className="pointer-events-none absolute bottom-0 left-0 h-[clamp(110px,calc(100vh-570px),330px)] w-[248px] max-w-none object-cover opacity-[.62] select-none [mask-image:linear-gradient(180deg,transparent,#000_60%)]"
+        className="pointer-events-none absolute bottom-0 left-0 h-[clamp(--spacing(27.5),calc(100vh_-_--spacing(142.5)),--spacing(82.5))] w-62 max-w-none object-cover opacity-[.62] select-none [mask-image:linear-gradient(180deg,transparent,#000_60%)]"
         style={{ objectPosition: "26% 78%" }}
       />
 
       <div className={cn("relative flex items-center pb-4", collapsed ? "flex-col gap-3" : "justify-between pl-2")}>
-        {collapsed ? <BrandMark className="size-[34px]" /> : <BrandLogo markClassName="size-[33px]" />}
+        {collapsed ? <BrandMark className="size-8.5" /> : <BrandLogo markClassName="size-8.25" />}
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -213,9 +213,9 @@ export function Sidebar({ currentPage, onPageChange, collapsed, onToggle, user: 
               onClick={onToggle}
               aria-label={toggleLabel}
               aria-expanded={!collapsed}
-              className="flex size-9 items-center justify-center rounded-[10px] text-sidebar-foreground transition-colors hover:bg-white/8 hover:text-white focus-visible:outline-3 focus-visible:outline-ring"
+              className="flex size-9 items-center justify-center rounded-md text-sidebar-foreground transition-colors hover:bg-white/8 hover:text-white focus-visible:outline-3 focus-visible:outline-ring"
             >
-              <ToggleIcon className="size-[18px]" aria-hidden="true" />
+              <ToggleIcon className="size-4.5" aria-hidden="true" />
             </button>
           </TooltipTrigger>
           <TooltipContent side="right">{toggleLabel}</TooltipContent>
@@ -287,7 +287,7 @@ function CreateButton({ collapsed, role, onNavigate }: { collapsed: boolean; rol
           <Button
             variant="soleil"
             aria-label="Créer autre chose"
-            className={collapsed ? "h-7 w-full rounded-t-sm px-0" : "w-[42px] shrink-0 rounded-l-sm px-0"}
+            className={collapsed ? "h-7 w-full rounded-t-sm px-0" : "w-10.5 shrink-0 rounded-l-sm px-0"}
           >
             <ChevronDown aria-hidden="true" />
           </Button>
@@ -296,7 +296,7 @@ function CreateButton({ collapsed, role, onNavigate }: { collapsed: boolean; rol
           side={collapsed ? "right" : "bottom"}
           align={collapsed ? "start" : "end"}
           aria-label="Créer"
-          className="w-[290px] p-2"
+          className="w-72.5 p-2"
         >
           {documents.map(choice)}
           {others.length > 0 && <PopoverRule className="mx-2.5" />}

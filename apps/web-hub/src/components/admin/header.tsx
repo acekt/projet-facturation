@@ -38,15 +38,15 @@ export function AdminHeader({ user, logoutAction, alerts = null, grants = [], on
         >
           <BrandLogo
             suffix="Hub"
-            markClassName="size-[31px]"
+            markClassName="size-7.75"
             seal={onPhoto ? undefined : "var(--background)"}
-            className={cn("text-[20px]", !onPhoto && "[&>span:last-child]:bg-primary [&>span:last-child]:text-white")}
+            className={cn("text-xl", !onPhoto && "[&>span:last-child]:bg-primary [&>span:last-child]:text-white")}
           />
         </Link>
         <CommandPaletteTrigger onClick={openSearch} onPhoto={onPhoto} className="max-md:hidden" />
         <span className="flex-1" />
         <Button variant={variant} size="icon" aria-label="Rechercher dans le Hub" onClick={openSearch} className="md:hidden">
-          <Search className="size-[19px]" aria-hidden="true" />
+          <Search className="size-4.75" aria-hidden="true" />
         </Button>
         {user && (
           <>

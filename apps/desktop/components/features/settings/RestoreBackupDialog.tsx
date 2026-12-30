@@ -65,10 +65,10 @@ export function RestoreBackupDialog({
       <DetailsDialog
         open={open}
         onOpenChange={handleOpenChange}
-        media={<IconTile icon={DatabaseBackup} className="size-11 rounded-[14px]" />}
+        media={<IconTile icon={DatabaseBackup} className="size-11 rounded-xl" />}
         title="Restaurer une sauvegarde"
         description="Les données de ce poste reviennent à l'état de la sauvegarde choisie."
-        className="sm:max-w-[800px]"
+        className="sm:max-w-200"
         footer={
           <>
             <p className="mr-auto text-sm text-muted-foreground">L&apos;état actuel est sauvegardé avant.</p>
@@ -83,7 +83,7 @@ export function RestoreBackupDialog({
         }
       >
         <div className="grid gap-5 sm:grid-cols-2">
-          <div role="group" aria-label="Sauvegardes disponibles" className="flex max-h-[372px] flex-col gap-1.5 overflow-y-auto overscroll-contain p-1 max-sm:max-h-[220px]">
+          <div role="group" aria-label="Sauvegardes disponibles" className="flex max-h-93 flex-col gap-1.5 overflow-y-auto overscroll-contain p-1 max-sm:max-h-55">
             {backups.map((backup) => {
               const isSelected = backup.filename === selected?.filename
               return (
@@ -100,7 +100,7 @@ export function RestoreBackupDialog({
                   <IconBubble icon={Archive} tone={isSelected ? "royal" : "neutre"} />
                   <span className="min-w-0">
                     <span className="block font-semibold text-foreground">{backupTitle(backup)}</span>
-                    <span className="block text-muted-foreground">
+                    <span className="block text-xs text-muted-foreground">
                       {backupLabel(backup.label)}, {formatBackupSize(backup.sizeBytes)}
                     </span>
                   </span>
@@ -109,7 +109,7 @@ export function RestoreBackupDialog({
             })}
           </div>
 
-          <div aria-live="polite" className="min-h-[300px] rounded-2xl bg-surface-sunken px-5 py-4 text-sm">
+          <div aria-live="polite" className="min-h-75 rounded-2xl bg-surface-sunken px-5 py-4 text-sm">
             {!selected ? (
               <p className="text-pretty text-muted-foreground">Choisissez une sauvegarde&nbsp;: Facturier la vérifie et vous montre ce qu&apos;elle contient.</p>
             ) : error ? (

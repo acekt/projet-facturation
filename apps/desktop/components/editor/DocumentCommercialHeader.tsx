@@ -101,7 +101,7 @@ export function DocumentCommercialHeader({
   ].filter((problem) => problem.message);
 
   return (
-    <div className="shrink-0 border-b border-border px-[22px] py-4">
+    <div className="shrink-0 border-b border-border px-5.5 py-4">
       <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
         <SearchPicker
           label="Rechercher un client"
@@ -111,10 +111,10 @@ export function DocumentCommercialHeader({
           isDisabled={isInactiveClient}
           onSelect={onSelectClient}
           empty={(query) => (query ? `Aucun client trouvé pour «\u00a0${query}\u00a0».` : "Aucun client enregistré.")}
-          className="w-[400px]"
+          className="w-100"
           renderItem={(c) => (
             <>
-              <ClientAvatar client={c} className="size-9 rounded-[10px]" />
+              <ClientAvatar client={c} className="size-9 rounded-md" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-semibold">{c.name}</span>
                 <span className="block truncate text-xs text-muted-foreground">
@@ -142,7 +142,7 @@ export function DocumentCommercialHeader({
               aria-invalid={clientError ? true : undefined}
               aria-describedby={clientError ? "document-client-error" : undefined}
               className={cn(
-                "group flex min-h-[52px] min-w-0 flex-[1_1_250px] items-center gap-3.5 rounded-xl text-left transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring enabled:cursor-pointer",
+                "group flex min-h-13 min-w-0 flex-[1_1_250px] items-center gap-3.5 rounded-xl text-left transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring enabled:cursor-pointer",
                 !client && "border border-dashed border-input px-3 py-1.5 enabled:hover:border-primary enabled:hover:bg-surface-hover aria-invalid:border-destructive"
               )}
             >
@@ -220,7 +220,7 @@ function DocumentDates({
           disabled={disabled}
           aria-invalid={errorIds ? true : undefined}
           aria-describedby={errorIds || undefined}
-          className="h-auto min-h-[48px] gap-3 py-1.5"
+          className="h-auto min-h-12 gap-3 py-1.5"
         >
           <CalendarDays className="text-muted-foreground" />
           <span className="text-left leading-[1.3]">
@@ -232,7 +232,7 @@ function DocumentDates({
           <ChevronDown className="size-4 text-muted-foreground" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[352px] space-y-4">
+      <PopoverContent align="end" className="w-88 space-y-4">
         <PopoverHeading title={texts.title} className="pb-0" />
         <FieldRow id="document-date" label="Date d'émission" required error={dateError}>
           {(aria) => (

@@ -24,7 +24,7 @@ interface UserRoleSelectorProps {
 export function UserRoleSelector({ value, onChange, disabled = false, disabledMessage, error }: UserRoleSelectorProps) {
   return (
     <div>
-      <div role="radiogroup" aria-label="Rôle" aria-describedby={disabled && disabledMessage ? "role-locked" : undefined} className="grid gap-3 @min-[560px]/formulaire:grid-cols-2">
+      <div role="radiogroup" aria-label="Rôle" aria-describedby={disabled && disabledMessage ? "role-locked" : undefined} className="grid gap-3 @min-[500px]/formulaire:grid-cols-2">
         {ROLES.map(({ value: role, icon, hint }) => {
           const chosen = value === role;
           return (
@@ -37,9 +37,9 @@ export function UserRoleSelector({ value, onChange, disabled = false, disabledMe
               )}
             >
               <input type="radio" name="role" value={role} checked={chosen} disabled={disabled} onChange={() => onChange(role)} className="sr-only" />
-              <IconBubble icon={icon} tone={chosen ? "royal" : "neutre"} className={cn("size-10 [&_svg]:size-[19px]", chosen && "bg-primary text-primary-foreground")} />
+              <IconBubble icon={icon} tone={chosen ? "royal" : "neutre"} className={cn("size-10 [&_svg]:size-4.75", chosen && "bg-primary text-primary-foreground")} />
               <span className="min-w-0">
-                <span className="block text-[15px] leading-snug font-bold">{ROLE_LABELS[role]}</span>
+                <span className="block text-base leading-snug font-bold">{ROLE_LABELS[role]}</span>
                 <span className="block pt-0.5 text-sm text-pretty text-muted-foreground">{hint}</span>
               </span>
             </label>

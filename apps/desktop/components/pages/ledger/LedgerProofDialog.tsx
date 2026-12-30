@@ -22,7 +22,7 @@ export function DownloadProofLink({ entry, image, size = "sm" }: { entry: Ledger
 
 export function ProofPreview({ proof, className, imageClassName }: { proof: LedgerProof; className?: string; imageClassName?: string }) {
   return (
-    <div className={cn("flex min-h-[96px] items-center justify-center overflow-auto rounded-xl bg-surface-sunken p-2", className)}>
+    <div className={cn("flex min-h-24 items-center justify-center overflow-auto rounded-xl bg-surface-sunken p-2", className)}>
       {proof.state === "loading" && (
         <span role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" /> Lecture du justificatif…
@@ -43,7 +43,7 @@ export function LedgerProofDialog({ entry, onOpenChange }: { entry: LedgerEntry 
     <DetailsDialog
       open={entry !== null}
       onOpenChange={onOpenChange}
-      media={<IconBubble icon={Paperclip} className="size-12 [&_svg]:size-[22px]" />}
+      media={<IconBubble icon={Paperclip} className="size-12 [&_svg]:size-5.5" />}
       title="Justificatif"
       description={entry ? `${cleanLedgerText(entry.reference) || entry.category}, ${formatCurrency(entry.amount)}, le ${formatDate(entry.date)}` : ""}
       footer={

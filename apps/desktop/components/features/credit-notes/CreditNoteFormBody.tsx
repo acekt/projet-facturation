@@ -92,7 +92,7 @@ const DEDUCTED_TEXT = "Cet avoir réduit ce que le client doit encore. Aucune so
 
 const matchesInvoice = (invoice: Invoice, query: string) => matchesSearch(query, displayDocumentNumber(invoice.number), invoice.clientName)
 
-const LINE_GRID = "grid grid-cols-[minmax(0,1fr)_122px_118px_104px_36px] items-center gap-x-3"
+const LINE_GRID = "grid grid-cols-[minmax(0,1fr)_--spacing(30.5)_--spacing(29.5)_--spacing(26)_--spacing(9)] items-center gap-x-3"
 
 /** Contenu de la fenêtre « Nouvel avoir » : la facture, l'effet de l'avoir, son motif, ses lignes (ADR-0109). */
 export function CreditNoteFormBody({
@@ -188,7 +188,7 @@ export function CreditNoteFormBody({
             }
           >
             {(aria) => (
-              <Textarea {...aria} value={reason} onChange={(e) => onReasonChange(e.target.value)} rows={2} maxLength={1000} className="max-h-36 min-h-[68px]" disabled={disabled} />
+              <Textarea {...aria} value={reason} onChange={(e) => onReasonChange(e.target.value)} rows={2} maxLength={1000} className="max-h-36 min-h-17" disabled={disabled} />
             )}
           </FieldRow>
 
@@ -250,7 +250,7 @@ export function CreditNoteFormBody({
               onTaxesChange={onTaxesChange}
               disabled={disabled}
             />
-            <dl className="w-full max-w-[330px] min-w-[260px] flex-1 space-y-1 text-sm">
+            <dl className="w-full max-w-82.5 min-w-65 flex-1 space-y-1 text-sm">
               <TotalLine label="Total hors taxes" amount={computedTotals.netHT} />
               <TotalLine label={taxNames || "Aucune taxe"} amount={computedTotals.cssAmount + computedTotals.tpsAmount + computedTotals.tvaAmount} />
             </dl>
@@ -323,7 +323,7 @@ function CreditedInvoice({
       }
       renderItem={(inv) => (
         <>
-          <InitialsAvatar name={inv.clientName} className="size-9 rounded-[10px]" />
+          <InitialsAvatar name={inv.clientName} className="size-9 rounded-md" />
           <span className="min-w-0 flex-1">
             <span className="block truncate font-semibold">{inv.clientName}</span>
             <span className="block truncate text-xs text-muted-foreground">{issued(inv)}</span>
@@ -337,7 +337,7 @@ function CreditedInvoice({
           id="cn-invoice"
           disabled={disabled}
           className={cn(
-            "group flex min-h-[72px] w-full items-center gap-3.5 rounded-2xl border p-3.5 text-left transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring enabled:cursor-pointer enabled:hover:border-primary enabled:hover:bg-surface-hover",
+            "group flex min-h-18 w-full items-center gap-3.5 rounded-2xl border p-3.5 text-left transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring enabled:cursor-pointer enabled:hover:border-primary enabled:hover:bg-surface-hover",
             invoice ? "border-border" : "border-dashed border-input"
           )}
         >
@@ -348,7 +348,7 @@ function CreditedInvoice({
             action={invoice ? "Changer de facture" : undefined}
           />
           {invoice && <span className="shrink-0 text-base font-bold tabular-nums">{formatCurrency(invoice.total)}</span>}
-          <ChevronDown aria-hidden="true" className="size-[18px] shrink-0 text-muted-foreground" />
+          <ChevronDown aria-hidden="true" className="size-4.5 shrink-0 text-muted-foreground" />
         </button>
       }
     />

@@ -30,7 +30,7 @@ export function QuickChoices<T extends number | string>({
           disabled={disabled || option.disabled}
           onClick={() => onChange(option.value)}
           className={cn(
-            "h-11 min-w-0 rounded-lg border px-1 text-sm font-semibold whitespace-nowrap transition-colors enabled:cursor-pointer focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-50",
+            "h-(--commande) min-w-0 rounded-lg border px-1 text-sm font-semibold whitespace-nowrap transition-colors enabled:cursor-pointer focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-50",
             option.value === value ? "border-primary bg-primary-light text-primary" : "border-border enabled:hover:border-input enabled:hover:bg-surface-hover"
           )}
         >

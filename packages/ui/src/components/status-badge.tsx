@@ -9,7 +9,7 @@ export function StatusPill({ tone, icon: Icon, className, children }: { tone: To
     <span
       data-slot="status"
       className={cn(
-        "inline-flex min-h-[27px] shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap",
+        "inline-flex min-h-6.75 shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap",
         Icon && "pr-3 pl-2",
         TONE_SOFT[tone],
         className,

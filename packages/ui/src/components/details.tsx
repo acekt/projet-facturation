@@ -121,7 +121,7 @@ export function DetailsRows({ rows }: { rows: ReadonlyArray<readonly [label: str
 export function DetailsNote({ icon: Icon, tone = "royal", children }: { icon: LucideIcon; tone?: Tone; children: React.ReactNode }) {
   return (
     <div role="note" className={cn("flex items-start gap-3 rounded-xl px-4 py-3 text-sm font-medium", TONE_SOFT[tone])}>
-      <Icon aria-hidden="true" className="mt-0.5 size-[18px] shrink-0" />
+      <Icon aria-hidden="true" className="mt-0.5 size-4.5 shrink-0" />
       <div className="min-w-0 text-pretty">{children}</div>
     </div>
   )

@@ -36,7 +36,7 @@ export function SegmentedControl<T extends string>({ label, options, value, onCh
             aria-pressed={isActive}
             onClick={() => onChange(opt.value)}
             className={cn(
-              "relative h-9 cursor-pointer rounded-sm px-3 text-sm font-semibold whitespace-nowrap transition-colors select-none focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring",
+              "relative h-[calc(var(--commande)_-_--spacing(2))] cursor-pointer rounded-sm px-3 text-sm font-semibold whitespace-nowrap transition-colors select-none focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring",
               isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground"
             )}
           >

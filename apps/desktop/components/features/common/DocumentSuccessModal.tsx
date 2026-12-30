@@ -129,7 +129,7 @@ export function DocumentSuccessModal({
         showCloseButton={false}
         onPointerMove={holdOpen}
         onKeyDown={holdOpen}
-        className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[484px]"
+        className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-121"
       >
         {/* Temps restant avant la fermeture ; pleine dès que la personne touche à la fenêtre. */}
         <div aria-hidden="true" className="h-1 shrink-0 bg-turquoise-soft">
@@ -139,7 +139,7 @@ export function DocumentSuccessModal({
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-9 pb-6 text-center">
           <span
             aria-hidden="true"
-            className="mx-auto flex size-[60px] animate-in items-center justify-center rounded-full bg-linear-to-b from-[#22c0ae] to-[#0c9384] text-white shadow-[0_0_0_9px_var(--turquoise-soft),0_16px_26px_-10px_rgba(12,147,132,.6)] duration-300 ease-out zoom-in-50 motion-reduce:animate-none"
+            className="mx-auto flex size-15 animate-in items-center justify-center rounded-full bg-linear-to-b from-[#22c0ae] to-[#0c9384] text-white shadow-[0_0_0_9px_var(--turquoise-soft),0_16px_26px_-10px_rgba(12,147,132,.6)] duration-300 ease-out zoom-in-50 motion-reduce:animate-none"
           >
             <Check className="size-7" strokeWidth={3} />
           </span>

@@ -46,16 +46,16 @@ export function ListFilter({ groups, compact = false }: { groups: ListFilterGrou
       <PopoverTrigger asChild>
         <Button type="button" variant="ghost" className="px-3 has-[>svg]:px-3" title={compact ? "Filtrer" : undefined}>
           <SlidersHorizontal />
-          <span className={compact ? "sr-only" : "@max-[519px]/outils:sr-only"}>Filtrer</span>
+          <span className={compact ? "sr-only" : "@max-[469px]/outils:sr-only"}>Filtrer</span>
           {active.length > 0 && (
-            <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary text-[11.5px] font-bold text-primary-foreground">
+            <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary text-2xs font-bold text-primary-foreground">
               {active.length}
               <span className="sr-only">{active.length > 1 ? " filtres actifs" : " filtre actif"}</span>
             </span>
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[324px]">
+      <PopoverContent align="end" className="w-81">
         <PopoverHeading title="Filtrer la liste" />
         {groups.map((group) => (
           <div key={group.label} role="group" aria-label={group.label} className="pt-2.5">

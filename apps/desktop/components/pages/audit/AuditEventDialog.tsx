@@ -69,7 +69,7 @@ export function AuditEventDialog({ log, open, onOpenChange }: { log: AuditLogIte
       open={open}
       onOpenChange={onOpenChange}
       className="sm:max-w-xl"
-      media={<IconBubble icon={icon} tone={tone} className="size-12 [&_svg]:size-[22px]" />}
+      media={<IconBubble icon={icon} tone={tone} className="size-12 [&_svg]:size-5.5" />}
       title={auditSentence(log).title}
       description={formatAuditEntity(log.entityType)}
       status={<StatusPill tone={ACTION_TONES[action.variant]}>{action.label}</StatusPill>}

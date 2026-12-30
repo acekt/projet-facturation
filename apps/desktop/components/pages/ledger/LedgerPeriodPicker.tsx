@@ -33,7 +33,7 @@ export function LedgerPeriodPicker({ period, years, onChange }: { period: Ledger
   }
 
   return (
-    <div role="group" aria-label="Période affichée" className="flex shrink-0 items-center rounded-lg bg-neutre-soft p-1">
+    <div role="group" aria-label="Période affichée" className="flex h-(--commande) shrink-0 items-center rounded-lg bg-neutre-soft p-1 [&>button]:h-full">
       <Button type="button" variant="ghost" size="icon-sm" disabled={!previous} onClick={() => previous && onChange(previous)} title={isYear ? "Année précédente" : "Mois précédent"}>
         <ChevronLeft />
         <span className="sr-only">{isYear ? "Année précédente" : "Mois précédent"}</span>
@@ -45,7 +45,7 @@ export function LedgerPeriodPicker({ period, years, onChange }: { period: Ledger
             <ChevronDown className="size-4 text-muted-foreground" />
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-[324px]">
+        <PopoverContent align="start" className="w-81">
           <PopoverHeading title="Période" hint="Les soldes restent ceux d'aujourd'hui." />
           <div role="group" aria-label="Mois" className="grid grid-cols-4 gap-1.5 pt-2.5">
             {MONTHS_FR.map(({ value, label: name }, index) => (

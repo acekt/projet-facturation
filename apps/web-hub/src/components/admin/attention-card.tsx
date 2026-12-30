@@ -62,7 +62,7 @@ export function AttentionCard({ items }: { items: AttentionItem[] }) {
   const shown = showAll ? items : items.slice(0, SHOWN);
   const hidden = items.length - shown.length;
   const cell = "border-t border-border py-2.5";
-  const wideOnly = "hidden @min-[560px]/traiter:table-cell";
+  const wideOnly = "hidden @min-[500px]/traiter:table-cell";
 
   return (
     <SectionCard
@@ -78,7 +78,7 @@ export function AttentionCard({ items }: { items: AttentionItem[] }) {
         </div>
       ) : (
         <table className="w-full text-left text-sm">
-          <thead className="text-xs whitespace-nowrap text-muted-foreground @max-[559px]/traiter:sr-only">
+          <thead className="text-xs whitespace-nowrap text-muted-foreground @max-[499px]/traiter:sr-only">
             <tr>
               <th scope="col" className="pb-2.5 font-medium">Entreprise</th>
               <th scope="col" className={cn(wideOnly, "pb-2.5 pl-6 font-medium")}>État</th>
@@ -93,18 +93,18 @@ export function AttentionCard({ items }: { items: AttentionItem[] }) {
                 <tr key={item.tenantId} className="relative">
                   <th scope="row" className={cn(cell, "w-full max-w-0 font-normal")}>
                     <span className="flex items-center gap-3">
-                      <IconBubble icon={icon} tone={tone} className="size-[42px] [&_svg]:size-5 @min-[560px]/traiter:hidden" />
-                      <InitialsAvatar name={item.name} className="size-10 @max-[559px]/traiter:hidden" />
+                      <IconBubble icon={icon} tone={tone} className="size-10.5 [&_svg]:size-5 @min-[500px]/traiter:hidden" />
+                      <InitialsAvatar name={item.name} className="size-10 @max-[499px]/traiter:hidden" />
                       <span className="min-w-0 flex-1">
                         <Link
                           href={`/admin/tenants/${item.tenantId}`}
                           title={item.name}
-                          className="block max-w-full truncate rounded-sm text-[15px] font-semibold text-foreground hover:text-primary hover:underline focus-visible:outline-3 focus-visible:outline-ring @max-[559px]/traiter:after:absolute @max-[559px]/traiter:after:inset-0"
+                          className="block max-w-full truncate rounded-sm font-semibold text-foreground hover:text-primary hover:underline focus-visible:outline-3 focus-visible:outline-ring @max-[499px]/traiter:after:absolute @max-[499px]/traiter:after:inset-0"
                         >
                           {item.name}
                         </Link>
                         <span
-                          className="block truncate text-muted-foreground tabular-nums @max-[559px]/traiter:line-clamp-2 @max-[559px]/traiter:whitespace-normal"
+                          className="block truncate text-xs text-muted-foreground tabular-nums @max-[499px]/traiter:line-clamp-2 @max-[499px]/traiter:whitespace-normal"
                           title={[item.reason, ...item.others].join("\n")}
                         >
                           {item.reason}
@@ -116,8 +116,8 @@ export function AttentionCard({ items }: { items: AttentionItem[] }) {
                   <td className={cn(cell, wideOnly, "pl-6")}>
                     <StatusPill tone={tone} icon={icon}>{item.status}</StatusPill>
                   </td>
-                  <td className={cn(cell, "pl-3 text-right @min-[560px]/traiter:pl-6")}>
-                    <span className="@max-[559px]/traiter:hidden">
+                  <td className={cn(cell, "pl-3 text-right @min-[500px]/traiter:pl-6")}>
+                    <span className="@max-[499px]/traiter:hidden">
                       <ActionButton
                         item={item}
                         onExtend={() => {
@@ -126,7 +126,7 @@ export function AttentionCard({ items }: { items: AttentionItem[] }) {
                         }}
                       />
                     </span>
-                    <ChevronRight aria-hidden="true" className="size-[19px] text-muted-foreground @min-[560px]/traiter:hidden" />
+                    <ChevronRight aria-hidden="true" className="size-4.75 text-muted-foreground @min-[500px]/traiter:hidden" />
                   </td>
                 </tr>
               );

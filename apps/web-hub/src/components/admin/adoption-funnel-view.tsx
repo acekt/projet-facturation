@@ -39,9 +39,9 @@ const subtitle = (t: TenantHealthDetail) =>
   [t.planName, t.state !== "active" && TENANT_STATE[t.state].label.toLowerCase(), t.health.isGracePeriod && "inscrite depuis moins de 7 jours"].filter(Boolean).join(", ");
 
 const COLUMN = {
-  seen: "hidden @min-[720px]/liste:table-cell",
-  invoices: "hidden @min-[860px]/liste:table-cell",
-  recovery: "hidden @min-[980px]/liste:table-cell",
+  seen: "hidden @min-[650px]/liste:table-cell",
+  invoices: "hidden @min-[770px]/liste:table-cell",
+  recovery: "hidden @min-[880px]/liste:table-cell",
 };
 
 export function AdoptionFunnelView({ initialData, now }: { initialData: AdoptionFunnelData; /** Heure du serveur au moment de la lecture. */ now: number }) {
@@ -149,8 +149,8 @@ export function AdoptionFunnelView({ initialData, now }: { initialData: Adoption
                       titleText={t.tenantName}
                       subtitle={
                         <>
-                          <span className="@max-[519px]/liste:hidden">{subtitle(t)}</span>
-                          <span className="block pt-1 @min-[520px]/liste:hidden"><HealthPill level={t.health.category} /></span>
+                          <span className="@max-[469px]/liste:hidden">{subtitle(t)}</span>
+                          <span className="block pt-1 @min-[470px]/liste:hidden"><HealthPill level={t.health.category} /></span>
                         </>
                       }
                       link={<Link href={`/admin/tenants/${t.tenantId}`} prefetch={false} />}

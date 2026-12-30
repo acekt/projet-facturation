@@ -16,14 +16,14 @@ export interface SearchBarProps {
 export function SearchBar({ placeholder = "Rechercher", value, onChange, className }: SearchBarProps) {
   return (
     <div className={cn("relative w-full min-w-0", className)}>
-      <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3.5 size-[18px] -translate-y-1/2 text-muted-foreground" />
+      <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3.5 size-4.5 -translate-y-1/2 text-muted-foreground" />
       <Input
         type="search"
         aria-label={placeholder.replace(/\s*(\.{3}|…)$/, "")}
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="border-transparent bg-surface-sunken pl-[42px] text-ellipsis focus-visible:bg-card [&::-webkit-search-cancel-button]:cursor-pointer"
+        className="border-transparent bg-surface-sunken pl-10.5 text-ellipsis focus-visible:bg-card [&::-webkit-search-cancel-button]:cursor-pointer"
       />
     </div>
   )

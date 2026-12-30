@@ -36,7 +36,7 @@ export function SyncWeekCard({ days }: { days: SyncDay[] }) {
         {days.map((day) => (
           <li key={day.title} title={`${day.title}\u00a0: ${plural(day.runs, "synchronisation")}${day.errors > 0 ? `, ${plural(day.errors, "échec")}` : ""}`} className="min-w-0 flex-1">
             <span className="sr-only">{`${day.title}\u00a0: ${plural(day.runs, "synchronisation")}${day.errors > 0 ? `, ${plural(day.errors, "échec")}` : ""}`}</span>
-            <span aria-hidden="true" className="flex h-[136px] flex-col items-center justify-end border-b border-input">
+            <span aria-hidden="true" className="flex h-34 flex-col items-center justify-end border-b border-input">
               <span className="pb-1.5 text-sm leading-none font-semibold tabular-nums">{day.runs >= 10_000 ? formatCompact(day.runs) : formatNumber(day.runs)}</span>
               {day.runs > 0 && (
                 <span className="flex w-6 max-w-full flex-col gap-0.5" style={{ height: `${Math.max(3, (day.runs / highest) * 80)}%` }}>
@@ -47,7 +47,7 @@ export function SyncWeekCard({ days }: { days: SyncDay[] }) {
                 </span>
               )}
             </span>
-            <span aria-hidden="true" className={cn("block pt-2 text-center text-[13px] leading-none", day.today ? "font-bold text-foreground" : "text-muted-foreground")}>{day.label}</span>
+            <span aria-hidden="true" className={cn("block pt-2 text-center text-xs leading-none", day.today ? "font-bold text-foreground" : "text-muted-foreground")}>{day.label}</span>
           </li>
         ))}
       </ol>
@@ -65,7 +65,7 @@ export function PlansCard({ plans }: { plans: PlanShare[] }) {
       ) : (
         <ul className="space-y-3.5 pt-1">
           {plans.map((plan) => (
-            <li key={plan.id} className="grid grid-cols-[minmax(0,92px)_minmax(0,1fr)_auto] items-center gap-3 text-sm">
+            <li key={plan.id} className="grid grid-cols-[minmax(0,--spacing(23))_minmax(0,1fr)_auto] items-center gap-3 text-sm">
               <span className="truncate text-muted-foreground" title={plan.name}>{plan.name}</span>
               <span aria-hidden="true" className={cn("h-2.5 min-w-1.5 rounded-r-[4px]", TONE_FILL[plan.tone])} style={{ width: `${(plan.tenants / most) * 100}%` }} />
               <span className="min-w-6 text-right font-bold tabular-nums">

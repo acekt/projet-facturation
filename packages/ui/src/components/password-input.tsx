@@ -28,7 +28,7 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, Omit<React.Compo
           aria-pressed={visible}
           className="absolute top-1/2 right-1.5 inline-flex size-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-3 focus-visible:outline-ring disabled:opacity-50"
         >
-          {visible ? <EyeOff className="size-[18px]" /> : <Eye className="size-[18px]" />}
+          {visible ? <EyeOff className="size-4.5" /> : <Eye className="size-4.5" />}
         </button>
       </div>
     )

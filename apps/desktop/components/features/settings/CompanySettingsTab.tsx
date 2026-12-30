@@ -37,7 +37,7 @@ export function CompanySettingsTab({ formData, setFormData, errors, setErrors, i
 
   return (
     <SectionCard title="Votre entreprise" hint="Ces informations figurent sur chaque document." className="@container/formulaire">
-      <div className="grid gap-x-4 gap-y-5 pt-3 @min-[330px]/formulaire:grid-cols-2">
+      <div className="grid gap-x-4 gap-y-5 pt-3 @min-[300px]/formulaire:grid-cols-2">
         <LogoPicker logo={formData.logo} error={errors.logo?.[0]} disabled={!isAdmin} onChange={(logo) => setField("logo", logo)} className="col-span-full" />
 
         <FieldRow id="company-name" label="Nom" required error={errors.companyName?.[0]} className="col-span-full">
@@ -131,7 +131,7 @@ export function CompanySettingsTab({ formData, setFormData, errors, setErrors, i
           )}
         </FieldRow>
 
-        <div className="col-span-full grid gap-x-4 gap-y-5 @min-[400px]/formulaire:grid-cols-[2fr_3fr]">
+        <div className="col-span-full grid gap-x-4 gap-y-5 @min-[360px]/formulaire:grid-cols-[2fr_3fr]">
           <FieldRow id="company-nif" label="NIF" hint="Identifiant fiscal" error={errors.nif?.[0]}>
             {(aria) => <Input {...aria} value={formData.nif || ""} onChange={(e) => setField("nif", e.target.value)} disabled={!isAdmin} />}
           </FieldRow>
@@ -145,7 +145,7 @@ export function CompanySettingsTab({ formData, setFormData, errors, setErrors, i
         <IconBubble icon={Mail} tone={isSmtpConfigured ? "turquoise" : "ambre"} />
         <div className="min-w-0 text-sm">
           <p className="font-semibold text-foreground">{isSmtpConfigured ? "Envoi d'e-mails actif" : "Envoi d'e-mails à configurer"}</p>
-          <p className="text-pretty text-muted-foreground">
+          <p className="text-xs text-pretty text-muted-foreground">
             {isSmtpConfigured ? "Vos documents partent de votre messagerie." : "Depuis le bouton «\u00a0Envoyer\u00a0» d'une facture ou d'un devis."}
           </p>
         </div>

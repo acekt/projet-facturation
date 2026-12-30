@@ -37,7 +37,7 @@ export function ExpenseBreakdown({
   const { total, parts } = React.useMemo(() => expensesByCategory(entries, 4), [entries])
   const largest = Math.max(...parts.map((part) => part.amount), 1)
   return (
-    <section aria-labelledby={titleId} className="panel px-[22px] pt-[18px] pb-4">
+    <section aria-labelledby={titleId} className="panel px-5.5 pt-4.5 pb-4">
       <h2 id={titleId} className="title-card">Où part l&apos;argent</h2>
       <p className="pt-0.5 pb-2 text-sm text-muted-foreground tabular-nums">
         {capitalize(periodLabel)}
@@ -52,7 +52,7 @@ export function ExpenseBreakdown({
             const name = part.category === null ? `${part.merged} autres catégories` : part.category || "Sans catégorie"
             const content = (
               <>
-                <span className="flex w-full items-baseline justify-between gap-3 text-[14.5px]">
+                <span className="flex w-full items-baseline justify-between gap-3 text-sm">
                   <span className="min-w-0 truncate" title={name}>{name}</span>
                   <strong className="shrink-0 font-bold tabular-nums">{formatNumberOnly(part.amount)}</strong>
                 </span>
@@ -64,14 +64,14 @@ export function ExpenseBreakdown({
             return (
               <li key={part.category ?? "autres"}>
                 {part.category === null ? (
-                  <div className="px-2 py-[7px] [@media(max-height:859px)]:py-1">{content}</div>
+                  <div className="px-2 py-1.75 [@media(max-height:769px)]:py-1">{content}</div>
                 ) : (
                   <button
                     type="button"
                     aria-pressed={category === part.category}
                     title={category === part.category ? "Montrer toutes les catégories" : "Montrer ces dépenses"}
                     onClick={() => onChooseCategory(category === part.category ? null : part.category)}
-                    className="block w-full cursor-pointer rounded-lg px-2 py-[7px] [@media(max-height:859px)]:py-1 text-left transition-colors hover:bg-surface-hover focus-visible:outline-3 focus-visible:-outline-offset-1 focus-visible:outline-ring aria-pressed:bg-primary-light aria-pressed:text-primary"
+                    className="block w-full cursor-pointer rounded-lg px-2 py-1.75 [@media(max-height:769px)]:py-1 text-left transition-colors hover:bg-surface-hover focus-visible:outline-3 focus-visible:-outline-offset-1 focus-visible:outline-ring aria-pressed:bg-primary-light aria-pressed:text-primary"
                   >
                     {content}
                   </button>
@@ -93,9 +93,9 @@ export function PeriodBalance({ summary, periodLabel }: { summary: LedgerSummary
     { label: "Sorties", count: summary.countOut, value: summary.totalOut, sign: "−", tone: "" },
   ]
   return (
-    <section aria-labelledby={titleId} className="panel px-[22px] pt-[18px] pb-4">
+    <section aria-labelledby={titleId} className="panel px-5.5 pt-4.5 pb-4">
       <h2 id={titleId} className="title-card pb-1.5">Solde, {periodLabel}</h2>
-      <dl className="text-[14.5px] tabular-nums">
+      <dl className="text-sm tabular-nums">
         {rows.map(({ label, count, value, sign, tone }) => (
           <div key={label} className="flex items-baseline justify-between gap-3 py-1.5">
             <dt className="text-muted-foreground">

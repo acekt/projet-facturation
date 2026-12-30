@@ -32,7 +32,7 @@ export function UpdateRestartPrompt() {
         aria-labelledby="update-installing-title"
         className="on-photo fixed inset-0 z-[100] flex flex-col items-center justify-center gap-3 bg-(image:--menu-fond) p-8 text-center"
       >
-        <BrandMark className="mb-3 size-[72px]" />
+        <BrandMark className="mb-3 size-18" />
         <h2 id="update-installing-title" className="text-2xl font-bold tracking-[-0.022em]">
           Installation de la version {update.version}
         </h2>

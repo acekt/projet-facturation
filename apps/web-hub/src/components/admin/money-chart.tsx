@@ -21,16 +21,16 @@ export interface MoneyDay {
 }
 
 const TITLE = "Facturé et encaissé";
-const PLOT_HEIGHT = 230;
+const PLOT_HEIGHT = 210;
 const SERIES = [
   { key: "invoiced", label: "Facturé", color: "var(--royal)", fill: "bg-royal" },
   { key: "paid", label: "Encaissé", color: "var(--turquoise)", fill: "bg-turquoise" },
 ] as const;
-const TICK = { fontSize: 13, fill: "var(--muted-foreground)" };
+const TICK = { fontSize: 12, fill: "var(--muted-foreground)" };
 
 function DayCard({ day }: { day: MoneyDay }) {
   return (
-    <div className="min-w-[210px] rounded-xl bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg">
+    <div className="min-w-52.5 rounded-xl bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg">
       <p className="pb-1 font-bold">{day.title}</p>
       {SERIES.map((s) => (
         <p key={s.key} className="flex items-center justify-between gap-5 py-0.5">
@@ -50,23 +50,23 @@ function FiguresTable({ days }: { days: MoneyDay[] }) {
   const cell = "py-1.5 pl-3 text-right whitespace-nowrap";
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <table className="w-full text-sm tabular-nums">
-        <thead className="sticky top-0 bg-popover text-xs text-muted-foreground">
+      <table className="w-full border-separate border-spacing-0 text-sm tabular-nums">
+        <thead className="sticky -top-px bg-popover text-xs text-muted-foreground">
           <tr>
             <th scope="col" className="py-2 text-left font-medium">Jour</th>
             {SERIES.map((s) => <th key={s.key} scope="col" className="py-2 pl-3 text-right font-medium">{s.label}</th>)}
           </tr>
         </thead>
-        <tbody>
+        <tbody className="[&>tr>*]:border-t [&>tr>*]:border-border">
           {days.map((day) => (
-            <tr key={day.title} className="border-t border-border">
+            <tr key={day.title}>
               <th scope="row" className="py-1.5 text-left font-medium whitespace-nowrap">{day.title}</th>
               {SERIES.map((s) => <td key={s.key} className={cell}>{formatNumber(day[s.key])}</td>)}
             </tr>
           ))}
         </tbody>
-        <tfoot className="sticky bottom-0 bg-popover">
-          <tr className="border-t-2 border-border font-bold">
+        <tfoot className="sticky -bottom-px bg-popover [&>tr>*]:border-t-2 [&>tr>*]:border-border">
+          <tr className="font-bold">
             <th scope="row" className="py-2 text-left">Total</th>
             {SERIES.map((s) => <td key={s.key} className={cell}>{formatNumber(days.reduce((sum, day) => sum + day[s.key], 0))}</td>)}
           </tr>
@@ -92,7 +92,7 @@ export function MoneyChart({ days, note, className }: { days: MoneyDay[]; note?:
       className={className}
       title={TITLE}
       hint={
-        <span className="flex flex-wrap gap-x-[18px] gap-y-1 pt-0.5">
+        <span className="flex flex-wrap gap-x-4.5 gap-y-1 pt-0.5">
           {SERIES.map((s) => (
             <span key={s.key} className="inline-flex items-center gap-2">
               <span aria-hidden="true" className={cn("h-[3px] w-3.5 rounded-full", s.fill)} />
@@ -111,7 +111,7 @@ export function MoneyChart({ days, note, className }: { days: MoneyDay[]; note?:
                 <span className="max-sm:sr-only">Tous les chiffres</span>
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="flex w-[400px] flex-col overflow-hidden">
+            <PopoverContent align="end" className="flex w-100 flex-col overflow-hidden">
               <PopoverHeading title={TITLE} hint="Montants en FCFA, avoirs déduits." />
               <FiguresTable days={days} />
             </PopoverContent>

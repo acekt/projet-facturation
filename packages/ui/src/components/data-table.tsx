@@ -100,7 +100,7 @@ export function DataTableHeaderCell({
     <th
       scope={scope}
       className={cn(
-        "h-11 px-3.5 text-left text-xs font-semibold whitespace-nowrap",
+        "h-(--commande) px-3.5 text-left text-xs font-semibold whitespace-nowrap",
         align === "right" && "text-right",
         align === "center" && "text-center",
         stickyEnd && "sticky right-0 z-[1] bg-card",
@@ -126,7 +126,7 @@ export function DataTableCell({
         "px-3.5 py-3 text-sm font-medium text-foreground align-middle",
         align === "right" && "text-right",
         align === "center" && "text-center",
-        truncate && "truncate max-w-[260px]",
+        truncate && "truncate max-w-65",
         className
       )}
       {...props}
@@ -195,7 +195,7 @@ export function TruncatedTextCell({
     <td
       title={resolvedTitle}
       className={cn(
-        "px-3.5 py-3 text-sm text-foreground align-middle min-w-[140px] max-w-[260px]",
+        "px-3.5 py-3 text-sm text-foreground align-middle min-w-35 max-w-65",
         align === "right" && "text-right",
         align === "center" && "text-center",
         className
@@ -216,7 +216,7 @@ export function AmountCell({
   return (
     <td
       className={cn(
-        "px-3.5 py-3 text-[15px] text-right tabular-nums font-bold whitespace-nowrap text-foreground align-middle",
+        "px-3.5 py-3 text-base text-right tabular-nums font-bold whitespace-nowrap text-foreground align-middle",
         className
       )}
       {...props}

@@ -64,7 +64,7 @@ export function CreditNoteRefundDialog({ creditNote, onOpenChange, onConfirm }: 
     >
       {preview.state === "loading" && (
         <p className="flex items-center gap-2.5 text-sm text-muted-foreground" role="status">
-          <Loader2 aria-hidden="true" className="size-[18px] animate-spin motion-reduce:animate-none" /> Calcul du montant à rembourser…
+          <Loader2 aria-hidden="true" className="size-4.5 animate-spin motion-reduce:animate-none" /> Calcul du montant à rembourser…
         </p>
       )}
       {preview.state === "error" && (

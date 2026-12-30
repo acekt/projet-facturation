@@ -45,9 +45,9 @@ export const visibleDevices = (devices: readonly SyncDeviceDetail[], { filter, s
     .sort(COMPARE[sort]);
 
 const COLUMN = {
-  seen: "hidden @min-[600px]/liste:table-cell",
-  synced: "hidden @min-[780px]/liste:table-cell",
-  system: "hidden @min-[960px]/liste:table-cell",
+  seen: "hidden @min-[540px]/liste:table-cell",
+  synced: "hidden @min-[700px]/liste:table-cell",
+  system: "hidden @min-[860px]/liste:table-cell",
 };
 
 export function DeviceList({ devices, rows, state, onChange, now }: {
@@ -133,7 +133,7 @@ export function DeviceList({ devices, rows, state, onChange, now }: {
                 return (
                   <DataTableRow key={`${d.tenantId}:${d.deviceId}`}>
                     <LeadCell
-                      media={<IconBubble icon={look.icon} tone={look.tone} className="size-[38px]" />}
+                      media={<IconBubble icon={look.icon} tone={look.tone} className="size-9.5" />}
                       title={name}
                       titleText={`${name}, identifiant ${d.deviceId}`}
                       subtitle={d.tenantName}

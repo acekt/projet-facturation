@@ -28,7 +28,7 @@ import { compareText, matchesSearch } from "@/lib/utils/text";
 
 /** Colonnes communes à l'en-tête et aux lignes. Sous 560 px, la désignation passe au-dessus des chiffres. */
 const LINE_GRID =
-  "grid grid-cols-[122px_96px_minmax(0,1fr)_36px] items-center gap-x-3 @min-[560px]/lignes:grid-cols-[minmax(0,1fr)_122px_96px_104px_36px]";
+  "grid grid-cols-[--spacing(30.5)_--spacing(24)_minmax(0,1fr)_--spacing(9)] items-center gap-x-3 @min-[500px]/lignes:grid-cols-[minmax(0,1fr)_--spacing(30.5)_--spacing(24)_--spacing(26)_--spacing(9)]";
 
 const matchesService = (service: Service, query: string) => matchesSearch(query, service.name, service.category, service.stockItemName);
 
@@ -171,7 +171,7 @@ export function EditorItemsTable({
             )
           : undefined
       }
-      className="w-[440px]"
+      className="w-110"
       trigger={trigger}
     />
   );
@@ -181,7 +181,7 @@ export function EditorItemsTable({
   return (
     <section aria-labelledby="document-lines" className="@container/lignes">
       <h2 id="document-lines" className="sr-only">Lignes du document</h2>
-      <div aria-hidden="true" className={cn(LINE_GRID, "hidden border-b border-border pb-2 text-xs font-semibold text-muted-foreground @min-[560px]/lignes:grid")}>
+      <div aria-hidden="true" className={cn(LINE_GRID, "hidden border-b border-border pb-2 text-xs font-semibold text-muted-foreground @min-[500px]/lignes:grid")}>
         <span>Article ou service</span>
         <span>Quantité</span>
         <span className="pr-2.5 text-right">Prix unitaire</span>
@@ -205,7 +205,7 @@ export function EditorItemsTable({
           return (
             <li key={item.id} className="py-2.5">
               <div className={LINE_GRID}>
-                <div className={cn("col-span-3 min-w-0 @min-[560px]/lignes:col-span-1", isEmpty && "@min-[560px]/lignes:col-span-4")}>
+                <div className={cn("col-span-3 min-w-0 @min-[500px]/lignes:col-span-1", isEmpty && "@min-[500px]/lignes:col-span-4")}>
                   {catalogPicker(
                     index,
                     <button
@@ -217,13 +217,13 @@ export function EditorItemsTable({
                       className={cn(
                         "group relative flex w-full items-center gap-3 rounded-lg text-left transition-colors focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring enabled:cursor-pointer",
                         isEmpty
-                          ? "min-h-[52px] border border-dashed border-input px-4 text-sm text-muted-foreground enabled:hover:border-primary enabled:hover:bg-surface-hover aria-invalid:border-destructive"
-                          : "-ml-2.5 min-h-11 py-1 pl-2.5 enabled:hover:bg-surface-hover aria-invalid:ring-2 aria-invalid:ring-destructive"
+                          ? "min-h-11 border border-dashed border-input px-4 text-sm text-muted-foreground enabled:hover:border-primary enabled:hover:bg-surface-hover aria-invalid:border-destructive"
+                          : "-ml-2.5 min-h-(--commande) py-1 pl-2.5 enabled:hover:bg-surface-hover aria-invalid:ring-2 aria-invalid:ring-destructive"
                       )}
                     >
                       {isEmpty ? (
                         <>
-                          <PackageSearch aria-hidden="true" className="size-[18px] shrink-0 text-primary" />
+                          <PackageSearch aria-hidden="true" className="size-4.5 shrink-0 text-primary" />
                           <span className="min-w-0 flex-1 truncate">Sélectionner une prestation</span>
                         </>
                       ) : (
@@ -253,18 +253,18 @@ export function EditorItemsTable({
                       decimals={!isTracked}
                       disabled={isSubmitting}
                       onChange={(value) => onUpdateItem(String(item.id), "quantity", value)}
-                      className="row-start-2 @min-[560px]/lignes:row-start-auto"
+                      className="row-start-2 @min-[500px]/lignes:row-start-auto"
                       {...invalid("quantity")}
                     />
                     <NumberField
                       aria-label={`Prix unitaire en FCFA, ligne ${line}`}
                       value={item.unitPrice}
                       onValueChange={(value) => onUpdateItem(String(item.id), "unitPrice", value)}
-                      className="row-start-2 border-border px-2.5 text-right tabular-nums @min-[560px]/lignes:row-start-auto"
+                      className="row-start-2 border-border px-2.5 text-right tabular-nums @min-[500px]/lignes:row-start-auto"
                       disabled={isSubmitting}
                       {...invalid("unitPrice")}
                     />
-                    <span className="col-span-2 row-start-2 text-right font-bold whitespace-nowrap tabular-nums @min-[560px]/lignes:col-span-1 @min-[560px]/lignes:row-start-auto">
+                    <span className="col-span-2 row-start-2 text-right font-bold whitespace-nowrap tabular-nums @min-[500px]/lignes:col-span-1 @min-[500px]/lignes:row-start-auto">
                       {formatNumberOnly(item.total)}
                     </span>
                   </>
@@ -277,7 +277,7 @@ export function EditorItemsTable({
                     onClick={() => onRemoveItem(String(item.id))}
                     aria-label={`Supprimer la ligne ${line}`}
                     title="Supprimer la ligne"
-                    className="col-start-4 row-start-1 text-muted-foreground hover:bg-corail-soft hover:text-corail-ink @min-[560px]/lignes:col-start-5"
+                    className="col-start-4 row-start-1 text-muted-foreground hover:bg-corail-soft hover:text-corail-ink @min-[500px]/lignes:col-start-5"
                   >
                     <X />
                   </Button>
@@ -332,7 +332,7 @@ function ServiceChoice({ service, line }: { service: Service; line: number }) {
   const quantity = formatStockQuantity(getStockQuantity(service), service.unit);
   return (
     <>
-      <ServiceIcon service={service} className="size-9 rounded-[10px]" />
+      <ServiceIcon service={service} className="size-9 rounded-md" />
       <span className="min-w-0 flex-1">
         <span className="line-clamp-2 leading-snug font-semibold">{service.name}</span>
         <span

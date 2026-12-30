@@ -81,9 +81,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         aria-live="polite"
         data-toast-region
         className={cn(
-          "pointer-events-none fixed right-4 left-4 z-[60] flex flex-col gap-2.5 sm:left-auto sm:w-full sm:max-w-[384px]",
+          "pointer-events-none fixed right-4 left-4 z-[60] flex flex-col gap-2.5 sm:left-auto sm:w-full sm:max-w-96",
           // Sur téléphone, les messages passent au-dessus de la barre du bas.
-          openPanels > 0 ? "bottom-24" : "bottom-4 max-md:mb-[62px]"
+          openPanels > 0 ? "bottom-24" : "bottom-4 max-md:mb-15.5"
         )}
       >
         {toasts.map((t) => (
@@ -104,7 +104,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => removeToast(t.id)}
-              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-3 focus-visible:outline-ring"
+              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-3 focus-visible:outline-ring"
               aria-label="Fermer la notification"
             >
               <X className="size-4" aria-hidden="true" />

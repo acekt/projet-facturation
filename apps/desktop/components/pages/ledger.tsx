@@ -81,7 +81,7 @@ export function LedgerPage() {
   const [searchQuery, setSearchQuery] = React.useState("")
   const debouncedSearch = useDebouncedValue(searchQuery, 200)
   const [currentPage, setCurrentPage] = React.useState(1)
-  const [bodyRef, rowsPerPage] = useFittingRows({ row: 62, head: 10, fallback: ROWS_FALLBACK, min: 4 })
+  const [bodyRef, rowsPerPage] = useFittingRows({ row: 50, head: 12, fallback: ROWS_FALLBACK })
 
   // Le serveur donne toutes les écritures de la période ; la recherche et les filtres s'appliquent ici, sans attendre.
   const view: LedgerView = React.useMemo(() => ({ period, type: "ALL", category: ALL_CATEGORIES, search: "" }), [period])
@@ -288,9 +288,9 @@ export function LedgerPage() {
                 </>
               )}
               {isCurrent && (
-                <span className="tabular-nums @min-[960px]/livre:hidden">
+                <span className="tabular-nums @min-[860px]/livre:hidden">
                   {" "}
-                  {capitalize(periodLabel)} : {formatNumberOnly(periodSummary.totalIn)} entrés, {formatNumberOnly(periodSummary.totalOut)} sortis.
+                  {capitalize(periodLabel)}&nbsp;: {formatNumberOnly(periodSummary.totalIn)} entrés, {formatNumberOnly(periodSummary.totalOut)} sortis.
                 </span>
               )}
             </>
@@ -308,7 +308,7 @@ export function LedgerPage() {
                     <Plus /> Nouvelle écriture <ChevronDown className="size-4 opacity-80" />
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent align="end" aria-label="Nouvelle écriture" className="w-[290px] p-2">
+                <PopoverContent align="end" aria-label="Nouvelle écriture" className="w-72.5 p-2">
                   <PopoverChoice icon={ArrowDownLeft} tone="turquoise" title="Nouvelle recette" hint="De l'argent est entré" onClick={() => openCreate("IN")} />
                   <PopoverChoice icon={ArrowUpRight} tone="ambre" title="Nouvelle dépense" hint="De l'argent est sorti" onClick={() => openCreate("OUT")} />
                 </PopoverContent>
@@ -337,7 +337,7 @@ export function LedgerPage() {
                   { value: "OUT", label: "Sorties" },
                 ]}
               />
-              <div className="flex min-w-0 flex-1 basis-[270px] items-center gap-0.5">
+              <div className="flex min-w-0 flex-1 basis-67.5 items-center gap-0.5">
                 <SearchBar placeholder="Rechercher" value={searchQuery} onChange={setSearchQuery} className="mr-1 min-w-0 flex-1" />
                 <ListFilter groups={[accountGroup, categoryGroup]} compact />
                 <SortSelect value={sortBy} onValueChange={setSortBy} options={SORT_OPTIONS} className="px-2.5 [&_[data-slot=select-value]]:sr-only" />
@@ -362,7 +362,7 @@ export function LedgerPage() {
         }}
         aside={
           // Le débord de 16 px laisse leur ombre aux cartes quand la colonne défile.
-          <div className="-mx-4 -mb-6 hidden max-h-[calc(100%+1.5rem)] w-[362px] shrink-0 flex-col gap-4 self-start overflow-y-auto overscroll-contain px-4 pb-6 @min-[960px]/livre:flex">
+          <div className="-mx-4 -mb-6 hidden max-h-[calc(100%+1.5rem)] w-90.5 shrink-0 flex-col gap-4 self-start overflow-y-auto overscroll-contain px-4 pb-6 @min-[860px]/livre:flex">
             <ExpenseBreakdown
               entries={periodEntries}
               periodLabel={periodLabel}

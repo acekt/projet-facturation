@@ -31,7 +31,7 @@ export function PopoverRow({
   className?: string
 }) {
   return (
-    <div className={cn('flex items-baseline justify-between gap-4 py-[7px] text-sm', className)}>
+    <div className={cn('flex items-baseline justify-between gap-4 py-1.75 text-sm', className)}>
       <span className={cn('flex min-w-0 items-baseline gap-2', strong ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
         {dot && <span aria-hidden="true" className={cn('size-2.5 shrink-0 translate-y-px rounded-[3px]', TONE_FILL[dot])} />}
         <span className="min-w-0 break-words">{label}</span>
@@ -61,7 +61,7 @@ export function ChoiceContent({
 }) {
   return (
     <>
-      <IconBubble icon={icon} tone={tone} className="size-[34px] [&_svg]:size-4" />
+      <IconBubble icon={icon} tone={tone} className="size-8.5 [&_svg]:size-4" />
       <span className="min-w-0 flex-1 text-left">
         <span className="block font-semibold text-foreground">{title}</span>
         {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
@@ -72,7 +72,7 @@ export function ChoiceContent({
 }
 
 export const choiceClassName =
-  'flex min-h-[46px] w-full cursor-pointer items-center gap-3 rounded-[11px] px-2.5 py-1.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-3 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50'
+  'flex min-h-10.5 w-full cursor-pointer items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-3 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50'
 
 export function PopoverChoice({
   icon,

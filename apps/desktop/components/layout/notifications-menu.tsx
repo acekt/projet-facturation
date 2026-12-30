@@ -93,12 +93,12 @@ export function NotificationsMenu({ onNavigate, triggerVariant }: { onNavigate?:
           aria-label={unreadCount > 0 ? `Notifications (${unreadCount} non lue${unreadCount > 1 ? "s" : ""})` : "Notifications"}
           className="relative"
         >
-          <Bell className="size-[19px]" aria-hidden="true" />
+          <Bell className="size-4.75" aria-hidden="true" />
           {unreadCount > 0 && (
             <span
               aria-hidden="true"
               className={cn(
-                "absolute -top-[5px] -right-[5px] min-w-5 rounded-full bg-[#d5343a] px-[5px] py-[3px] text-center text-[11.5px] leading-[1.2] font-bold text-white tabular-nums",
+                "absolute -top-1.25 -right-1.25 min-w-5 rounded-full bg-[#d5343a] px-1.25 py-[3px] text-center text-2xs leading-[1.2] font-bold text-white tabular-nums",
                 triggerVariant === "glass" ? "ring-2 ring-[rgba(10,26,72,.9)]" : "ring-2 ring-background"
               )}
             >
@@ -107,8 +107,8 @@ export function NotificationsMenu({ onNavigate, triggerVariant }: { onNavigate?:
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Notifications" className="flex w-[396px] flex-col overflow-hidden p-0">
-        <div className="flex min-h-14 shrink-0 items-center justify-between gap-3 py-2 pr-2.5 pl-[18px]">
+      <PopoverContent align="end" aria-label="Notifications" className="flex w-99 flex-col overflow-hidden p-0">
+        <div className="flex min-h-14 shrink-0 items-center justify-between gap-3 py-2 pr-2.5 pl-4.5">
           <p className="text-base font-bold tracking-[-0.01em]">
             À traiter
             {unreadCount > 0 && (
@@ -139,7 +139,7 @@ export function NotificationsMenu({ onNavigate, triggerVariant }: { onNavigate?:
           />
         ) : (
           <>
-            <div className="max-h-[min(440px,calc(100vh-220px))] space-y-2 overflow-y-auto overscroll-contain px-2 pb-2">
+            <div className="max-h-[min(--spacing(110),calc(100vh_-_--spacing(55)))] space-y-2 overflow-y-auto overscroll-contain px-2 pb-2">
               {SECTIONS.map((section) => {
                 const items = allNotifications.filter((n) => n.category === section.category)
                 if (items.length === 0) return null
@@ -177,7 +177,7 @@ export function NotificationsMenu({ onNavigate, triggerVariant }: { onNavigate?:
                       )
                     })}
                     {items.length > section.shown && (
-                      <Button variant="link" size="sm" className="ml-[46px] px-2.5" onClick={() => openCenter(section.category)}>
+                      <Button variant="link" size="sm" className="ml-11.5 px-2.5" onClick={() => openCenter(section.category)}>
                         {items.length - section.shown === 1 ? "Voir l'autre" : `Voir les ${items.length - section.shown} autres`}
                       </Button>
                     )}

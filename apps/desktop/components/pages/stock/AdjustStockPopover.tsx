@@ -34,7 +34,7 @@ export function AdjustStockPopover({ item, trigger, onRecorded }: { item: StockI
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       {/* À côté de la carte : la quantité que l'on corrige reste visible. */}
-      <PopoverContent side="right" align="end" className="w-[290px]" aria-label={`Ajuster le stock : ${getStockItemName(item)}`}>
+      <PopoverContent side="right" align="end" className="w-72.5" aria-label={`Ajuster le stock : ${getStockItemName(item)}`}>
         <AdjustForm item={item} onDone={() => { setOpen(false); onRecorded(); }} />
       </PopoverContent>
     </Popover>
@@ -74,7 +74,7 @@ function AdjustForm({ item, onDone }: { item: StockItem; onDone: () => void }) {
   return (
     <form onSubmit={submit} noValidate>
       <PopoverHeading title="Ajuster le stock" hint="Le mouvement est signé à votre nom." />
-      <div className="mt-1.5 flex h-[52px] items-center rounded-xl bg-surface-sunken px-1 shadow-[inset_0_0_0_1px_var(--border)] focus-within:shadow-[inset_0_0_0_2px_var(--ring)]">
+      <div className="mt-1.5 flex h-12 items-center rounded-xl bg-surface-sunken px-1 shadow-[inset_0_0_0_1px_var(--border)] focus-within:shadow-[inset_0_0_0_2px_var(--ring)]">
         <Button type="button" variant="ghost" size="icon" className="text-primary" disabled={quantity <= 0 || isSaving} onClick={() => change(quantity - 1)}>
           <Minus />
           <span className="sr-only">Retirer 1</span>
@@ -85,7 +85,7 @@ function AdjustForm({ item, onDone }: { item: StockItem; onDone: () => void }) {
           value={quantity}
           onValueChange={change}
           disabled={isSaving}
-          className="h-full min-w-0 flex-1 border-transparent bg-transparent px-1 text-center text-[22px] font-bold tabular-nums shadow-none hover:border-transparent focus-visible:border-transparent focus-visible:shadow-none focus-visible:ring-0 focus-visible:outline-none"
+          className="h-full min-w-0 flex-1 border-transparent bg-transparent px-1 text-center text-2xl font-bold tabular-nums shadow-none hover:border-transparent focus-visible:border-transparent focus-visible:shadow-none focus-visible:ring-0 focus-visible:outline-none"
         />
         <Button type="button" variant="ghost" size="icon" className="text-primary" disabled={isSaving} onClick={() => change(quantity + 1)}>
           <Plus />

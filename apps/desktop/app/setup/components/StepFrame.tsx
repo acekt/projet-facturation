@@ -32,8 +32,8 @@ export function StepFrame({
 
   return (
     <form ref={formRef} onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 space-y-4 px-(--marge) pt-6 pb-4 [@media(max-height:719px)]:space-y-3 [@media(max-height:719px)]:pt-3">
-        <h1 className="text-3xl font-bold tracking-[-0.03em] text-balance [@media(max-height:719px)]:text-2xl">{title}</h1>
+      <div className="shrink-0 space-y-4 px-(--marge) pt-6 pb-4 [@media(max-height:649px)]:space-y-3 [@media(max-height:649px)]:pt-3">
+        <h1 className="text-3xl font-bold tracking-[-0.03em] text-balance [@media(max-height:649px)]:text-2xl">{title}</h1>
         {nav}
       </div>
       <div
@@ -42,7 +42,7 @@ export function StepFrame({
       >
         {children}
       </div>
-      <div className="shrink-0 border-t border-border px-(--marge) py-4 [@media(max-height:719px)]:py-3">{foot}</div>
+      <div className="shrink-0 border-t border-border px-(--marge) py-4 [@media(max-height:649px)]:py-3">{foot}</div>
     </form>
   );
 }

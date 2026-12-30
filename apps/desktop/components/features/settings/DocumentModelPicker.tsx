@@ -33,7 +33,7 @@ export function DocumentModelChoice({ settings, onChange, disabled = false }: Ch
 
   return (
     <div className="@container/modeles">
-      <div role="radiogroup" aria-label="Modèle de document" className="grid grid-cols-3 gap-x-3 gap-y-4 @min-[720px]/modeles:grid-cols-6">
+      <div role="radiogroup" aria-label="Modèle de document" className="grid grid-cols-3 gap-x-3 gap-y-4 @min-[650px]/modeles:grid-cols-6">
         {looks.map(({ model, settings: look }) => {
           const isChosen = model.id === chosen.id
           return (
@@ -60,7 +60,7 @@ export function DocumentModelChoice({ settings, onChange, disabled = false }: Ch
                   isChosen ? "bg-primary-light shadow-[inset_0_0_0_2px_var(--primary)]" : cn("bg-surface-sunken", !disabled && "group-hover:bg-surface-hover group-hover:shadow-[inset_0_0_0_1px_var(--input)]")
                 )}
               >
-                <span className="@container block overflow-hidden rounded-[7px] shadow-[0_0_0_1px_rgba(9,24,66,.08),0_8px_14px_-9px_rgba(9,24,66,.45)] [--feuille:tan(atan2(100cqw,794px))]">
+                <span className="@container block overflow-hidden rounded-sm shadow-[0_0_0_1px_rgba(9,24,66,.08),0_8px_14px_-9px_rgba(9,24,66,.45)] [--feuille:tan(atan2(100cqw,794px))]">
                   <DocumentSheet flat data={sample} type="facture" settings={look} />
                 </span>
               </span>
@@ -81,7 +81,7 @@ export function DocumentModelChoice({ settings, onChange, disabled = false }: Ch
   )
 }
 
-const swatchClassName = "relative aspect-square rounded-full p-[5px] has-focus-visible:outline-3 has-focus-visible:outline-offset-1 has-focus-visible:outline-ring"
+const swatchClassName = "relative aspect-square rounded-full p-1.25 has-focus-visible:outline-3 has-focus-visible:outline-offset-1 has-focus-visible:outline-ring"
 const dotClassName = "flex size-full items-center justify-center rounded-full shadow-[inset_0_0_0_1px_rgba(9,24,66,.16)] dark:shadow-[inset_0_0_0_1px_rgba(255,255,255,.34)] [&_svg]:size-4"
 
 /** Couleur des titres, du tableau et du total : celle du modèle, une couleur proposée, ou celle de l'entreprise. */
@@ -99,7 +99,7 @@ export function DocumentColorChoice({ settings, onChange, disabled = false }: Ch
       <div role="group" aria-label="Couleur des documents" className={cn("space-y-2.5", disabled && "opacity-60")}>
         <label
           className={cn(
-            "relative flex h-11 w-fit items-center gap-2.5 rounded-lg border pr-4 pl-3 text-sm font-semibold transition-colors has-focus-visible:outline-3 has-focus-visible:outline-offset-1 has-focus-visible:outline-ring",
+            "relative flex h-(--commande) w-fit items-center gap-2.5 rounded-lg border pr-4 pl-3 text-sm font-semibold transition-colors has-focus-visible:outline-3 has-focus-visible:outline-offset-1 has-focus-visible:outline-ring",
             color === null ? "border-primary bg-primary-light text-primary" : cn("border-border", !disabled && "hover:border-input hover:bg-surface-hover")
           )}
         >
@@ -116,7 +116,7 @@ export function DocumentColorChoice({ settings, onChange, disabled = false }: Ch
           Couleur du modèle
         </label>
         {/* Dix pastilles sur une ligne : elles rétrécissent au lieu de laisser la dernière seule en dessous. */}
-        <div className="-mx-[5px] grid grid-cols-[repeat(10,minmax(0,42px))]">
+        <div className="-mx-1.25 grid grid-cols-[repeat(10,minmax(0,--spacing(10.5)))]">
           {DOCUMENT_COLORS.map(({ value, label }) => (
             <label key={value} title={label} className={cn(swatchClassName, value === color && "shadow-[inset_0_0_0_2px_var(--primary)]")}>
               <input

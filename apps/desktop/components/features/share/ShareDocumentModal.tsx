@@ -71,9 +71,9 @@ export function ShareDocumentModal({ open, onOpenChange, document: docData, type
       )}
 
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="flex max-h-[92vh] gap-0 overflow-hidden p-0 sm:max-w-[560px] min-[66.25rem]:max-w-[1010px]">
+        <DialogContent className="flex max-h-[92vh] gap-0 overflow-hidden p-0 sm:max-w-140 min-[59.5rem]:max-w-252.5">
           {docData && (
-            <div className="hidden w-[470px] shrink-0 items-center justify-center overflow-hidden bg-fond-feuille [--feuille:.455] min-[66.25rem]:flex">
+            <div className="hidden w-117.5 shrink-0 items-center justify-center overflow-hidden bg-fond-feuille [--feuille:.41] min-[59.5rem]:flex">
               <DocumentSheet data={a4Data} type={A4_TYPE[kind]} className="-rotate-2" />
             </div>
           )}
@@ -321,7 +321,7 @@ function ShareForm({
         }}
         className="min-h-0 flex-1 gap-0"
       >
-        <TabsList className="mx-6 mb-4 grid h-12 w-auto shrink-0 grid-cols-2">
+        <TabsList className="mx-6 mb-4 grid h-11 w-auto shrink-0 grid-cols-2">
           <TabsTrigger value="email">
             <Mail aria-hidden="true" />
             E-mail
@@ -335,7 +335,7 @@ function ShareForm({
         <TabsContent value={channel} tabIndex={-1} className="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-6 pt-1 pb-6">
           {confirmation && (
             <div role="status" className="flex items-start gap-3 rounded-xl bg-turquoise-soft px-4 py-3 text-sm text-turquoise-ink">
-              <CircleCheck aria-hidden="true" className="mt-0.5 size-[18px] shrink-0" />
+              <CircleCheck aria-hidden="true" className="mt-0.5 size-4.5 shrink-0" />
               <div className="min-w-0">
                 <p className="font-bold">{confirmation.title}</p>
                 <p className="text-pretty break-words">{confirmation.text}</p>
@@ -346,7 +346,7 @@ function ShareForm({
           {showSmtpNotice && (
             <div className="rounded-xl bg-ambre-soft px-4 py-3.5 text-sm text-ambre-ink">
               <div className="flex items-start gap-3">
-                <TriangleAlert aria-hidden="true" className="mt-0.5 size-[18px] shrink-0" />
+                <TriangleAlert aria-hidden="true" className="mt-0.5 size-4.5 shrink-0" />
                 <div className="min-w-0">
                   <p className="font-bold">L&apos;envoi direct n&apos;est pas configuré</p>
                   <p className="text-pretty">
@@ -462,7 +462,7 @@ function ShareForm({
                 id="share-message-body"
                 value={whatsappMessage}
                 onChange={(e) => setWhatsappMessage(e.target.value)}
-                className="max-h-[260px] min-h-[150px] leading-relaxed"
+                className="max-h-65 min-h-37.5 leading-relaxed"
               />
             ) : (
               // Objet et texte dans le même cadre, comme dans une messagerie.
@@ -476,26 +476,26 @@ function ShareForm({
                     value={emailSubject}
                     onChange={(e) => setEmailSubject(e.target.value)}
                     placeholder={initial.subject}
-                    className="h-11 min-w-0 flex-1 bg-transparent font-semibold outline-none placeholder:font-normal placeholder:text-muted-foreground"
+                    className="h-(--commande) min-w-0 flex-1 bg-transparent font-semibold outline-none placeholder:font-normal placeholder:text-muted-foreground"
                   />
                 </label>
                 <Textarea
                   id="share-message-body"
                   value={emailMessage}
                   onChange={(e) => setEmailMessage(e.target.value)}
-                  className="max-h-[240px] min-h-[150px] rounded-none border-0 leading-relaxed focus-visible:ring-0"
+                  className="max-h-60 min-h-37.5 rounded-none border-0 leading-relaxed focus-visible:ring-0"
                 />
               </div>
             )}
           </div>
 
           <div className="flex items-center gap-3.5 rounded-xl border border-border bg-surface-sunken p-2.5">
-            <span aria-hidden="true" className="flex h-12 w-10 shrink-0 items-end justify-center rounded-lg bg-[linear-gradient(180deg,#f2656a,#c22b33_72%)] pb-1 text-[12px] font-bold text-white">
+            <span aria-hidden="true" className="flex h-12 w-10 shrink-0 items-end justify-center rounded-lg bg-[linear-gradient(180deg,#f2656a,#c22b33_72%)] pb-1 text-2xs font-bold text-white">
               PDF
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold" title={pdfFilename}>{pdfFilename}</p>
-              <p id="share-pdf-hint" className="text-sm text-muted-foreground">
+              <p id="share-pdf-hint" className="text-xs text-muted-foreground">
                 {isWhatsApp ? (attachPdf ? "À glisser dans la conversation" : "Le message part seul") : "Joint à l'e-mail"}
               </p>
             </div>

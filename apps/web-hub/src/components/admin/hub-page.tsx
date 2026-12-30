@@ -4,7 +4,7 @@ import { cn } from "@workspace/ui/lib/utils";
 export function HubPage({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
     <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain bg-background">
-      <div className={cn("mx-auto w-full max-w-[1400px] space-y-5 px-(--page) pt-1 pb-8", className)}>{children}</div>
+      <div className={cn("mx-auto w-full max-w-350 space-y-5 px-(--page) pt-1 pb-8", className)}>{children}</div>
     </div>
   );
 }

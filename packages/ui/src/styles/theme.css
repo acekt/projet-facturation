@@ -75,10 +75,12 @@
   --chart-4: #6b4ef0;
   --chart-5: #e5484d;
 
-  --radius: 0.75rem;
+  --radius: 0.625rem;
 
   /* Marge de chaque côté d'une page. */
   --page: 1rem;
+  /* Hauteur d'un bouton, d'un champ, d'un onglet et d'un en-tête de tableau : la même partout. */
+  --commande: 2.25rem;
 
   /* Menu : bleu nuit dans les deux thèmes. */
   --sidebar: #081642;
@@ -108,13 +110,31 @@
 
 @media (min-width: 40rem) {
   :root {
-    --page: 1.25rem;
+    --page: 1.125rem;
   }
 }
 
 @media (min-width: 64rem) {
   :root {
-    --page: 2rem;
+    --page: 1.75rem;
+  }
+}
+
+/* Sur un téléphone (Hub), on touche du doigt et on lit de plus près : tout est un cran au-dessus. */
+@media (width < 30rem) {
+  :root {
+    --commande: 2.75rem;
+    --spacing: 0.25rem;
+    --text-2xs: 0.75rem;
+    --text-xs: 0.8125rem;
+    --text-sm: 0.90625rem;
+    --text-base: 0.96875rem;
+    --text-lg: 1.15625rem;
+    --text-xl: 1.28125rem;
+    --text-2xl: 1.4375rem;
+    --text-3xl: 1.75rem;
+    --text-4xl: 2.125rem;
+    --text-5xl: 2.5rem;
   }
 }
 
@@ -275,32 +295,42 @@
   --font-mono--font-feature-settings: 'tnum';
   --font-code: 'Cascadia Mono', 'Cascadia Code', Consolas, ui-monospace, monospace;
 
-  --text-xs: 0.8125rem;
+  /*
+   * Densité de l'interface : marges, hauteurs et icônes sont des multiples de ce pas (3,6 px). Une dimension s'écrit donc en
+   * pas (`w-90`, `size-4.5`, `--spacing(30)`), pas en pixels, sinon elle ne suit plus. La feuille A4 garde le sien.
+   */
+  --spacing: 0.225rem;
+
+  /* Une seule échelle : 11 pour un compteur, 12 pour une précision, 13 pour le texte, 14 pour ce qui se lit d'abord. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1.4;
+  --text-xs: 0.75rem;
   --text-xs--line-height: 1.42;
-  --text-sm: 0.90625rem;
+  --text-sm: 0.8125rem;
   --text-sm--line-height: 1.45;
-  --text-base: 0.96875rem;
+  --text-base: 0.875rem;
   --text-base--line-height: 1.5;
-  --text-lg: 1.15625rem;
+  --text-lg: 1rem;
   --text-lg--line-height: 1.35;
-  --text-xl: 1.28125rem;
+  --text-xl: 1.125rem;
   --text-xl--line-height: 1.32;
-  --text-2xl: 1.6875rem;
-  --text-2xl--line-height: 1.18;
-  --text-3xl: 1.8125rem;
-  --text-3xl--line-height: 1.15;
-  --text-4xl: 2.25rem;
-  --text-4xl--line-height: 1.1;
-  --text-5xl: 2.625rem;
+  --text-2xl: 1.25rem;
+  --text-2xl--line-height: 1.25;
+  --text-3xl: 1.5rem;
+  --text-3xl--line-height: 1.18;
+  --text-4xl: 1.875rem;
+  --text-4xl--line-height: 1.12;
+  --text-5xl: 2.25rem;
   --text-5xl--line-height: 1.08;
 
-  --radius-xs: 0.375rem;
-  --radius-sm: 0.5rem;
-  --radius-md: 0.625rem;
-  --radius-lg: 0.75rem;
-  --radius-xl: 0.875rem;
-  --radius-2xl: 1.125rem;
-  --radius-3xl: 1.25rem;
+  --radius-xs: 0.3125rem;
+  --radius-sm: 0.4375rem;
+  --radius-md: 0.5625rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  --radius-3xl: 1.125rem;
+  --radius-4xl: 1.5rem;
 
   /* Une ombre courte pour le contact, une longue et resserrée pour la hauteur. */
   --shadow-2xs: 0 1px 1px var(--ombre-1);
@@ -479,7 +509,8 @@
     text-rendering: optimizeLegibility;
   }
   body {
-    @apply bg-background text-foreground;
+    /* Taille par défaut : sans elle, un texte oublié prend les 16 px du navigateur au milieu de textes de 13. */
+    @apply bg-background text-sm text-foreground;
     font-variant-numeric: tabular-nums;
   }
   h1,
@@ -526,7 +557,7 @@
 
 /* Rubrique du menu bleu nuit, commune au poste et au Hub. */
 @utility menu-item {
-  @apply relative flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-[11px] px-3 text-left text-[14.5px] font-medium text-sidebar-foreground outline-none transition-colors;
+  @apply relative flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-sidebar-foreground outline-none transition-colors;
   &:hover {
     background-color: rgba(255, 255, 255, 0.08);
     color: #fff;
@@ -573,22 +604,26 @@
     position: relative;
   }
   & > tbody > tr > * {
-    height: var(--ligne, 60px);
+    height: var(--ligne, 48px);
     transition: background-color 120ms ease;
   }
+  /* La hauteur vient de `--ligne` : une cellule de deux lignes y tient, et toutes les lignes restent égales. */
+  & > tbody > tr > td {
+    padding-block: calc(var(--spacing) * 0.5);
+  }
   & > tbody > tr > :first-child {
-    border-start-start-radius: 13px;
-    border-end-start-radius: 13px;
+    border-start-start-radius: 12px;
+    border-end-start-radius: 12px;
   }
   & > tbody > tr > :last-child {
-    border-start-end-radius: 13px;
-    border-end-end-radius: 13px;
+    border-start-end-radius: 12px;
+    border-end-end-radius: 12px;
   }
   /* Quand l'aperçu est affiché, la colonne d'actions disparaît : la dernière cellule visible porte `data-end`. */
-  @container liste (min-width: 940px) {
+  @container liste (min-width: 850px) {
     & > tbody > tr > [data-end] {
-      border-start-end-radius: 13px;
-      border-end-end-radius: 13px;
+      border-start-end-radius: 12px;
+      border-end-end-radius: 12px;
     }
   }
   & > tbody > tr > [data-slot='actions'] {
@@ -608,7 +643,7 @@
     content: '';
     position: absolute;
     inset: 0;
-    border-radius: 13px;
+    border-radius: 12px;
   }
   & [data-slot='row-open']::before {
     z-index: 2;
@@ -647,14 +682,14 @@
 
 /* Messages (Sonner) : une carte comme les autres, la pastille porte le sens. */
 [data-sonner-toaster] {
-  --width: 384px;
+  --width: 352px;
   font-family: var(--font-sans);
 }
 
 [data-sonner-toast][data-styled='true'] {
   align-items: flex-start;
-  gap: 12px;
-  padding: 14px 48px 14px 14px;
+  gap: 10px;
+  padding: 12px 44px 12px 12px;
   border: 0;
   border-radius: 1rem;
   background: var(--popover);
@@ -664,8 +699,8 @@
 }
 
 [data-sonner-toast] [data-icon] {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   margin: 0;
 }
 
@@ -674,7 +709,7 @@
 }
 
 [data-sonner-toast] [data-content] {
-  min-height: 36px;
+  min-height: 32px;
   min-width: 0;
   justify-content: center;
 }
@@ -689,11 +724,11 @@
 
 /* Sonner ajoute ses styles après ceux-ci, avec la même force : le sélecteur doit être plus précis que les siens. */
 [data-sonner-toaster][data-x-position] [data-sonner-toast][data-styled='true'] [data-close-button] {
-  inset: 10px 10px auto auto;
-  width: 32px;
-  height: 32px;
+  inset: 9px 9px auto auto;
+  width: 28px;
+  height: 28px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted-foreground);
   transform: none;
@@ -710,9 +745,9 @@
 }
 
 [data-sonner-toast][data-styled='true'] [data-button] {
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 10px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
   background: var(--primary);
   color: var(--primary-foreground);
   font-size: var(--text-sm);
@@ -724,6 +759,9 @@
  * réimprime à l'identique. Les classes utilitaires lisent ces variables, il suffit donc de les rétablir ici.
  */
 .doc-a4 {
+  font-size: 1rem;
+  line-height: 1.5;
+  --spacing: 0.25rem;
   --font-sans: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
   --font-mono: 'Cascadia Mono', 'Cascadia Code', 'Consolas', ui-monospace, monospace;
   --font-mono--font-feature-settings: normal;

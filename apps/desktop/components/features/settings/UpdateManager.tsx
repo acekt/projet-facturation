@@ -11,7 +11,7 @@ import { requestNavigation } from "@/lib/navigation-guard"
 import { getErrorMessage } from "@/lib/utils/action-error"
 
 const PANEL =
-  "relative overflow-hidden rounded-3xl bg-[radial-gradient(70%_130%_at_88%_10%,#ffe7a6_0%,rgba(255,231,166,0)_70%),linear-gradient(120deg,#fff4d6,#ffe1a0)] px-8 py-7 text-[#071437] [--ring:#1450f5] @min-[720px]/section:min-h-[230px] @min-[720px]/section:pr-[236px]"
+  "relative overflow-hidden rounded-3xl bg-[radial-gradient(70%_130%_at_88%_10%,#ffe7a6_0%,rgba(255,231,166,0)_70%),linear-gradient(120deg,#fff4d6,#ffe1a0)] px-8 py-7 text-[#071437] [--ring:#1450f5] @min-[650px]/section:min-h-57.5 @min-[650px]/section:pr-59"
 const NAVY_BUTTON = "bg-[#071437] text-white shadow-none hover:bg-[#10245c]"
 
 /**
@@ -62,7 +62,7 @@ export function UpdateManager() {
         <section aria-label="Mise à jour" className={PANEL}>
           <Illustration
             name="bouclier"
-            className="absolute top-1/2 right-10 hidden h-[196px] w-auto -translate-y-1/2 drop-shadow-[0_18px_20px_rgba(92,56,0,.3)] @min-[720px]/section:block"
+            className="absolute top-1/2 right-10 hidden h-49 w-auto -translate-y-1/2 drop-shadow-[0_18px_20px_rgba(92,56,0,.3)] @min-[650px]/section:block"
           />
           <h2 className="text-2xl font-bold tracking-[-0.022em] text-balance">
             {isDownloading ? `Téléchargement de la version ${version}` : isReady ? `La version ${version} est prête` : `La version ${version} est disponible`}
@@ -79,7 +79,7 @@ export function UpdateManager() {
           )}
           {isDownloading ? (
             <div className="flex items-center gap-3 pt-5">
-              <div role="progressbar" aria-label="Téléchargement" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className="h-2.5 max-w-[320px] flex-1 overflow-hidden rounded-full bg-[#071437]/15">
+              <div role="progressbar" aria-label="Téléchargement" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className="h-2.5 max-w-80 flex-1 overflow-hidden rounded-full bg-[#071437]/15">
                 <div className="h-full rounded-full bg-[#071437] transition-[width] duration-300" style={{ width: `${percent}%` }} />
               </div>
               <span className="font-bold tabular-nums">{percent}&nbsp;%</span>
@@ -122,7 +122,7 @@ export function UpdateManager() {
           <p className="pt-2 font-medium text-destructive">{error}</p>
         ) : isUpToDate ? (
           <p className="flex items-center gap-2 pt-2 font-medium text-turquoise-ink">
-            <CircleCheck aria-hidden="true" className="size-[18px]" />
+            <CircleCheck aria-hidden="true" className="size-4.5" />
             Vous avez la version la plus récente{installedVersion ? ` (${installedVersion})` : ""}.
           </p>
         ) : null}

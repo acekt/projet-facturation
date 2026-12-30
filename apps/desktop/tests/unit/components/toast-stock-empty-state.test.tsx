@@ -102,7 +102,7 @@ describe('UI Fixes — Toasts en bas, Modale Historique Stock & États Vides', (
     expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
       'Date et heure', 'Type', 'Quantité', 'Avant', 'Après', 'Document', 'Auteur', 'Motif',
     ]);
-    expect(screen.getByRole('columnheader', { name: 'Motif' }).className).toContain('min-w-[200px]');
+    expect(screen.getByRole('columnheader', { name: 'Motif' }).className).toContain('min-w-50');
 
     // Huit mouvements : six sur la première page, deux sur la seconde (une ligne d'en-tête à chaque fois).
     expect(screen.getByText('8 mouvements')).toBeInTheDocument();

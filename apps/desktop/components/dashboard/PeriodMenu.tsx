@@ -64,14 +64,14 @@ export function PeriodMenu({ range, custom, years, onChoose }: PeriodMenuProps) 
         <button
           type="button"
           aria-label={`Période : ${current.title}`}
-          className="glass glass-hover inline-flex h-11 cursor-pointer items-center gap-2 rounded-full px-3.5 text-sm font-semibold transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="glass glass-hover inline-flex h-(--commande) cursor-pointer items-center gap-2 rounded-full px-3.5 text-sm font-semibold transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          <CalendarDays className="size-[18px]" />
+          <CalendarDays className="size-4.5" />
           <span className="tabular-nums">{current.title}</span>
           <ChevronDown className="size-4" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="max-h-(--radix-popover-content-available-height) w-[352px] overflow-y-auto px-2 pt-4 pb-3">
+      <PopoverContent align="end" className="max-h-(--radix-popover-content-available-height) w-88 overflow-y-auto px-2 pt-4 pb-3">
         <PopoverHeading className="px-2.5 pb-2" title="Période" hint="Elle s'applique à tous les chiffres et graphiques de cette page." />
         {RANGES.map(({ id, icon, tone }) => {
           const { current: bounds } = resolveDashboardPeriod(id, undefined, today)
@@ -84,7 +84,7 @@ export function PeriodMenu({ range, custom, years, onChoose }: PeriodMenuProps) 
               hint={bounds ? `Du ${formatDate(bounds.start)} au ${formatDate(bounds.end)}` : "Depuis votre premier document"}
               aria-pressed={range === id}
               onClick={() => choose(id)}
-              end={range === id ? <Check className="size-[18px] text-primary" /> : undefined}
+              end={range === id ? <Check className="size-4.5 text-primary" /> : undefined}
             />
           )
         })}

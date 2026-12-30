@@ -35,11 +35,11 @@ export function BrandLogo({
   suffix?: string
 }) {
   return (
-    <span className={cn('inline-flex items-center gap-2.5 text-[22.5px] font-bold tracking-[-0.025em]', className)}>
+    <span className={cn('inline-flex items-center gap-2.5 text-2xl font-bold tracking-[-0.025em]', className)}>
       <BrandMark className={markClassName} seal={seal} />
       <span translate="no">Facturier</span>
       {suffix && (
-        <span className="rounded-[7px] bg-white px-[7px] py-0.5 text-[12.5px] font-bold tracking-normal text-nuit">{suffix}</span>
+        <span className="rounded-sm bg-white px-1.75 py-0.5 text-2xs font-bold tracking-normal text-nuit">{suffix}</span>
       )}
     </span>
   )

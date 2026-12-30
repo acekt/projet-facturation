@@ -5,7 +5,7 @@ import { NumberField } from "@/components/features/common/NumberField"
 import { cn } from "@/lib/utils"
 
 const stepClassName =
-  "flex h-full w-[34px] shrink-0 items-center justify-center rounded-[10px] text-primary transition-colors enabled:cursor-pointer enabled:hover:bg-primary-light focus-visible:outline-3 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:text-muted-foreground disabled:opacity-50"
+  "flex h-full w-8.5 shrink-0 items-center justify-center rounded-md text-primary transition-colors enabled:cursor-pointer enabled:hover:bg-primary-light focus-visible:outline-3 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:text-muted-foreground disabled:opacity-50"
 
 /** Quantité d'une ligne de document : au clavier, ou d'un clic sur moins et plus (ADR-0109). */
 export function QuantityField({
@@ -30,7 +30,7 @@ export function QuantityField({
   return (
     <div
       className={cn(
-        "flex h-11 items-center rounded-xl border border-border bg-surface-sunken transition-[border-color,box-shadow] has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-4 has-[input:focus-visible]:ring-ring/16 has-[input[aria-invalid=true]]:border-destructive",
+        "flex h-(--commande) items-center rounded-xl border border-border bg-surface-sunken transition-[border-color,box-shadow] has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-4 has-[input:focus-visible]:ring-ring/16 has-[input[aria-invalid=true]]:border-destructive",
         className
       )}
     >

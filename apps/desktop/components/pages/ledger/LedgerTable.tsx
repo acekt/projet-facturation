@@ -28,9 +28,9 @@ import type { LedgerEntry } from "@/lib/repositories/LedgerRepository"
 export const hasProof = (entry: LedgerEntry) => Boolean(entry.proofImage || entry.hasProofImage)
 
 /** Colonnes montrées selon la place : un titre et sa colonne se cachent ensemble. */
-const DAY = "@max-[559px]/tableau:hidden"
-const METHOD = "@max-[619px]/tableau:hidden"
-const AUTHOR = "@max-[959px]/tableau:hidden"
+const DAY = "@max-[499px]/tableau:hidden"
+const METHOD = "@max-[559px]/tableau:hidden"
+const AUTHOR = "@max-[859px]/tableau:hidden"
 const COLUMNS: ReadonlyArray<{ title: string; className?: string }> = [
   { title: "Date", className: DAY },
   { title: "Écriture" },
@@ -72,7 +72,7 @@ export function LedgerTable({ entries, canDelete, onOpen, onOpenProof, onDelete 
           const reference = cleanLedgerText(entry.reference)
           return (
             <DataTableRow key={entry.id} data-entity-id={entry.id}>
-              <DataTableCell className={cn("w-[96px] py-1 pr-1 whitespace-nowrap text-muted-foreground", DAY)} title={formatDate(entry.date)}>
+              <DataTableCell className={cn("w-24 py-1 pr-1 whitespace-nowrap text-muted-foreground", DAY)} title={formatDate(entry.date)}>
                 <span className={isSameDay ? "sr-only" : undefined}>{day}</span>
               </DataTableCell>
               <LeadCell
@@ -81,18 +81,18 @@ export function LedgerTable({ entries, canDelete, onOpen, onOpenProof, onDelete 
                 titleText={title}
                 subtitle={
                   <>
-                    <span className="@min-[560px]/tableau:hidden">{day}, </span>
+                    <span className="@min-[500px]/tableau:hidden">{day}, </span>
                     {detail}
                   </>
                 }
                 onOpen={() => onOpen(entry)}
-                className="@min-[560px]/tableau:pl-1"
+                className="@min-[500px]/tableau:pl-1"
               />
               <DataTableCell className={cn("py-1 leading-snug whitespace-nowrap", METHOD)}>
                 {entry.paymentMethod}
-                {reference && <span className="block text-xs text-muted-foreground tabular-nums @max-[859px]/tableau:hidden">{reference}</span>}
+                {reference && <span className="block text-xs text-muted-foreground tabular-nums @max-[769px]/tableau:hidden">{reference}</span>}
               </DataTableCell>
-              <DataTableCell className={cn("max-w-[150px] truncate py-1 whitespace-nowrap text-muted-foreground", AUTHOR)}>{entry.createdByName || "—"}</DataTableCell>
+              <DataTableCell className={cn("max-w-37.5 truncate py-1 whitespace-nowrap text-muted-foreground", AUTHOR)}>{entry.createdByName || "—"}</DataTableCell>
               <AmountCell className={cn(isIncome && "text-turquoise-ink")}>
                 <span className="sr-only">{isIncome ? "Entrée de " : "Sortie de "}</span>
                 <span aria-hidden="true">{isIncome ? "+" : "−"} </span>

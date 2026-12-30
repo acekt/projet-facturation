@@ -39,7 +39,7 @@ export function FinanceFigures({ summary, paymentMethods, timeSeries }: Omit<Fin
         label="Encaissé"
         value={formatNumber(totalPaidXaf)}
         unit="FCFA"
-        visual={<Meter share={recoveryRate ?? 0} tone="turquoise" className="my-[13px] h-2 bg-turquoise-soft" />}
+        visual={<Meter share={recoveryRate ?? 0} tone="turquoise" className="my-3.25 h-2 bg-turquoise-soft" />}
         note={recoveryRate === null ? "Aucune facture émise" : `${formatPercent(recoveryRate)} du facturé est réglé`}
         detail={
           <>

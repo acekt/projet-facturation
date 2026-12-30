@@ -71,7 +71,7 @@ export function NotificationsPage({ onNavigate }: NotificationsPageProps) {
   const [searchQuery, setSearchQuery] = React.useState("")
   const debouncedSearch = useDebouncedValue(searchQuery, 200)
   const [currentPage, setCurrentPage] = React.useState(1)
-  const [bodyRef, rowsPerPage] = useFittingRows({ row: 62, head: 10, fallback: 9 })
+  const [bodyRef, rowsPerPage] = useFittingRows({ row: 50, head: 12, fallback: 9 })
 
   React.useEffect(() => {
     void refreshStockData?.(false)
@@ -265,8 +265,8 @@ export function NotificationsPage({ onNavigate }: NotificationsPageProps) {
                         >
                           {isRead ? <Mail /> : <MailOpen />}
                         </Button>
-                        <span aria-hidden="true" className="inline-flex w-[128px] items-center justify-end gap-1 text-sm font-semibold text-primary @max-[719px]/tableau:w-auto">
-                          <span className="@max-[719px]/tableau:hidden">{action}</span>
+                        <span aria-hidden="true" className="inline-flex w-32 items-center justify-end gap-1 text-sm font-semibold text-primary @max-[649px]/tableau:w-auto">
+                          <span className="@max-[649px]/tableau:hidden">{action}</span>
                           <ChevronRight className="size-4" />
                         </span>
                       </span>

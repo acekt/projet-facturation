@@ -43,8 +43,8 @@ export function auditSentence(log: Pick<AuditLogItem, "action" | "entityType" | 
 }
 
 /** Colonnes montrées selon la place : un titre et sa colonne se cachent ensemble. */
-const WHEN = "@max-[599px]/tableau:hidden"
-const ACTION = "@max-[719px]/tableau:hidden"
+const WHEN = "@max-[539px]/tableau:hidden"
+const ACTION = "@max-[649px]/tableau:hidden"
 const COLUMNS: ReadonlyArray<{ title: string; className?: string }> = [
   { title: "Date et heure", className: WHEN },
   { title: "Événement" },
@@ -78,9 +78,9 @@ export function AuditTable({ logs, busy, onOpen }: { logs: AuditLogItem[]; busy:
           const isSameDay = index > 0 && timestampToIsoDay(logs[index - 1].createdAt) === isoDay
           return (
             <DataTableRow key={log.id}>
-              <DataTableCell className={cn("w-[104px] py-1 pr-1 leading-snug whitespace-nowrap tabular-nums", WHEN)} title={formatAuditDateTimeFr(log.createdAt)}>
+              <DataTableCell className={cn("w-26 py-1 pr-1 leading-snug whitespace-nowrap tabular-nums", WHEN)} title={formatAuditDateTimeFr(log.createdAt)}>
                 <span className={isSameDay ? "sr-only" : "block font-semibold"}>{day}</span>
-                <span className="block font-normal text-muted-foreground">{time}</span>
+                <span className="block text-xs font-normal text-muted-foreground">{time}</span>
               </DataTableCell>
               <LeadCell
                 media={<IconBubble icon={icon} tone={tone} className="size-10" />}
@@ -88,20 +88,20 @@ export function AuditTable({ logs, busy, onOpen }: { logs: AuditLogItem[]; busy:
                 titleText={title}
                 subtitle={
                   <>
-                    <span className="@min-[600px]/tableau:hidden">{day} {time}, </span>
+                    <span className="@min-[540px]/tableau:hidden">{day} {time}, </span>
                     {detail}
                   </>
                 }
                 onOpen={() => onOpen(log)}
-                className="@min-[600px]/tableau:pl-1"
+                className="@min-[540px]/tableau:pl-1"
               />
               <DataTableCell className={cn("py-1", ACTION)}>
                 <StatusPill tone={ACTION_TONES[action.variant]}>{action.label}</StatusPill>
               </DataTableCell>
               <DataTableCell className="w-px py-1 pr-4 whitespace-nowrap">
                 <span className="flex items-center gap-2.5">
-                  <InitialsAvatar name={author} className="size-8 rounded-[10px] text-xs" />
-                  <span className="max-w-[150px] truncate @max-[479px]/tableau:sr-only" title={author}>{author}</span>
+                  <InitialsAvatar name={author} className="size-8 rounded-md text-xs" />
+                  <span className="max-w-37.5 truncate @max-[429px]/tableau:sr-only" title={author}>{author}</span>
                 </span>
               </DataTableCell>
             </DataTableRow>

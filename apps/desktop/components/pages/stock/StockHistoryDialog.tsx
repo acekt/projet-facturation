@@ -115,9 +115,9 @@ export function StockHistoryDialog({ isOpen, onOpenChange, serviceId, serviceNam
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[88vh] w-[95vw] flex-col gap-0 overflow-hidden p-0 sm:max-w-[940px]">
+      <DialogContent className="flex max-h-[88vh] w-[95vw] flex-col gap-0 overflow-hidden p-0 sm:max-w-255">
         <div className="flex shrink-0 items-center gap-4 pt-5 pr-16 pb-4 pl-6">
-          <IconBubble icon={ArrowLeftRight} className="size-12 [&_svg]:size-[22px]" />
+          <IconBubble icon={ArrowLeftRight} className="size-12 [&_svg]:size-5.5" />
           <div className="min-w-0">
             <DialogTitle>Mouvements de stock</DialogTitle>
             <DialogDescription className="truncate pt-0.5">
@@ -142,7 +142,7 @@ export function StockHistoryDialog({ isOpen, onOpenChange, serviceId, serviceNam
           </ListToolbar>
         </div>
 
-        <div className="flex min-h-[180px] flex-1 flex-col overflow-auto px-6">
+        <div className="flex min-h-45 flex-1 flex-col overflow-auto px-6">
           {loading ? (
             <div role="status" className="flex flex-1 items-center justify-center p-10 text-muted-foreground">
               <Loader2 aria-hidden="true" className="size-6 animate-spin text-primary motion-reduce:animate-none" />
@@ -163,14 +163,14 @@ export function StockHistoryDialog({ isOpen, onOpenChange, serviceId, serviceNam
               <TableHeader className="sticky top-0 z-10 bg-card">
                 <TableRow className="hover:bg-transparent">
                   <TableHead>Date et heure</TableHead>
-                  {showsItem && <TableHead className="min-w-[170px]">Article</TableHead>}
+                  {showsItem && <TableHead className="min-w-42.5">Article</TableHead>}
                   <TableHead>Type</TableHead>
                   <TableHead className="text-right">Quantité</TableHead>
                   {!showsItem && <TableHead className="text-right">Avant</TableHead>}
                   <TableHead className="text-right">Après</TableHead>
                   <TableHead>Document</TableHead>
                   <TableHead>Auteur</TableHead>
-                  {!showsItem && <TableHead className="min-w-[200px]">Motif</TableHead>}
+                  {!showsItem && <TableHead className="min-w-50">Motif</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -178,20 +178,20 @@ export function StockHistoryDialog({ isOpen, onOpenChange, serviceId, serviceNam
                   <TableRow key={mov.id}>
                     <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums">{formatTimestamp(mov.createdAt)}</TableCell>
                     {showsItem && (
-                      <TableCell className="max-w-[190px]">
-                        <span className="block truncate font-semibold" title={item}>{item}</span>
-                        {mov.notes && <span className="block truncate text-xs text-muted-foreground" title={mov.notes}>{mov.notes}</span>}
+                      <TableCell className="max-w-65">
+                        <span className="line-clamp-2 leading-snug font-semibold break-words" title={item}>{item}</span>
+                        {mov.notes && <span className="line-clamp-2 text-xs break-words text-muted-foreground" title={mov.notes}>{mov.notes}</span>}
                       </TableCell>
                     )}
                     <TableCell>
                       <StatusPill tone={look.tone} icon={look.icon}>{look.label}</StatusPill>
                     </TableCell>
-                    <TableCell className={cn("text-right text-[15px] font-bold whitespace-nowrap tabular-nums", look.isEntry && "text-turquoise-ink")}>{look.signed}</TableCell>
+                    <TableCell className={cn("text-right text-base font-bold whitespace-nowrap tabular-nums", look.isEntry && "text-turquoise-ink")}>{look.signed}</TableCell>
                     {!showsItem && <TableCell className="text-right text-muted-foreground tabular-nums">{number(mov.previousStock)}</TableCell>}
                     <TableCell className="text-right font-semibold tabular-nums">{number(mov.newStock)}</TableCell>
                     <TableCell className="font-medium whitespace-nowrap tabular-nums">{mov.referenceDoc ? displayDocumentNumber(mov.referenceDoc) : dash}</TableCell>
-                    <TableCell className="max-w-[130px] truncate" title={mov.createdByName || undefined}>{mov.createdByName || dash}</TableCell>
-                    {!showsItem && <TableCell className="min-w-[200px] break-words text-muted-foreground">{mov.notes || dash}</TableCell>}
+                    <TableCell className="max-w-32.5 truncate" title={mov.createdByName || undefined}>{mov.createdByName || dash}</TableCell>
+                    {!showsItem && <TableCell className="min-w-50 break-words text-muted-foreground">{mov.notes || dash}</TableCell>}
                   </TableRow>
                 ))}
               </TableBody>

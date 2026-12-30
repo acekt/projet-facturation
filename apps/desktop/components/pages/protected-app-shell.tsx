@@ -197,7 +197,7 @@ function AppShell({ initialUser }: ProtectedAppShellProps) {
   const [visit, setVisit] = React.useState(0)
   // Fenêtre étroite : le menu se replie de lui-même, sinon les listes perdent la colonne des montants. Le choix fait
   // à la main l'emporte, jusqu'au prochain changement de taille de fenêtre.
-  const isNarrowWindow = useNarrowWindow(1280)
+  const isNarrowWindow = useNarrowWindow(1150)
   const [sidebarChoice, setSidebarChoice] = React.useState<{ narrow: boolean; collapsed: boolean } | null>(null)
   const sidebarCollapsed = sidebarChoice?.narrow === isNarrowWindow ? sidebarChoice.collapsed : isNarrowWindow
   const [commandOpen, setCommandOpen] = React.useState(false)

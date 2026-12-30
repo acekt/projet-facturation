@@ -23,8 +23,8 @@ const CATEGORIES = Object.keys(AUDIT_CATEGORY_LABELS) as AuditCategory[];
 type Filter = AuditCategory | "all";
 
 const COLUMN = {
-  tenant: "hidden @min-[680px]/liste:table-cell",
-  actor: "hidden @min-[920px]/liste:table-cell",
+  tenant: "hidden @min-[610px]/liste:table-cell",
+  actor: "hidden @min-[830px]/liste:table-cell",
 };
 
 export function SecurityAuditView({ initialData }: { initialData: SecurityAuditOverviewData }) {
@@ -117,7 +117,7 @@ export function SecurityAuditView({ initialData }: { initialData: SecurityAuditO
               {pageRows.map((l) => (
                 <DataTableRow key={l.id}>
                   <LeadCell
-                    media={<IconBubble {...auditLook(l.action)} className="size-[38px]" />}
+                    media={<IconBubble {...auditLook(l.action)} className="size-9.5" />}
                     title={l.label}
                     titleText={l.reason || undefined}
                     subtitle={l.reason || "Sans motif"}
@@ -126,18 +126,18 @@ export function SecurityAuditView({ initialData }: { initialData: SecurityAuditO
                       setIsOpen(true);
                     }}
                   />
-                  <DataTableCell className={cn(COLUMN.tenant, "max-w-[220px] truncate", !l.tenantName && "font-normal text-muted-foreground")} title={l.tenantName ?? undefined}>
+                  <DataTableCell className={cn(COLUMN.tenant, "max-w-65 truncate", !l.tenantName && "font-normal text-muted-foreground")} title={l.tenantName ?? undefined}>
                     {l.tenantName || (l.tenantId ? "Entreprise supprimée" : "Aucune")}
                   </DataTableCell>
                   <DataTableCell className={cn(COLUMN.actor, "font-normal")}>
-                    <span className="flex max-w-[260px] items-center gap-2.5">
-                      <InitialsAvatar name={auditActor(l)} className="size-8 rounded-[10px] text-xs" />
+                    <span className="flex max-w-65 items-center gap-2.5">
+                      <InitialsAvatar name={auditActor(l)} className="size-8 rounded-md text-xs" />
                       <span className="min-w-0 truncate" title={auditActor(l)}>{auditActor(l)}</span>
                     </span>
                   </DataTableCell>
                   <DataTableCell align="right" className="font-normal whitespace-nowrap tabular-nums">
                     <span className="block">{formatDate(l.createdAt)}</span>
-                    <span className="block text-[13.5px] text-muted-foreground">{formatTime(l.createdAt)}</span>
+                    <span className="block text-xs text-muted-foreground">{formatTime(l.createdAt)}</span>
                   </DataTableCell>
                 </DataTableRow>
               ))}

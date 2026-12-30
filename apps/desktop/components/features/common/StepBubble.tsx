@@ -7,7 +7,7 @@ export function StepBubble({ number, state }: { number: number; state: "done" | 
     <span
       aria-hidden="true"
       className={cn(
-        "flex size-[30px] shrink-0 items-center justify-center rounded-full text-[14px] font-bold",
+        "flex size-7.5 shrink-0 items-center justify-center rounded-full text-sm font-bold",
         state === "done" ? "bg-turquoise-soft text-turquoise-ink" : state === "current" ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground"
       )}
     >

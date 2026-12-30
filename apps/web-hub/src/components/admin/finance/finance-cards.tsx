@@ -21,7 +21,7 @@ export function PaymentMethodsCard({ methods }: { methods: PaymentMethodBreakdow
                 <span className="shrink-0 font-bold tabular-nums">{formatPercent(m.percentage)}</span>
               </p>
               <Meter share={m.percentage} tone="turquoise" className="my-1.5 h-2" />
-              <p className="text-[13.5px] text-muted-foreground tabular-nums">{`${formatFcfa(m.totalXaf)}, ${plural(m.count, "règlement")}`}</p>
+              <p className="text-xs text-muted-foreground tabular-nums">{`${formatFcfa(m.totalXaf)}, ${plural(m.count, "règlement")}`}</p>
             </li>
           ))}
         </ul>
@@ -34,9 +34,9 @@ export function PaymentMethodsCard({ methods }: { methods: PaymentMethodBreakdow
 export function FacturierRevenueCard({ mrrXaf }: { mrrXaf: number }) {
   return (
     <SectionCard title="Vos abonnements" action={<Link href="/admin/licences" className={cardLinkClassName}>Formules</Link>}>
-      <p className="text-[1.6875rem] leading-tight font-bold tracking-[-0.03em] whitespace-nowrap proportional-nums">
+      <p className="text-3xl leading-tight font-bold tracking-[-0.03em] whitespace-nowrap proportional-nums">
         {formatNumber(mrrXaf)}
-        <span className="ml-[.28em] text-[14.5px] font-medium tracking-normal text-muted-foreground">FCFA par mois</span>
+        <span className="ml-[.28em] text-sm font-medium tracking-normal text-muted-foreground">FCFA par mois</span>
       </p>
       <p className="pt-1 text-sm text-pretty text-muted-foreground">Ce que Facturier facture aux entreprises clientes. Les essais ne comptent pas, une formule annuelle compte pour un douzième.</p>
     </SectionCard>

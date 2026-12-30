@@ -88,7 +88,7 @@ function FormattedMarkdown({ content }: { content: string }) {
         if (trimmed.startsWith("- ") || trimmed.startsWith("• ")) {
           return (
             <div key={idx} className="flex items-start gap-2.5">
-              <span className="mt-[9px] size-1.5 shrink-0 rounded-full bg-royal" />
+              <span className="mt-2.25 size-1.5 shrink-0 rounded-full bg-royal" />
               <span className="flex-1">{renderInlineMarkdown(trimmed.slice(2))}</span>
             </div>
           );
@@ -396,10 +396,10 @@ export function FacturierCopilotDrawer({
       <SheetContent
         side="right"
         showCloseButton={false}
-        className="inset-y-auto top-[max(14px,calc(var(--boutons-fenetre,0px)+6px))] right-3.5 bottom-3.5 h-auto w-[calc(100vw-28px)] rounded-[28px] bg-background sm:max-w-[560px] lg:max-w-[560px]"
+        className="inset-y-auto top-[max(14px,calc(var(--boutons-fenetre,0px)+6px))] right-3.5 bottom-3.5 h-auto w-[calc(100vw_-_--spacing(7))] rounded-4xl bg-background sm:max-w-140 lg:max-w-140"
       >
-        <header className="on-photo relative shrink-0 rounded-t-[28px] bg-[radial-gradient(90%_130%_at_12%_0%,#3e7bff_0%,rgba(62,123,255,0)_60%),linear-gradient(165deg,#1746d8_0%,#0c2a86_60%,#081b57_100%)] px-6 pt-6 pb-7 min-[480px]:pl-[176px]">
-          <Illustration name="robot" className="absolute -top-1 -left-5 z-10 hidden h-[184px] w-[165px] drop-shadow-[0_18px_18px_rgba(3,10,40,.4)] min-[480px]:block" />
+        <header className="on-photo relative shrink-0 rounded-t-4xl bg-[radial-gradient(90%_130%_at_12%_0%,#3e7bff_0%,rgba(62,123,255,0)_60%),linear-gradient(165deg,#1746d8_0%,#0c2a86_60%,#081b57_100%)] px-6 pt-6 pb-7 min-[480px]:pl-44">
+          <Illustration name="robot" className="absolute -top-1 -left-5 z-10 hidden h-46 w-41.25 drop-shadow-[0_18px_18px_rgba(3,10,40,.4)] min-[480px]:block" />
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <SheetTitle className="text-2xl text-white">Copilot</SheetTitle>
@@ -518,7 +518,7 @@ export function FacturierCopilotDrawer({
                   type="button"
                   disabled={isLoading || isOfflineLocked}
                   onClick={() => void sendPrompt(suggestion)}
-                  className="min-h-11 cursor-pointer rounded-full bg-primary-light px-4 py-2 text-left text-sm font-semibold text-primary transition-shadow hover:shadow-[inset_0_0_0_1.5px_var(--primary)] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50"
+                  className="min-h-(--commande) cursor-pointer rounded-full bg-primary-light px-4 py-2 text-left text-sm font-semibold text-primary transition-shadow hover:shadow-[inset_0_0_0_1.5px_var(--primary)] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50"
                 >
                   {suggestion}
                 </button>
@@ -528,14 +528,14 @@ export function FacturierCopilotDrawer({
 
           {isLoading && (
             <p role="status" className="flex items-center gap-2.5 text-sm font-medium text-muted-foreground">
-              <Loader2 className="size-[18px] animate-spin text-primary" aria-hidden="true" />
+              <Loader2 className="size-4.5 animate-spin text-primary" aria-hidden="true" />
               Lecture de vos comptes…
             </p>
           )}
           <div ref={messagesEndRef} />
         </div>
 
-        <form onSubmit={handleSubmit} className="shrink-0 border-t border-border px-6 pt-3.5 pb-[22px]">
+        <form onSubmit={handleSubmit} className="shrink-0 border-t border-border px-6 pt-3.5 pb-5.5">
           <div className="flex items-center rounded-2xl border border-input bg-card p-1 focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/15 has-[input:disabled]:opacity-60">
             <input
               aria-label="Question au Copilot"
@@ -543,7 +543,7 @@ export function FacturierCopilotDrawer({
               onChange={(e) => setInputValue(e.target.value)}
               placeholder={isOfflineLocked ? "Connexion Internet requise" : "Posez une question ou préparez un document"}
               disabled={isLoading || isOfflineLocked}
-              className="h-12 min-w-0 flex-1 bg-transparent px-3.5 text-base text-foreground outline-none placeholder:text-muted-foreground"
+              className="h-11 min-w-0 flex-1 bg-transparent px-3.5 text-base text-foreground outline-none placeholder:text-muted-foreground"
             />
             <Button type="submit" size="icon-lg" disabled={isLoading || isOfflineLocked || !inputValue.trim()} aria-label="Envoyer au Copilot" className="rounded-xl">
               {isLoading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}

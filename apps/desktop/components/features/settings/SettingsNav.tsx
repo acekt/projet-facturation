@@ -21,25 +21,25 @@ export function SettingsNav({ items }: { items: SettingsNavItem[] }) {
   return (
     <TabsList
       aria-label="Rubriques des paramètres"
-      className="h-auto w-full shrink-0 flex-wrap justify-start gap-1 rounded-none bg-transparent p-0 @min-[900px]/reglages:w-[262px] @min-[900px]/reglages:flex-col @min-[900px]/reglages:flex-nowrap @min-[900px]/reglages:gap-1.5 @min-[900px]/reglages:pt-1 @min-[1080px]/reglages:w-[276px]"
+      className="h-auto w-full shrink-0 flex-wrap justify-start gap-1 rounded-none bg-transparent p-0 @min-[810px]/reglages:w-65.5 @min-[810px]/reglages:flex-col @min-[810px]/reglages:flex-nowrap @min-[810px]/reglages:gap-1.5 @min-[810px]/reglages:pt-1 @min-[970px]/reglages:w-69"
     >
       {items.map(({ id, label, hint, icon: Icon, tone, dot }) => (
         <TabsTrigger
           key={id}
           value={id}
           className={cn(
-            "h-auto min-h-11 flex-none justify-start gap-2.5 rounded-xl px-3 py-1.5 text-left whitespace-normal text-foreground transition-[background-color,box-shadow]",
+            "h-auto min-h-(--commande) flex-none justify-start gap-2.5 rounded-xl px-3 py-1.5 text-left whitespace-normal text-foreground transition-[background-color,box-shadow]",
             "hover:bg-card data-[state=active]:bg-card data-[state=active]:shadow-[inset_0_0_0_1.5px_var(--primary),0_10px_20px_-14px_rgba(9,24,66,.35)]",
-            "@min-[900px]/reglages:min-h-[68px] @min-[900px]/reglages:w-full @min-[900px]/reglages:gap-3.5 @min-[900px]/reglages:rounded-[17px] @min-[900px]/reglages:py-3 @min-[900px]/reglages:pr-4 @min-[900px]/reglages:pl-3"
+            "@min-[810px]/reglages:min-h-17 @min-[810px]/reglages:w-full @min-[810px]/reglages:gap-3.5 @min-[810px]/reglages:rounded-2xl @min-[810px]/reglages:py-3 @min-[810px]/reglages:pr-4 @min-[810px]/reglages:pl-3"
           )}
         >
-          <IconBubble tone={tone} className="hidden size-[42px] @min-[900px]/reglages:inline-flex [&_svg]:size-5">
+          <IconBubble tone={tone} className="hidden size-10.5 @min-[810px]/reglages:inline-flex [&_svg]:size-5">
             {/* Une classe de taille sur l'icône : sans elle, la règle des onglets l'emporterait sur celle de la pastille. */}
             <Icon className="size-4" />
           </IconBubble>
           <span className="min-w-0">
-            <span className="block text-sm leading-tight font-semibold @min-[900px]/reglages:text-base">{label}</span>
-            <span className="hidden truncate pt-0.5 text-sm leading-tight font-normal text-muted-foreground @min-[900px]/reglages:block">{hint}</span>
+            <span className="block text-sm leading-tight font-semibold @min-[810px]/reglages:text-base">{label}</span>
+            <span className="hidden truncate pt-0.5 text-sm leading-tight font-normal text-muted-foreground @min-[810px]/reglages:block">{hint}</span>
           </span>
           {dot && (
             <span className={cn("ml-auto size-2.5 shrink-0 rounded-full", dot.tone === "corail" ? "bg-corail" : "bg-ambre")}>

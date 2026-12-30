@@ -72,7 +72,7 @@ export function BreakGlassBanner({ grants }: { grants: BreakGlassBannerGrant[] }
       {live.map((g) => (
         <NoticeBar key={g.id} tone="warning" icon={ShieldAlert}>
           <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5">
-            <p className="min-w-0 flex-1 basis-[300px] text-pretty">
+            <p className="min-w-0 flex-1 basis-75 text-pretty">
               <strong className="font-bold">Accès support ouvert</strong> sur «&nbsp;{g.tenantName || "entreprise"}&nbsp;», en lecture seule. Encore{" "}
               <strong className="font-bold">{remaining(g.expiresAt, now)}</strong>, jusqu&apos;à {formatTime(g.expiresAt)}. Chaque consultation
               est inscrite au journal d&apos;audit.

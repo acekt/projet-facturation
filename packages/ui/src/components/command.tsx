@@ -60,7 +60,7 @@ function CommandDialog({
         <Command
           shouldFilter={shouldFilter}
           className={cn(
-            '**:data-[slot=command-input-wrapper]:h-14 **:data-[slot=command-group]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0',
+            '**:data-[slot=command-input-wrapper]:h-12 **:data-[slot=command-group]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0',
             showCloseButton && '**:data-[slot=command-input-wrapper]:pr-14',
           )}
         >
@@ -101,7 +101,7 @@ function CommandList({
     <CommandPrimitive.List
       data-slot="command-list"
       className={cn(
-        'max-h-[min(420px,60vh)] scroll-py-1 overflow-x-hidden overflow-y-auto',
+        'max-h-[min(--spacing(105),60vh)] scroll-py-1 overflow-x-hidden overflow-y-auto',
         className,
       )}
       {...props}
@@ -158,7 +158,7 @@ function CommandItem({
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "data-[selected=true]:bg-primary-light data-[selected=true]:text-foreground [&>svg:not([class*='text-'])]:text-muted-foreground relative flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "data-[selected=true]:bg-primary-light data-[selected=true]:text-foreground [&>svg:not([class*='text-'])]:text-muted-foreground relative flex min-h-(--commande) cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}

@@ -33,7 +33,7 @@ export function StartPath({ steps }: { steps: FunnelStep[] }) {
             value={formatNumber(step.count)}
             unit={index === 0 ? undefined : `sur ${formatNumber(steps[0].count)}`}
             align={index === steps.length - 1 ? "end" : "start"}
-            visual={<Meter share={step.overallRate} tone={tone} className={cn("my-[13px] h-2", track)} />}
+            visual={<Meter share={step.overallRate} tone={tone} className={cn("my-3.25 h-2", track)} />}
             note={index === 0 ? "Point de départ" : before.count === 0 ? "Aucune entreprise" : `${formatPercent(step.conversionRate)} de l'étape précédente`}
             detail={
               <>

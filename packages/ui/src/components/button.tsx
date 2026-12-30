@@ -5,7 +5,7 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@workspace/ui/lib/utils'
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-[background-color,border-color,box-shadow,color,scale] duration-150 active:scale-[.97] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring aria-invalid:border-destructive aria-invalid:ring-4 aria-invalid:ring-destructive/16 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-[18px]",
+  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-[background-color,border-color,box-shadow,color,scale] duration-150 active:scale-[.97] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring aria-invalid:border-destructive aria-invalid:ring-4 aria-invalid:ring-destructive/16 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4.5",
   {
     variants: {
       variant: {
@@ -31,12 +31,12 @@ const buttonVariants = cva(
           'bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,.22),0_10px_20px_-10px_rgba(20,80,245,.75)] hover:bg-primary-hover',
       },
       size: {
-        default: 'h-11 px-[18px] has-[>svg]:px-4',
-        sm: "h-9 gap-1.5 rounded-md px-3.5 has-[>svg]:px-3 [&_svg:not([class*='size-'])]:size-4",
-        lg: 'h-12 px-6 text-base has-[>svg]:px-5',
-        icon: 'size-11',
-        'icon-sm': "size-9 rounded-md [&_svg:not([class*='size-'])]:size-4",
-        'icon-lg': 'size-12',
+        default: 'h-(--commande) px-4.5 has-[>svg]:px-4',
+        sm: "h-[calc(var(--commande)_-_--spacing(1))] gap-1.5 rounded-md px-3.5 has-[>svg]:px-3 [&_svg:not([class*='size-'])]:size-4",
+        lg: 'h-11 px-6 text-base has-[>svg]:px-5',
+        icon: 'size-(--commande)',
+        'icon-sm': "size-[calc(var(--commande)_-_--spacing(1))] rounded-md [&_svg:not([class*='size-'])]:size-4",
+        'icon-lg': 'size-11',
       },
     },
     defaultVariants: {

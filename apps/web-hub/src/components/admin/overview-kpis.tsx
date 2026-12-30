@@ -71,7 +71,7 @@ export function DevicesCell({ fleet, devices }: { fleet: HubOverviewData["fleet"
       label="Postes vus en 24 heures"
       value={formatNumber(activeLast24h)}
       unit={`sur ${formatNumber(totalDevices)}`}
-      visual={<Meter share={totalDevices > 0 ? (activeLast24h / totalDevices) * 100 : 0} tone="violet" className="my-[13px] h-2 bg-violet-soft" />}
+      visual={<Meter share={totalDevices > 0 ? (activeLast24h / totalDevices) * 100 : 0} tone="violet" className="my-3.25 h-2 bg-violet-soft" />}
       note={devices[0] ? `Dernier signal ${devices[0].seen}` : "Aucun poste relié"}
       detail={
         <>

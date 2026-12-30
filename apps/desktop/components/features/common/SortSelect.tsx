@@ -83,7 +83,7 @@ export function SortSelect({
         className={cn(TOOLBAR_SELECT_CLASS, "[&>svg]:hidden", className)}
       >
         <div className={FILTER_VALUE_CLASS}>
-          <ArrowDownWideNarrow className="size-[18px] shrink-0 text-current" />
+          <ArrowDownWideNarrow className="size-4.5 shrink-0 text-current" />
           <SelectValue placeholder="Trier" />
         </div>
       </SelectTrigger>

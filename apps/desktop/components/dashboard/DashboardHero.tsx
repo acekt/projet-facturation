@@ -22,11 +22,11 @@ export function DashboardHero({
   return (
     <div className="flex flex-wrap items-end justify-between gap-5">
       <div className="min-w-0 flex-[1_1_460px]">
-        <h1 className="text-[clamp(1.875rem,7cqi,2.625rem)] leading-[1.08] font-bold tracking-[-0.032em]">
+        <h1 className="text-[clamp(1.6875rem,6.3cqi,2.25rem)] leading-[1.08] font-bold tracking-[-0.032em]">
           {name ? `${greeting}, ${name}` : greeting}
         </h1>
         {/* Largeur bornée : au-delà, la phrase passerait sur les lumières de la photo, hors du voile sombre. */}
-        <p className="max-w-[25em] pt-2.5 text-[19px] leading-[1.42] text-pretty text-[#dfe8ff]">
+        <p className="max-w-[25em] pt-2.5 text-lg leading-[1.42] text-pretty text-[#dfe8ff]">
           {message.sentence}
           {message.amount !== undefined && (
             <>

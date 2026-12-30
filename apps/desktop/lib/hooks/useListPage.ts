@@ -13,7 +13,7 @@ const CARDS_PER_PAGE = 9
  * et le tri : quand il change, la liste revient à sa première page. `ready` : faux tant qu'une recherche est en attente.
  */
 export function useListPage<T extends { id: string }>(items: T[], view: "table" | "horizontal" | "block", resetKey: string, ready = true) {
-  const [bodyRef, fittingRows] = useFittingRows({ row: 62, head: 54, fallback: CARDS_PER_PAGE })
+  const [bodyRef, fittingRows] = useFittingRows({ row: 50, head: 48, fallback: CARDS_PER_PAGE })
   const perPage = view === "table" ? fittingRows : CARDS_PER_PAGE
   const [page, setPage] = React.useState(1)
   /** Élément choisi ; sans choix, le premier de la page. */

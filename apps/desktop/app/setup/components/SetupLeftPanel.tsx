@@ -18,8 +18,8 @@ type Wizard = ReturnType<typeof useSetupWizard>;
 export function SetupLeftPanel({ wizard }: { wizard: Wizard }) {
   return (
     <>
-      <BrandLogo className="gap-3.5 text-[32px]" markClassName="size-[46px]" seal="#14308f" />
-      <p className="mt-[clamp(18px,5vh,56px)] text-[clamp(34px,3.4vw,58px)] leading-[1.05] font-bold tracking-[-0.04em] text-balance">
+      <BrandLogo className="gap-3.5 text-4xl" markClassName="size-11.5" seal="#14308f" />
+      <p className="mt-[clamp(16px,4.5vh,50px)] text-[clamp(30px,3.1vw,52px)] leading-[1.05] font-bold tracking-[-0.04em] text-balance">
         Préparez votre espace
       </p>
       <p className="mt-3 max-w-[27em] text-lg text-pretty text-[#dce6ff]">
@@ -46,7 +46,7 @@ function SamplePaper({ wizard }: { wizard: Wizard }) {
       data={sample}
       type="facture"
       settings={settings}
-      className="mt-7 animate-in [--feuille:.46] duration-900 ease-out fade-in-0 slide-in-from-bottom-10 motion-reduce:animate-none min-[80rem]:[--feuille:.66] min-[90rem]:[--feuille:.78] min-[110rem]:ml-14 min-[110rem]:[--feuille:.92]"
+      className="mt-7 animate-in [--feuille:.41] duration-900 ease-out fade-in-0 slide-in-from-bottom-10 motion-reduce:animate-none min-[72rem]:[--feuille:.59] min-[81rem]:[--feuille:.7] min-[99rem]:ml-14 min-[99rem]:[--feuille:.83]"
     />
   );
 }
@@ -62,16 +62,16 @@ function AccessBadge({ wizard }: { wizard: Wizard }) {
   return (
     <div
       aria-hidden="true"
-      className="relative mt-20 ml-2 w-[clamp(290px,27vw,420px)] origin-top -rotate-3 animate-in duration-700 ease-out fade-in-0 slide-in-from-top-8 spin-in-[4deg] motion-reduce:animate-none min-[80rem]:ml-12 min-[110rem]:ml-32 [@media(max-height:779px)]:mt-14 [@media(max-height:779px)]:scale-[.84]"
+      className="relative mt-20 ml-2 w-[clamp(--spacing(72.5),24vw,--spacing(105))] origin-top -rotate-3 animate-in duration-700 ease-out fade-in-0 slide-in-from-top-8 spin-in-[4deg] motion-reduce:animate-none min-[72rem]:ml-12 min-[99rem]:ml-32 [@media(max-height:699px)]:mt-14 [@media(max-height:699px)]:scale-[.84]"
     >
-      <span className="absolute -top-10 left-1/2 z-10 h-[66px] w-[38px] -translate-x-1/2 rounded-[10px] bg-linear-to-b from-[#eef2fb] to-[#8b9cc4] shadow-[inset_0_2px_0_rgba(255,255,255,.8),0_10px_14px_-6px_rgba(3,10,40,.6)]" />
-      <div className="overflow-hidden rounded-[30px] bg-white text-[#0b1a42] shadow-[0_2px_4px_rgba(3,10,40,.25),0_44px_60px_-20px_rgba(3,10,40,.85)]">
-        <div className="relative h-[154px] bg-[linear-gradient(165deg,#3a70ff,#1246e0)] px-8 pt-[54px] text-center text-white">
-          <span className="absolute top-5 left-1/2 h-3 w-[74px] -translate-x-1/2 rounded-full bg-[#081c6c]" />
+      <span className="absolute -top-10 left-1/2 z-10 h-16.5 w-9.5 -translate-x-1/2 rounded-md bg-linear-to-b from-[#eef2fb] to-[#8b9cc4] shadow-[inset_0_2px_0_rgba(255,255,255,.8),0_10px_14px_-6px_rgba(3,10,40,.6)]" />
+      <div className="overflow-hidden rounded-4xl bg-white text-[#0b1a42] shadow-[0_2px_4px_rgba(3,10,40,.25),0_44px_60px_-20px_rgba(3,10,40,.85)]">
+        <div className="relative h-38.5 bg-[linear-gradient(165deg,#3a70ff,#1246e0)] px-8 pt-13.5 text-center text-white">
+          <span className="absolute top-5 left-1/2 h-3 w-18.5 -translate-x-1/2 rounded-full bg-[#081c6c]" />
           <p className="truncate text-lg font-bold">{companyName.trim() || 'Votre entreprise'}</p>
         </div>
         <div className="px-8 pb-8 text-center">
-          <span className="relative mx-auto -mt-[50px] flex size-[104px] items-center justify-center rounded-full bg-[#e6edff] text-[38px] font-bold text-[#1450f5] ring-[7px] ring-white">
+          <span className="relative mx-auto -mt-12.5 flex size-26 items-center justify-center rounded-full bg-[#e6edff] text-4xl font-bold text-[#1450f5] ring-[7px] ring-white">
             {name.trim() ? initialsOf(name) : <UserRound className="size-12" />}
           </span>
           <p className="truncate pt-4 text-2xl font-bold tracking-[-0.02em]">{name.trim() || 'Votre nom'}</p>
@@ -91,7 +91,7 @@ function AccessBadge({ wizard }: { wizard: Wizard }) {
         </div>
       </div>
       {isReady && (
-        <span className="absolute -right-9 -bottom-12 flex size-[84px] animate-in items-center justify-center rounded-full bg-[radial-gradient(circle_at_34%_26%,#5ff0de,#12c2b0_52%,#0a9384)] text-white shadow-[inset_0_-6px_12px_rgba(4,70,62,.45),inset_0_3px_4px_rgba(255,255,255,.6),0_22px_26px_-10px_rgba(3,10,40,.75)] duration-300 ease-out zoom-in-50 fade-in-0 motion-reduce:animate-none">
+        <span className="absolute -right-9 -bottom-12 flex size-21 animate-in items-center justify-center rounded-full bg-[radial-gradient(circle_at_34%_26%,#5ff0de,#12c2b0_52%,#0a9384)] text-white shadow-[inset_0_-6px_12px_rgba(4,70,62,.45),inset_0_3px_4px_rgba(255,255,255,.6),0_22px_26px_-10px_rgba(3,10,40,.75)] duration-300 ease-out zoom-in-50 fade-in-0 motion-reduce:animate-none">
           <Check className="size-11" strokeWidth={3.6} />
         </span>
       )}

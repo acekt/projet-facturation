@@ -55,28 +55,28 @@ export function CompanyCard({
           type="button"
           aria-label={`${name}${summary ? `, ${summary.toLowerCase()}` : ""}`}
           className={cn(
-            "relative flex shrink-0 items-center gap-[11px] rounded-xl bg-[rgba(8,20,58,.62)] text-left text-white shadow-[inset_0_0_0_1px_rgba(191,205,242,.16)] transition-colors hover:bg-[rgba(20,38,98,.72)] focus-visible:outline-3 focus-visible:outline-ring",
+            "relative flex shrink-0 items-center gap-2.75 rounded-xl bg-[rgba(8,20,58,.62)] text-left text-white shadow-[inset_0_0_0_1px_rgba(191,205,242,.16)] transition-colors hover:bg-[rgba(20,38,98,.72)] focus-visible:outline-3 focus-visible:outline-ring",
             collapsed ? "justify-center p-2" : "p-2.5"
           )}
         >
-          <span className="relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-white text-[#103fc6]">
+          <span className="relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-white text-[#103fc6]">
             {logo ? (
               <img src={logo} alt="" className="size-full object-contain p-0.5" onError={() => setBrokenLogo(logo)} />
             ) : (
-              <Building2 className="size-[19px]" aria-hidden="true" />
+              <Building2 className="size-4.75" aria-hidden="true" />
             )}
           </span>
           {!collapsed && (
             <span className="min-w-0 flex-1 leading-[1.3]">
-              <span className="block truncate text-[14px] font-semibold">{name}</span>
-              <span className={cn("block truncate text-[12.5px]", needsAttention ? "font-semibold text-[#ffce7a]" : "text-[#b7c6ee]")}>
+              <span className="block truncate text-sm font-semibold">{name}</span>
+              <span className={cn("block truncate text-xs", needsAttention ? "font-semibold text-[#ffce7a]" : "text-[#b7c6ee]")}>
                 {summary || " "}
               </span>
             </span>
           )}
         </button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" aria-label="Entreprise et licence" className="w-[300px]">
+      <PopoverContent side="top" align="start" aria-label="Entreprise et licence" className="w-75">
         <PopoverHeading title={name} hint={license?.message ?? undefined} />
         {license && (
           <>

@@ -241,10 +241,10 @@ export function QuoteViews({
           <DataTableHead>
             <DataTableRow>
               <DataTableHeaderCell>Client</DataTableHeaderCell>
-              <DataTableHeaderCell className="@max-[619px]/tableau:hidden">Établi le</DataTableHeaderCell>
+              <DataTableHeaderCell className="@max-[559px]/tableau:hidden">Établi le</DataTableHeaderCell>
               <DataTableHeaderCell>État</DataTableHeaderCell>
               <DataTableHeaderCell align="right">Montant TTC</DataTableHeaderCell>
-              <DataTableHeaderCell className="w-px @min-[940px]/liste:hidden"><span className="sr-only">Actions</span></DataTableHeaderCell>
+              <DataTableHeaderCell className="w-px @min-[850px]/liste:hidden"><span className="sr-only">Actions</span></DataTableHeaderCell>
             </DataTableRow>
           </DataTableHead>
           <DataTableBody onKeyDown={moveBetweenRows}>
@@ -259,19 +259,19 @@ export function QuoteViews({
                     subtitle={
                       <>
                         {displayDocumentNumber(quote.number)}
-                        <span className="@min-[620px]/tableau:hidden">, {day}</span>
-                        {quote.subject && <span className="@max-[899px]/tableau:hidden">, {quote.subject}</span>}
+                        <span className="@min-[560px]/tableau:hidden">, {day}</span>
+                        {quote.subject && <span className="@max-[809px]/tableau:hidden">, {quote.subject}</span>}
                       </>
                     }
                     selected={quote.id === selectedId}
                     onOpen={() => open(quote)}
                   />
-                  <DateCell className="@max-[619px]/tableau:hidden">{day}</DateCell>
-                  <DataTableCell className="py-2 whitespace-nowrap">
+                  <DateCell className="@max-[559px]/tableau:hidden">{day}</DateCell>
+                  <DataTableCell className="py-0.5 whitespace-nowrap">
                     <QuoteStatusBadge quote={quote} showValidity />
                   </DataTableCell>
                   <AmountCell data-end="">{formatNumberOnly(quote.total)}</AmountCell>
-                  <ActionsCell className="@min-[940px]/liste:hidden">{actionsOf(quote)}</ActionsCell>
+                  <ActionsCell className="@min-[850px]/liste:hidden">{actionsOf(quote)}</ActionsCell>
                 </DataTableRow>
               );
             })}

@@ -40,7 +40,7 @@ export const PreviewPanel = React.forwardRef<HTMLElement, PreviewPanelProps>(fun
     <section
       ref={ref}
       aria-label={label}
-      className="panel hidden w-[324px] shrink-0 flex-col overflow-hidden [--feuille:.35] @min-[940px]/liste:flex @min-[1090px]/liste:w-[372px] @min-[1090px]/liste:[--feuille:.41]"
+      className="panel hidden w-81 shrink-0 flex-col overflow-hidden [--feuille:.315] @min-[850px]/liste:flex @min-[980px]/liste:w-93 @min-[980px]/liste:[--feuille:.369]"
     >
       <div
         className={cn(
@@ -53,14 +53,14 @@ export const PreviewPanel = React.forwardRef<HTMLElement, PreviewPanelProps>(fun
       <div className="flex shrink-0 flex-col px-5 pt-4 pb-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="truncate text-lg font-bold tracking-[-0.015em]" title={title}>
+            <h2 className="line-clamp-2 text-lg leading-snug font-bold tracking-[-0.015em] break-words" title={title}>
               {title}
             </h2>
             <p className="truncate text-sm text-muted-foreground tabular-nums">{subtitle}</p>
           </div>
           {amount !== undefined && (
             <div className="shrink-0 text-right whitespace-nowrap">
-              <p className="text-[22px] leading-[1.2] font-bold tracking-[-0.03em] tabular-nums">{amount}</p>
+              <p className="text-2xl leading-[1.2] font-bold tracking-[-0.03em] tabular-nums">{amount}</p>
               <p className="text-xs text-muted-foreground">{amountLabel}</p>
             </div>
           )}
@@ -68,7 +68,7 @@ export const PreviewPanel = React.forwardRef<HTMLElement, PreviewPanelProps>(fun
         {children}
         {note && NoteIcon && (
           <div className={cn("mt-3.5 flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium", TONE_SOFT[note.tone])}>
-            <NoteIcon aria-hidden="true" className="size-[18px] shrink-0" />
+            <NoteIcon aria-hidden="true" className="size-4.5 shrink-0" />
             <p className="min-w-0 text-pretty">{note.text}</p>
           </div>
         )}
