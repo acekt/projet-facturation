@@ -3,8 +3,8 @@
  * Il chargeait Tailwind CDN v3 : classes v4 ignorées (logo pleine page, bas de facture rogné) et,
  * hors ligne, PDF sans style. Il doit porter les styles de l'application, sans ressource Internet.
  */
-import { describe, it, expect, afterEach } from 'vitest';
-import { buildPrintHtml, collectDocumentCss } from '@/lib/electron-print';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { buildPrintHtml, collectDocumentCss, exportElementToPdfBase64, printElement } from '@/lib/electron-print';
 
 afterEach(() => {
   document.head.querySelectorAll('style[data-test]').forEach((s) => s.remove());
@@ -40,5 +40,31 @@ describe('buildPrintHtml', () => {
     style.textContent = '.x::after { content: "</style>"; }';
     document.head.appendChild(style);
     expect(collectDocumentCss()).not.toContain('</style');
+  });
+});
+
+/** Bouton « Imprimer » de l'aperçu (30/12) : la feuille partait avec son conteneur masqué, et sortait blanche. */
+describe('feuille envoyée à l’imprimante et au PDF', () => {
+  const body = (html: string) => new DOMParser().parseFromString(html, 'text/html').body;
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+    delete (window as { electron?: unknown }).electron;
+  });
+
+  it('part sans le conteneur masqué à l’écran', async () => {
+    document.body.innerHTML =
+      '<div id="clone" class="hidden" aria-hidden="true"><style>.doc-a4 { color: black }</style><div class="doc-a4">Facture FAC-001</div></div>';
+    const printDocument = vi.fn().mockResolvedValue({ success: true });
+    const renderPdfBuffer = vi.fn().mockResolvedValue({ success: true, pdfBase64: 'JVBERi0=' });
+    (window as { electron?: unknown }).electron = { printDocument, renderPdfBuffer };
+
+    await printElement('clone');
+    await exportElementToPdfBase64('clone');
+
+    for (const html of [printDocument.mock.calls[0][0], renderPdfBuffer.mock.calls[0][0]] as string[]) {
+      expect(body(html).querySelector('.doc-a4')?.textContent).toBe('Facture FAC-001');
+      expect(body(html).querySelector('.hidden, [aria-hidden]')).toBeNull();
+    }
   });
 });

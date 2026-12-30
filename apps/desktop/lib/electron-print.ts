@@ -227,11 +227,14 @@ async function prepareElementImagesForPrint(element: HTMLElement): Promise<void>
 }
 
 /**
- * Capture le HTML d'un élément du DOM et l'envoie au Main Process via IPC
- * pour impression via la boîte de dialogue d'impression native.
- *
- * @param elementId - ID de l'élément <DocumentA4 /> caché à capturer
+ * HTML de la feuille A4 seule. Son conteneur est masqué à l'écran : envoyé avec elle, il le resterait aussi sur le
+ * papier, et l'imprimante sortait une feuille blanche.
  */
+function sheetMarkup(element: HTMLElement): string {
+  const sheet = element.matches('.doc-a4') ? element : element.querySelector('.doc-a4')
+  return (sheet ?? element).outerHTML
+}
+
 /**
  * Capture le HTML d'un élément du DOM et l'envoie au Main Process via IPC
  * pour impression via la boîte de dialogue d'impression native.
@@ -258,7 +261,7 @@ export async function printElement(elementId: string): Promise<void> {
   }
 
   await prepareElementImagesForPrint(element);
-  const htmlDoc = buildPrintHtml(element.outerHTML, /* includePrintScript */ true);
+  const htmlDoc = buildPrintHtml(sheetMarkup(element), /* includePrintScript */ true);
 
   // Envoi asynchrone au Main Process via IPC
   try {
@@ -291,7 +294,7 @@ export async function exportElementToPdfBase64(
   }
 
   await prepareElementImagesForPrint(element);
-  const htmlDoc = buildPrintHtml(element.outerHTML, false);
+  const htmlDoc = buildPrintHtml(sheetMarkup(element), false);
 
   if (typeof window !== "undefined" && window.electron?.renderPdfBuffer) {
     const res = await window.electron.renderPdfBuffer(htmlDoc, defaultFilename);
@@ -345,7 +348,7 @@ export async function exportElementToPdfDialog(
   }
 
   await prepareElementImagesForPrint(element);
-  const htmlDoc = buildPrintHtml(element.outerHTML, false);
+  const htmlDoc = buildPrintHtml(sheetMarkup(element), false);
 
   if (typeof window !== "undefined" && window.electron?.exportPDF) {
     return await window.electron.exportPDF(htmlDoc, defaultFilename);
