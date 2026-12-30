@@ -37,9 +37,11 @@ function isValidUuid(id: unknown): boolean {
 /**
  * Crée une sauvegarde horodatée sécurisée de la base SQLite avant migration.
  */
-function createTimestampedBackup(dbPath: string): string | null {
+function createTimestampedBackup(db: Database.Database, dbPath: string): string | null {
   try {
     if (!fs.existsSync(dbPath)) return null;
+    // Les dernières écritures sont encore dans le journal (WAL) : sans ce report, la copie du fichier ne les contenait pas.
+    db.pragma('wal_checkpoint(TRUNCATE)');
 
     const dir = path.dirname(dbPath);
     const ext = path.extname(dbPath);
@@ -220,7 +222,7 @@ export function migrateLegacyDatabase(
 
   // 3. Création du backup horodaté
   if (dbPath) {
-    const backup = createTimestampedBackup(dbPath);
+    const backup = createTimestampedBackup(db, dbPath);
     if (backup) {
       report.backupCreated = true;
       report.backupPath = backup;
