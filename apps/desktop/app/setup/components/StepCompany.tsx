@@ -7,12 +7,14 @@ import { SegmentedControl } from '@/components/features/common/SegmentedControl'
 import { fieldTab, useSetupWizard, type CompanyTab } from '../hooks/useSetupWizard';
 import { StepFrame } from './StepFrame';
 import { StepIdentity } from './StepIdentity';
+import { StepModel } from './StepModel';
 import { StepBilling } from './StepBilling';
 import { StepBank } from './StepBank';
 import { StepSecurity } from './StepSecurity';
 
 const TABS: ReadonlyArray<{ id: CompanyTab; label: string }> = [
   { id: 'identity', label: 'Identité' },
+  { id: 'model', label: 'Modèle' },
   { id: 'billing', label: 'Facturation' },
   { id: 'bank', label: 'Banque' },
   { id: 'security', label: 'Sécurité' },
@@ -31,7 +33,7 @@ export function StepCompany({ wizard }: { wizard: ReturnType<typeof useSetupWiza
       nav={
         <SegmentedControl
           label="Informations de l'entreprise"
-          className="grid grid-cols-4"
+          className="*:flex-auto"
           value={companyTab}
           onChange={setCompanyTab}
           options={TABS.map(({ id, label }) => ({
@@ -57,6 +59,7 @@ export function StepCompany({ wizard }: { wizard: ReturnType<typeof useSetupWiza
       }
     >
       {companyTab === 'identity' && <StepIdentity wizard={wizard} />}
+      {companyTab === 'model' && <StepModel wizard={wizard} />}
       {companyTab === 'billing' && <StepBilling wizard={wizard} />}
       {companyTab === 'bank' && <StepBank wizard={wizard} />}
       {companyTab === 'security' && <StepSecurity wizard={wizard} />}

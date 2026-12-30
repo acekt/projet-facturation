@@ -10,7 +10,10 @@ import type {
 import { A4Header, type DocumentType } from "@/components/features/document-a4/A4Header";
 import { A4FiscalSummary } from "@/components/features/document-a4/A4FiscalSummary";
 import { A4Footer } from "@/components/features/document-a4/A4Footer";
+import { SHEET_MODELS } from "@/components/features/document-a4/models";
+import { chosenColor, documentModel, sheetPalette } from "@/lib/utils/document-model";
 import { buildPrintableView, type PrintableDocument } from "@/lib/utils/printable-document";
+import { buildSheetContent, formatSheetAmount as fmt } from "@/lib/utils/sheet-content";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -25,16 +28,73 @@ export interface DocumentA4Props {
   settings?: Settings;
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+// ─── Styles ───────────────────────────────────────────────────────────────────
 
-function fmt(n: number): string {
-  const safe = Number.isFinite(Number(n)) ? Number(n) : 0;
-  const formatted = new Intl.NumberFormat("fr-FR", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(safe);
-  return formatted.replace(/\s/g, "\u00A0") + "\u00A0FCFA";
-}
+/** Communs à tous les modèles. L'impression et le PDF les relisent dans la page (`collectDocumentCss`). */
+const SHEET_CSS = `
+  .doc-a4 {
+    font-family: var(--a4-font, 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif) !important;
+    background: #ffffff !important;
+    color: var(--color-brand-secondary) !important;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .doc-a4 table { border-collapse: collapse; }
+
+  .doc-a4 .tbl-head tr {
+    background-color: var(--color-brand-primary) !important;
+  }
+  .doc-a4 .tbl-head th {
+    color: #ffffff !important;
+  }
+  .doc-a4 .net-box {
+    background-color: var(--color-brand-primary) !important;
+  }
+  .doc-a4 .net-box * {
+    color: #ffffff !important;
+  }
+
+  @page { size: A4 portrait; margin: 0; }
+
+  @media print {
+    html, body {
+      background: white !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      height: auto !important;
+      overflow: visible !important;
+    }
+    body * { visibility: hidden; }
+    .doc-a4, .doc-a4 * { visibility: visible; }
+    .doc-a4 {
+      position: relative !important;
+      left: 0 !important;
+      top: 0 !important;
+      width: 210mm !important;
+      min-height: 296mm !important;
+      max-height: none !important;
+      height: auto !important;
+      padding: 12mm 14mm !important;
+      -webkit-box-decoration-break: clone;
+      box-decoration-break: clone;
+      margin: 0 auto !important;
+      box-shadow: none !important;
+      overflow: visible !important;
+    }
+    .doc-a4 thead {
+      display: table-header-group !important;
+    }
+    .doc-a4 tr, .doc-a4 .closing-block {
+      break-inside: avoid !important;
+      page-break-inside: avoid !important;
+    }
+    .no-print, nav, aside, button, header,
+    .sidebar, .topbar, [data-sidebar] { display: none !important; }
+  }
+`;
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -49,75 +109,48 @@ export function DocumentA4({ data, type, thumbnail = false, settings }: Document
     () => buildPrintableView(data as PrintableDocument, type, { settings: s, clients, invoices, creditNotes }),
     [data, type, s, clients, invoices, creditNotes]
   );
+
+  // Modèle et couleur de l'entreprise (ADR-0110). Sans choix, la suite dessine la feuille d'origine, au pixel près.
+  const model = documentModel(s?.documentModel);
+  const color = chosenColor(s?.documentColor) ?? model.color;
+  const palette = React.useMemo(() => sheetPalette(color), [color]);
+  const drawn = SHEET_MODELS[model.id];
+  if (drawn) {
+    return (
+      <>
+        <style>{SHEET_CSS}</style>
+        <div
+          id={thumbnail ? undefined : "printable-a4-document"}
+          className="doc-a4 a4-page relative mx-auto box-border flex min-h-[296mm] w-[210mm] min-w-[210mm] flex-col bg-white px-[14mm] py-[12mm] lining-nums tabular-nums shadow-xl print:m-0 print:shadow-none"
+          style={{
+            "--a4-font": drawn.font,
+            "--a4-fill": palette.fill,
+            "--a4-on-fill": palette.onFill,
+            "--a4-ink": palette.ink,
+            "--a4-soft": palette.soft,
+            "--a4-line": palette.line,
+            "--a4-muted": "#545e72",
+            "--color-brand-secondary": "#1c2433",
+          } as React.CSSProperties}
+        >
+          <drawn.Layout sheet={buildSheetContent(data as PrintableDocument, type, view, s)} />
+        </div>
+      </>
+    );
+  }
+
   const { client } = view;
   const safeItems = Array.isArray(data?.items) ? data.items : [];
+  const tint = color === model.color ? undefined : {
+    "--color-brand-primary": palette.ink,
+    "--color-brand-secondary": palette.ink,
+    "--color-brand-accent": palette.ink,
+    "--a4-line": palette.line,
+  } as React.CSSProperties;
 
   return (
     <>
-      <style>{`
-        .doc-a4 {
-          font-family: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif !important;
-          background: #ffffff !important;
-          color: var(--color-brand-secondary) !important;
-          -webkit-font-smoothing: antialiased;
-          -moz-osx-font-smoothing: grayscale;
-          text-rendering: optimizeLegibility;
-          -webkit-print-color-adjust: exact;
-          print-color-adjust: exact;
-        }
-        .doc-a4 table { border-collapse: collapse; }
-
-        .doc-a4 .tbl-head tr {
-          background-color: var(--color-brand-primary) !important;
-        }
-        .doc-a4 .tbl-head th {
-          color: #ffffff !important;
-        }
-        .doc-a4 .net-box {
-          background-color: var(--color-brand-primary) !important;
-        }
-        .doc-a4 .net-box * {
-          color: #ffffff !important;
-        }
-
-        @page { size: A4 portrait; margin: 0; }
-
-        @media print {
-          html, body {
-            background: white !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            height: auto !important;
-            overflow: visible !important;
-          }
-          body * { visibility: hidden; }
-          .doc-a4, .doc-a4 * { visibility: visible; }
-          .doc-a4 {
-            position: relative !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 210mm !important;
-            min-height: 296mm !important;
-            max-height: none !important;
-            height: auto !important;
-            padding: 12mm 14mm !important;
-            -webkit-box-decoration-break: clone;
-            box-decoration-break: clone;
-            margin: 0 auto !important;
-            box-shadow: none !important;
-            overflow: visible !important;
-          }
-          .doc-a4 thead {
-            display: table-header-group !important;
-          }
-          .doc-a4 tr, .doc-a4 .closing-block {
-            break-inside: avoid !important;
-            page-break-inside: avoid !important;
-          }
-          .no-print, nav, aside, button, header,
-          .sidebar, .topbar, [data-sidebar] { display: none !important; }
-        }
-      `}</style>
+      <style>{SHEET_CSS}</style>
 
       {/* ── Feuille A4 : une page, ou plusieurs si les lignes ne tiennent pas ── */}
       <div
@@ -137,6 +170,7 @@ export function DocumentA4({ data, type, thumbnail = false, settings }: Document
           minHeight: "296mm",
           color: "var(--color-brand-secondary)",
           background: "#ffffff",
+          ...tint,
         }}
       >
         <div className="flex-1 flex flex-col">

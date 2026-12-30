@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { useStore } from '@/lib/store';
+import { useStore, type Settings } from '@/lib/store';
 import { setupApp } from '@/app/actions/setup.actions';
 import {
   DEFAULT_COMPANY_CODE,
@@ -28,7 +28,7 @@ import { normalizeText } from '@/lib/utils/text';
 
 export { isValidGabonNif, isValidGabonRccm, isValidIban };
 
-export type CompanyTab = 'identity' | 'billing' | 'bank' | 'security';
+export type CompanyTab = 'identity' | 'model' | 'billing' | 'bank' | 'security';
 export type SetupErrors = Record<string, string>;
 
 /** Onglet où se corrige chaque champ de l'entreprise ; les autres champs appartiennent à l'étape Administrateur. */
@@ -41,6 +41,8 @@ const FIELD_TAB: Record<string, CompanyTab> = {
   companyPhone: 'identity',
   companyEmail: 'identity',
   logo: 'identity',
+  documentModel: 'model',
+  documentColor: 'model',
   companyCode: 'billing',
   tvaRate: 'billing',
   cssRate: 'billing',
@@ -56,7 +58,7 @@ const FIELD_TAB: Record<string, CompanyTab> = {
 
 export const fieldTab = (field: string): CompanyTab | undefined => FIELD_TAB[field];
 
-const TAB_ORDER: CompanyTab[] = ['identity', 'billing', 'bank', 'security'];
+const TAB_ORDER: CompanyTab[] = ['identity', 'model', 'billing', 'bank', 'security'];
 
 const INVOICE_PREFIX = 'FAC';
 const QUOTE_PREFIX = 'DEV';
@@ -72,6 +74,9 @@ interface CompanyFields {
   companyPhone: string;
   companyEmail: string;
   logo: string | null;
+  /** `null` : jamais choisi, donc la feuille d'origine. */
+  documentModel: string | null;
+  documentColor: string | null;
   companyCode: string;
   tvaRate: number;
   cssRate: number;
@@ -101,6 +106,8 @@ export function companyDraft(fields: CompanyFields) {
     companyPhone: optional(fields.companyPhone),
     companyEmail: optional(fields.companyEmail),
     logo: fields.logo || null,
+    documentModel: fields.documentModel,
+    documentColor: fields.documentColor,
     companyCode: fields.companyCode.trim().toUpperCase() || DEFAULT_COMPANY_CODE,
     invoicePrefix: INVOICE_PREFIX,
     quotePrefix: QUOTE_PREFIX,
@@ -116,6 +123,18 @@ export function companyDraft(fields: CompanyFields) {
     iban: optional(fields.iban),
     sessionTimeout: fields.sessionTimeout,
   };
+}
+
+/** Les réglages que donnera cette saisie, pour les documents d'exemple. */
+export function draftSettings(fields: CompanyFields): Settings {
+  const company = companyDraft(fields);
+  return {
+    id: 1,
+    ...company,
+    companyName: company.companyName || 'Votre entreprise',
+    phone: company.companyPhone,
+    email: company.companyEmail,
+  } as Settings;
 }
 
 export function useSetupWizard() {
@@ -164,7 +183,11 @@ export function useSetupWizard() {
   const [companyEmail, setCompanyEmail] = React.useState('');
   const [logo, setLogo] = React.useState<string | null>(null);
 
-  // 2. Facturation & Fiscalité
+  // 2. Modèle de document
+  const [documentModel, setDocumentModel] = React.useState<string | null>(null);
+  const [documentColor, setDocumentColor] = React.useState<string | null>(null);
+
+  // 3. Facturation & Fiscalité
   const [companyCode, setCompanyCode] = React.useState('');
   const [isCodeCustom, setIsCodeCustom] = React.useState(false);
   const [tvaRate, setTvaRate] = React.useState<number>(18.0);
@@ -175,7 +198,7 @@ export function useSetupWizard() {
   const [paymentDelay, setPaymentDelay] = React.useState<string>('À 30 jours');
   const [mentionsLegales, setMentionsLegales] = React.useState('');
 
-  // 3. Banque
+  // 4. Banque
   const [bankName, setBankName] = React.useState('');
   const [isCustomBank, setIsCustomBank] = React.useState(false);
   const [customBankValue, setCustomBankValue] = React.useState('');
@@ -185,10 +208,10 @@ export function useSetupWizard() {
   const [iban, setIban] = React.useState('');
   const [paymentMode, setPaymentMode] = React.useState<string>('Virement Bancaire');
 
-  // 4. Sécurité
+  // 5. Sécurité
   const [sessionTimeout, setSessionTimeout] = React.useState<number>(60);
 
-  // 5. Administrateur
+  // 6. Administrateur
   const [name, setName] = React.useState('');
   const [username, setUsername] = React.useState('admin');
   const [isUsernameCustom, setIsUsernameCustom] = React.useState(false);
@@ -335,6 +358,8 @@ export function useSetupWizard() {
           companyPhone,
           companyEmail,
           logo,
+          documentModel,
+          documentColor,
           companyCode,
           tvaRate,
           cssRate,
@@ -410,6 +435,10 @@ export function useSetupWizard() {
     setCompanyEmail,
     logo,
     setLogo,
+    documentModel,
+    setDocumentModel,
+    documentColor,
+    setDocumentColor,
     companyCode,
     setCompanyCode,
     isCodeCustom,

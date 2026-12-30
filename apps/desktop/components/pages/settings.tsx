@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { Building2, CircleArrowUp, Hash, Landmark, Lock, ShieldCheck } from "lucide-react"
+import { Building2, CircleArrowUp, Hash, Landmark, Lock, Palette, ShieldCheck } from "lucide-react"
 import { toast } from "sonner"
 import { useShallow } from "zustand/react/shallow"
 import { Tabs, TabsContent } from "@workspace/ui/components/tabs"
@@ -18,7 +18,8 @@ import { BankSettingsTab } from "@/components/features/settings/BankSettingsTab"
 import { BillingSettingsTab } from "@/components/features/settings/BillingSettingsTab"
 import { CloudSyncSettingsCard } from "@/components/features/settings/CloudSyncSettingsCard"
 import { CompanySettingsTab } from "@/components/features/settings/CompanySettingsTab"
-import { cleanPrefix, previewDocumentNumber, type NextNumbers } from "@/components/features/settings/NumberingPreview"
+import { DocumentModelTab } from "@/components/features/settings/DocumentModelTab"
+import { previewDocumentNumbers, type NextNumbers } from "@/components/features/settings/NumberingPreview"
 import { ProtectionPanel } from "@/components/features/settings/ProtectionPanel"
 import { SampleDocument } from "@/components/features/settings/SampleDocument"
 import { SaveBar } from "@/components/features/settings/SaveBar"
@@ -35,16 +36,18 @@ import { useCloudState } from "@/lib/hooks/useCloudState"
 import { Permissions } from "@/lib/permissions"
 import { useStore, type Settings } from "@/lib/store"
 import { describeActionError } from "@/lib/utils/action-error"
+import { chosenColor, documentLookLabel, documentModel } from "@/lib/utils/document-model"
 import { describeProtection, protectionHeadline } from "@/lib/utils/protection"
 import { isUserActive } from "@/lib/utils/user-activity"
 
-const SECTIONS = ["company", "billing", "bank", "security", "system"] as const
+const SECTIONS = ["company", "model", "billing", "bank", "security", "system"] as const
 type SettingsSection = (typeof SECTIONS)[number]
 const isSection = (value: string): value is SettingsSection => (SECTIONS as readonly string[]).includes(value)
 
 /** Rubrique où se corrige chaque réglage : sert au point rouge et à l'ouverture de la rubrique en erreur. */
 const SECTION_FIELDS: ReadonlyArray<readonly [SettingsSection, ReadonlyArray<keyof Settings>]> = [
   ["company", ["companyName", "legalForm", "email", "phone", "nif", "rccm", "address", "logo"]],
+  ["model", ["documentModel", "documentColor"]],
   ["billing", ["tvaRate", "cssRate", "tpsRate", "companyCode", "quotePrefix", "invoicePrefix", "mentionsLegales"]],
   ["bank", ["bankName", "bankAgency", "accountNumber", "swiftCode", "iban"]],
   ["security", ["sessionTimeout"]],
@@ -66,11 +69,15 @@ function toFormData(settings: Settings): Settings {
   }
 }
 
-/** Un champ vidé et un champ jamais rempli (`null`) sont la même chose pour l'utilisateur. */
-const sameValue = (a: unknown, b: unknown) => (a ?? "") === (b ?? "")
+/** Un champ vidé et un champ jamais rempli (`null`) sont la même chose pour l'utilisateur ; un modèle jamais choisi est « Classique ». */
+function shownValue(data: Settings, key: keyof Settings): unknown {
+  if (key === "documentModel") return documentModel(data.documentModel).id
+  if (key === "documentColor") return chosenColor(data.documentColor)
+  return data[key] ?? ""
+}
 
 const changedFields = (data: Settings, baseline: Settings) =>
-  (Object.keys(data) as Array<keyof Settings>).filter((key) => !sameValue(data[key], baseline[key]))
+  (Object.keys(data) as Array<keyof Settings>).filter((key) => shownValue(data, key) !== shownValue(baseline, key))
 
 /** Rubrique qui défile ; la marge négative laisse la place aux ombres des cartes. */
 const sectionClassName =
@@ -186,7 +193,7 @@ export function SettingsPage() {
       </div>
       <SampleDocument
         settings={formData}
-        nextInvoice={nextNumbers?.invoice}
+        nextNumbers={nextNumbers}
         className="sticky top-0 hidden w-[264px] shrink-0 [--feuille:.28] @min-[660px]/section:flex @min-[800px]/section:w-[348px] @min-[800px]/section:[--feuille:.385]"
       />
     </div>
@@ -205,6 +212,7 @@ export function SettingsPage() {
         {/* Jusqu'au bas de la fenêtre : sans la marge négative, les cartes seraient coupées net au-dessus du bord. */}
         <div ref={contentRef} className="-mb-6 flex min-h-0 min-w-0 flex-1 flex-col">
           <TabsContent value="company" className={sectionClassName}>{withSample(<CompanySettingsTab {...tabProps} />)}</TabsContent>
+          <TabsContent value="model" className={sectionClassName}>{withSample(<DocumentModelTab {...tabProps} />)}</TabsContent>
           <TabsContent value="billing" className={sectionClassName}>{withSample(<BillingSettingsTab {...tabProps} nextNumbers={nextNumbers} />)}</TabsContent>
           <TabsContent value="bank" className={sectionClassName}>{withSample(<BankSettingsTab {...tabProps} />)}</TabsContent>
 
@@ -298,12 +306,13 @@ function useNavItems({
   const errorDot = (section: SettingsSection): SettingsNavItem["dot"] =>
     (SECTION_FIELDS.find(([id]) => id === section)?.[1] ?? []).some((field) => errors[field]?.length > 0) ? { tone: "corail", label: "Erreur à corriger" } : null
 
-  const nextInvoice = nextNumbers && previewDocumentNumber(cleanPrefix(formData.invoicePrefix, "FAC"), formData.companyCode, nextNumbers.invoice)
+  const nextInvoice = nextNumbers && previewDocumentNumbers(formData, nextNumbers).facture
   const state = protectionHeadline(protection.points, protection.checkedAt)
   const warned = protection.isKnown && state.warnings > 0
 
   return [
     { id: "company", label: "Entreprise", hint: "Nom, NIF, logo", icon: Building2, tone: "royal", dot: errorDot("company") },
+    { id: "model", label: "Modèle de document", hint: documentLookLabel(formData), icon: Palette, tone: "turquoise", dot: errorDot("model") },
     {
       id: "billing",
       label: "Factures et numéros",

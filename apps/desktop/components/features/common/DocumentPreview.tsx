@@ -9,18 +9,24 @@ import { cn } from "@/lib/utils"
 
 /**
  * La vraie feuille A4 en miniature, à l'échelle `--feuille`. Décrite ailleurs par du texte : ni clavier ni lecteur d'écran.
- * `memo` : à côté d'un formulaire, elle ne se redessine pas à chaque frappe.
+ * `memo` : à côté d'un formulaire, elle ne se redessine pas à chaque frappe. `flat` : posée à plat, dans une vignette.
  */
 export const DocumentSheet = React.memo(function DocumentSheet({
   data,
   type,
   settings,
+  flat = false,
   className,
-}: Pick<DocumentA4Props, "data" | "type" | "settings"> & { className?: string }) {
+}: Pick<DocumentA4Props, "data" | "type" | "settings"> & { flat?: boolean; className?: string }) {
   return (
     <div aria-hidden="true" inert className={cn("relative h-[calc(1118px*var(--feuille))] w-[calc(794px*var(--feuille))] shrink-0", className)}>
-      <div className="absolute inset-x-0 top-2.5 h-full rotate-[3.2deg] rounded-[4px] bg-[#dce7ff] opacity-50" />
-      <div className="relative h-full animate-in overflow-hidden rounded-[3px] bg-white shadow-[0_2px_4px_rgba(3,10,40,.25),0_30px_50px_-14px_rgba(3,10,40,.75)] duration-200 fade-in-0">
+      {!flat && <div className="absolute inset-x-0 top-2.5 h-full rotate-[3.2deg] rounded-[4px] bg-[#dce7ff] opacity-50" />}
+      <div
+        className={cn(
+          "relative h-full overflow-hidden bg-white",
+          !flat && "animate-in rounded-[3px] shadow-[0_2px_4px_rgba(3,10,40,.25),0_30px_50px_-14px_rgba(3,10,40,.75)] duration-200 fade-in-0"
+        )}
+      >
         <div className="absolute top-0 left-0 w-[794px] origin-top-left [transform:scale(var(--feuille))]">
           <DocumentA4 data={data} type={type} settings={settings} thumbnail />
         </div>

@@ -179,6 +179,15 @@ export const quoteSchema = z.object({
 // SETTINGS SCHEMA
 // ============================================================================
 
+/**
+ * Modèle et couleur de la feuille A4 (ADR-0110). Seule la forme est vérifiée : un poste plus récent a pu synchroniser un modèle
+ * que celui-ci ne connaît pas encore, et cela ne doit pas empêcher d'enregistrer un numéro de téléphone.
+ */
+const documentLookField = z.string({ invalid_type_error: "Format invalide" })
+  .regex(/^[#a-z0-9-]{1,40}$/i, "Choix non reconnu pour la feuille A4")
+  .nullable()
+  .optional();
+
 export const settingsSchema = z.object({
   companyName: z.string({ required_error: "Ce champ est requis", invalid_type_error: "Ce champ est requis" })
     .min(1, "Le nom de l'entreprise est requis")
@@ -221,6 +230,8 @@ export const settingsSchema = z.object({
     .max(2 * 1024 * 1024, "Le logo est trop volumineux (max 2 Mo encodé)")
     .nullable()
     .optional(),
+  documentModel: documentLookField,
+  documentColor: documentLookField,
   smtpHost: z.string({ invalid_type_error: "Format invalide" })
     .max(255, "L'hôte SMTP ne peut pas dépasser 255 caractères")
     .nullable()
@@ -534,6 +545,8 @@ export const companySetupSchema = z.object({
     z.string().email("Adresse e-mail de l'entreprise invalide").max(255)
   ]).optional().nullable(),
   logo: z.string().max(2 * 1024 * 1024, "Le logo est trop volumineux (max 2 Mo)").nullable().optional(),
+  documentModel: documentLookField,
+  documentColor: documentLookField,
 
   // Facturation & Fiscalité (Gabon CEMAC)
   companyCode: z.string().min(1, "Le code entreprise est requis").max(255).default("FAC"),

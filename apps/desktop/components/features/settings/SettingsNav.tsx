@@ -21,14 +21,14 @@ export function SettingsNav({ items }: { items: SettingsNavItem[] }) {
   return (
     <TabsList
       aria-label="Rubriques des paramètres"
-      className="h-auto w-full shrink-0 flex-wrap justify-start gap-2 rounded-none bg-transparent p-0 @min-[900px]/reglages:w-[262px] @min-[900px]/reglages:flex-col @min-[900px]/reglages:flex-nowrap @min-[900px]/reglages:gap-1.5 @min-[900px]/reglages:pt-1 @min-[1080px]/reglages:w-[276px]"
+      className="h-auto w-full shrink-0 flex-wrap justify-start gap-1 rounded-none bg-transparent p-0 @min-[900px]/reglages:w-[262px] @min-[900px]/reglages:flex-col @min-[900px]/reglages:flex-nowrap @min-[900px]/reglages:gap-1.5 @min-[900px]/reglages:pt-1 @min-[1080px]/reglages:w-[276px]"
     >
       {items.map(({ id, label, hint, icon: Icon, tone, dot }) => (
         <TabsTrigger
           key={id}
           value={id}
           className={cn(
-            "h-auto min-h-11 flex-none justify-start gap-2.5 rounded-xl px-3.5 py-1.5 text-left whitespace-normal text-foreground transition-[background-color,box-shadow]",
+            "h-auto min-h-11 flex-none justify-start gap-2.5 rounded-xl px-3 py-1.5 text-left whitespace-normal text-foreground transition-[background-color,box-shadow]",
             "hover:bg-card data-[state=active]:bg-card data-[state=active]:shadow-[inset_0_0_0_1.5px_var(--primary),0_10px_20px_-14px_rgba(9,24,66,.35)]",
             "@min-[900px]/reglages:min-h-[68px] @min-[900px]/reglages:w-full @min-[900px]/reglages:gap-3.5 @min-[900px]/reglages:rounded-[17px] @min-[900px]/reglages:py-3 @min-[900px]/reglages:pr-4 @min-[900px]/reglages:pl-3"
           )}

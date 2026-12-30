@@ -100,5 +100,7 @@ export const DEFAULT_SETTINGS: Settings = {
   companyCode: "",
   mentionsLegales: null,
   logo: null,
+  documentModel: null,
+  documentColor: null,
   smtpFromEmail: null,
 };

@@ -24,6 +24,8 @@ export interface DbSettings {
   swiftCode?: string;
   iban?: string;
   sessionTimeout?: number;
+  documentModel?: string | null;
+  documentColor?: string | null;
   smtpHost?: string | null;
   smtpPort?: number | null;
   smtpUser?: string | null;
@@ -55,6 +57,8 @@ export interface InitialSettingsInput {
   swiftCode?: string | null;
   iban?: string | null;
   sessionTimeout?: number | null;
+  documentModel?: string | null;
+  documentColor?: string | null;
   smtpHost?: string | null;
   smtpPort?: number | null;
   smtpUser?: string | null;
@@ -106,12 +110,12 @@ export const SettingsRepository = {
         id, companyName, legalForm, nif, rccm, address, phone, email, logo,
         companyCode, invoicePrefix, quotePrefix, tvaRate, cssRate, tpsRate,
         mentionsLegales, bankName, bankAgency, accountNumber, swiftCode, iban,
-        sessionTimeout, tenant_id
+        sessionTimeout, documentModel, documentColor, tenant_id
       ) VALUES (
         1, ?, ?, ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?,
-        ?, ?
+        ?, ?, ?, ?
       )
       ON CONFLICT(id) DO UPDATE SET
         companyName = excluded.companyName,
@@ -135,6 +139,8 @@ export const SettingsRepository = {
         swiftCode = excluded.swiftCode,
         iban = excluded.iban,
         sessionTimeout = excluded.sessionTimeout,
+        documentModel = excluded.documentModel,
+        documentColor = excluded.documentColor,
         tenant_id = COALESCE(excluded.tenant_id, settings.tenant_id)
     `);
 
@@ -160,6 +166,8 @@ export const SettingsRepository = {
       data.swiftCode || null,
       data.iban || null,
       sessionTimeout,
+      data.documentModel || null,
+      data.documentColor || null,
       tenantId
     );
   }

@@ -263,6 +263,9 @@ export interface ISettings {
   companyCode: string;
   mentionsLegales?: string | null;
   logo?: string | null;
+  /** Modèle et couleur de la feuille A4 (ADR-0110) ; vides : la feuille d'origine. */
+  documentModel?: string | null;
+  documentColor?: string | null;
   smtpHost?: string | null;
   smtpPort?: number | null;
   smtpUser?: string | null;

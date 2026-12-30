@@ -28,6 +28,8 @@ export class FakeCloud {
   calls: Array<{ op: string; table: string; n: number }> = [];
   /** Refus simulé d'une ligne envoyée (comme une politique RLS) : tout le lot qui la contient échoue. */
   rejectUpsert: ((table: string, row: Row) => boolean) | null = null;
+  /** Colonnes absentes de la base distante (migration pas encore appliquée), par table : PostgREST les refuse. */
+  unknownColumns: Record<string, string[]> = {};
 
   constructor(public tenantId: string, public user: { id: string; email: string }) {
     this.rows('profiles').push({ id: user.id, tenant_id: tenantId, role: 'admin' });
@@ -77,10 +79,11 @@ class FakeQuery implements PromiseLike<any> {
   private onConflict = 'id';
   private one = false;
   private signal?: AbortSignal;
+  private columns = '*';
 
   constructor(private cloud: FakeCloud, private table: string) {}
 
-  select() { return this; }
+  select(columns = '*') { this.columns = columns; return this; }
   eq(c: string, v: unknown) { this.filters.push((r) => r[c] === v); return this; }
   in(c: string, vs: unknown[]) { this.filters.push((r) => vs.includes(r[c])); return this; }
   gt(c: string, v: string) { this.filters.push((r) => String(r[c]) > v); return this; }
@@ -124,7 +127,10 @@ class FakeQuery implements PromiseLike<any> {
       return { data: null, error: { message: outcome === 'aborted' ? 'AbortError: This operation was aborted' : 'Erreur réseau simulée' } };
     }
     const rows = cloud.rows(this.table);
+    const unknown = cloud.unknownColumns[this.table] ?? [];
     if (this.op === 'select') {
+      const missing = unknown.find((c) => this.columns.split(',').some((asked) => asked.trim() === c));
+      if (missing) return { data: null, error: { code: '42703', message: `column ${this.table}.${missing} does not exist` } };
       let out = rows.filter((r) => this.filters.every((f) => f(r)));
       out = [...out].sort((a, b) => {
         for (const [c, asc] of this.orders) {
@@ -142,6 +148,8 @@ class FakeQuery implements PromiseLike<any> {
       cloud.tables.set(this.table, rows.filter((r) => !this.filters.every((f) => f(r))));
       return { data: null, error: null };
     }
+    const refused = unknown.find((c) => this.payload.some((p) => c in p));
+    if (refused) return { data: null, error: { code: 'PGRST204', message: `Could not find the '${refused}' column of '${this.table}' in the schema cache` } };
     const key = this.onConflict;
     if (cloud.rejectUpsert && this.payload.some((p) => cloud.rejectUpsert!(this.table, p))) {
       return { data: null, error: { code: '42501', message: `new row violates row-level security policy for table "${this.table}"` } };

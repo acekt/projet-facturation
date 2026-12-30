@@ -71,6 +71,14 @@ export const LOCAL_SECRET_COLUMNS: Readonly<Record<string, ReadonlySet<string>>>
 };
 const isLocalSecretColumn = (table: string, column: string) => LOCAL_SECRET_COLUMNS[table]?.has(column) === true;
 
+/**
+ * Choix apparus après la version 1.1.0 : modèle et couleur de la feuille A4 (ADR-0110). Une valeur vide veut dire « jamais
+ * choisi » : elle n'est pas envoyée, et n'efface rien quand elle arrive. Un Cloud qui n'a pas encore ces colonnes refuserait
+ * toute la ligne : elle part alors sans elles, et le choix est renvoyé dès que le Cloud les connaît.
+ */
+const LATE_CHOICES: Readonly<Record<string, readonly string[]>> = { settings: ['documentModel', 'documentColor'] };
+const LATE_CHOICES_WAITING = 'late_choices_waiting';
+
 /** Normalise un horodatage SQLite ('YYYY-MM-DD HH:MM:SS') ou ISO en ISO UTC. */
 function toIso(v: unknown): string | null {
   if (!v) return null;
@@ -592,6 +600,7 @@ async function pushTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: str
     if (isLocalSecretColumn(cfg.local, c)) return false; // R1 : un secret ne quitte jamais le poste
     return true;
   });
+  const lateChoices = LATE_CHOICES[cfg.local] ?? [];
   const markSynced = db.prepare(`UPDATE ${cfg.local} SET synced_at = updated_at WHERE ${cfg.singleton ? 'id = 1' : 'id = ?'} AND updated_at = ?`);
 
   // Exclusions appliquées AVANT le LIMIT (ADR-0089) : lignes en quarantaine (≥ 5 échecs),
@@ -630,15 +639,27 @@ async function pushTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: str
 
     const payload = rows.map((r) => {
       const o: Record<string, unknown> = {};
-      for (const c of dataCols) o[toSnake(c)] = c === 'updated_at' ? toIso(r[c]) : r[c] ?? null;
+      for (const c of dataCols) {
+        if (r[c] == null && lateChoices.includes(c)) continue;
+        o[toSnake(c)] = c === 'updated_at' ? toIso(r[c]) : r[c] ?? null;
+      }
       o.tenant_id = tenantId;
       return o;
     });
 
     const label = `push ${cfg.remote}`;
-    const signal = requestSignal(label);
-    const { error } = await sb.from(cfg.remote).upsert(payload, { onConflict: cfg.remotePk }).abortSignal(signal);
-    assertNotTimedOut(signal, label);
+    const send = async () => {
+      const signal = requestSignal(label);
+      const { error } = await sb.from(cfg.remote).upsert(payload, { onConflict: cfg.remotePk }).abortSignal(signal);
+      assertNotTimedOut(signal, label);
+      return error;
+    };
+    let error = await send();
+    if (error?.code === 'PGRST204' && lateChoices.length > 0) {
+      for (const row of payload) for (const c of lateChoices) delete row[toSnake(c)];
+      error = await send();
+      if (!error) setMeta(LATE_CHOICES_WAITING, '1');
+    }
     if (error) {
       // Re-tentative unitaire : échecs mis en quarantaine, collisions enregistrées comme conflits
       await pushRowFallback(sb, cfg, rows, payload, markSynced, report, tenantId);
@@ -657,6 +678,15 @@ async function pushTable(sb: SupabaseClient, cfg: SyncTableConfig, tenantId: str
     report.pushed += rows.length;
     if (rows.length < BATCH) break;
   }
+}
+
+/** Le Cloud connaît maintenant ces colonnes : la ligne, complétée par la réception, repartira avec le choix du poste. */
+async function resendLateChoices(sb: SupabaseClient) {
+  if (!getMeta(LATE_CHOICES_WAITING)) return;
+  const { error } = await sb.from('tenant_settings').select('document_model, document_color').limit(1).abortSignal(requestSignal('modèle de document'));
+  if (error) return;
+  db.prepare('UPDATE settings SET updated_at = ? WHERE id = 1').run(new Date().toISOString());
+  db.prepare('DELETE FROM sync_meta WHERE key = ?').run(LATE_CHOICES_WAITING);
 }
 
 async function pushTombstones(sb: SupabaseClient, tenantId: string, report: SyncReport) {
@@ -710,7 +740,8 @@ function makeRowApplier(cfg: SyncTableConfig, tenantId: string, report: SyncRepo
   const cols = localColumns(cfg.local);
   const snakeToLocal = new Map<string, string>();
   for (const c of cols) snakeToLocal.set(toSnake(c), c);
-  const selectExisting = db.prepare(`SELECT updated_at FROM ${cfg.local} WHERE ${cfg.singleton ? 'id = 1' : 'id = ?'}`);
+  const lateChoices = (LATE_CHOICES[cfg.local] ?? []).filter((c) => cols.includes(c));
+  const selectExisting = db.prepare(`SELECT ${['updated_at', ...lateChoices].join(', ')} FROM ${cfg.local} WHERE ${cfg.singleton ? 'id = 1' : 'id = ?'}`);
 
   return (incoming: Record<string, unknown>): 'applied' | 'skipped' | 'conflict' => {
     const r = { ...incoming }; // la ligne distante d'origine sert au curseur : jamais modifiée
@@ -746,9 +777,13 @@ function makeRowApplier(cfg: SyncTableConfig, tenantId: string, report: SyncRepo
       }
 
       const remoteUpdated = toIso(r.updated_at) ?? toIso(r.server_updated_at) ?? new Date().toISOString();
-      const existing = (cfg.singleton ? selectExisting.get() : selectExisting.get(r.id)) as { updated_at: string | null } | undefined;
+      const existing = (cfg.singleton ? selectExisting.get() : selectExisting.get(r.id)) as Record<string, string | null> | undefined;
       if (existing?.updated_at && toIso(existing.updated_at)! >= remoteUpdated) {
-        return 'skipped'; // le local est plus récent (ou identique) : Last-Write-Wins
+        // Le local est plus récent (ou identique) : Last-Write-Wins. Un choix qu'il n'a jamais fait est quand même repris.
+        for (const c of lateChoices) {
+          if (existing[c] == null && r[toSnake(c)] != null) db.prepare(`UPDATE ${cfg.local} SET ${c} = ? WHERE id = 1`).run(r[toSnake(c)]);
+        }
+        return 'skipped';
       }
 
       const values: Record<string, unknown> = {};
@@ -757,6 +792,7 @@ function makeRowApplier(cfg: SyncTableConfig, tenantId: string, report: SyncRepo
         if (!localCol || localCol === 'synced_at' || snake === 'server_updated_at') continue;
         if (isLocalSecretColumn(cfg.local, snake) || isLocalSecretColumn(cfg.local, localCol)) continue; // R1 : jamais écrasé depuis le Cloud
         if (cfg.singleton && localCol === 'id') continue;
+        if (val == null && lateChoices.includes(localCol)) continue;
         values[localCol] = val;
       }
       if (cfg.singleton) values.id = 1;
@@ -1048,6 +1084,7 @@ export async function syncWithCloud(
 
     const pullChildPromises = itemTables.map(cfg => pullTable(sb, cfg, ctx.tenantId, report).catch(e => report.errors.push(getErrorMessage(e))));
     await Promise.allSettled(pullChildPromises);
+    await resendLateChoices(sb).catch(() => {}); // nouvel essai au prochain cycle
 
     // 3) Canal descendant Hub (annonces et drapeaux de fonctionnalités - H1)
     try {

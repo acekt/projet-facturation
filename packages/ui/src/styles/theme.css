@@ -187,12 +187,6 @@
 }
 
 @theme inline {
-  /* Couleurs figées des documents imprimés : une facture déjà émise doit se réimprimer à l'identique. */
-  --color-brand-primary: #003399;
-  --color-brand-secondary: #002277;
-  --color-brand-accent: #2ca02c;
-  --color-brand-muted: #e6f0ff;
-
   --color-nuit: var(--nuit);
   --color-soleil: var(--soleil);
   --color-soleil-hover: var(--soleil-hover);
@@ -262,6 +256,14 @@
 }
 
 @theme {
+  /*
+   * Couleurs de la feuille A4, indépendantes du thème de l'app. Hors de `inline` : la feuille les remplace par la couleur
+   * que l'entreprise a choisie (ADR-0110).
+   */
+  --color-brand-primary: #003399;
+  --color-brand-secondary: #002277;
+  --color-brand-accent: #2ca02c;
+
   /* Figtree est embarquée (packages/ui/src/fonts) : l'app doit s'afficher à l'identique sans Internet. */
   --font-sans: var(--font-figtree, 'Segoe UI'), 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif;
   /* Montants, numéros, dates : même police, chiffres de largeur égale. `font-code` pour les identifiants techniques. */

@@ -3,6 +3,7 @@
 import * as React from "react"
 import { DEFAULT_COMPANY_CODE } from "@/lib/constants/company"
 import { getLocalTodayIso } from "@/lib/utils"
+import type { PrintableType } from "@/lib/utils/printable-document"
 
 /** Même nettoyage que la numérotation du serveur (lib/api/numbering.ts). */
 export const cleanPrefix = (value: string | null | undefined, fallback: string) =>
@@ -27,22 +28,28 @@ export interface NextNumbers {
   creditNote: string
 }
 
-/** Prochain numéro de chaque document : identique à l'installation et dans les paramètres. */
-export function NumberingPreview({
-  companyCode,
-  invoicePrefix,
-  quotePrefix,
-  next,
-}: {
+interface NumberingSettings {
   companyCode?: string | null
   invoicePrefix?: string | null
   quotePrefix?: string | null
-  next?: NextNumbers | null
-}) {
+}
+
+/** Prochain numéro de chaque type de document, avec les réglages affichés. */
+export function previewDocumentNumbers({ companyCode, invoicePrefix, quotePrefix }: NumberingSettings, next?: NextNumbers | null): Record<PrintableType, string> {
+  return {
+    facture: previewDocumentNumber(cleanPrefix(invoicePrefix, "FAC"), companyCode, next?.invoice),
+    devis: previewDocumentNumber(cleanPrefix(quotePrefix, "DEV"), companyCode, next?.quote),
+    avoir: previewDocumentNumber("AVR", companyCode, next?.creditNote),
+  }
+}
+
+/** Prochain numéro de chaque document : identique à l'installation et dans les paramètres. */
+export function NumberingPreview({ next, ...settings }: NumberingSettings & { next?: NextNumbers | null }) {
+  const numbers = previewDocumentNumbers(settings, next)
   const rows = [
-    { label: "Prochaine facture", number: previewDocumentNumber(cleanPrefix(invoicePrefix, "FAC"), companyCode, next?.invoice) },
-    { label: "Prochain devis", number: previewDocumentNumber(cleanPrefix(quotePrefix, "DEV"), companyCode, next?.quote) },
-    { label: "Prochain avoir", number: previewDocumentNumber("AVR", companyCode, next?.creditNote) },
+    { label: "Prochaine facture", number: numbers.facture },
+    { label: "Prochain devis", number: numbers.devis },
+    { label: "Prochain avoir", number: numbers.avoir },
   ]
   return (
     <dl className="divide-y divide-border rounded-xl bg-surface-sunken px-4 text-sm">

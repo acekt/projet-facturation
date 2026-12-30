@@ -9,7 +9,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import db from '@/lib/db';
-import { runMigrations } from '@/lib/db/migrations';
+import { ALL_MIGRATIONS, runMigrations } from '@/lib/db/migrations';
 import * as authApi from '@/lib/api/auth';
 import { formatCurrencyPDF, generateHash } from '@/components/pdf-document';
 import { deriveCompanyCity } from '@/lib/constants/company';
@@ -161,7 +161,7 @@ describe('D10 — livre des comptes synchronisable (migration 0015)', () => {
     old.prepare(`INSERT INTO ledger_entries (id, tenant_id, date, type, category, description, amount) VALUES ('le-1', 't1', '2026-12-24', 'IN', 'Vente', 'Ancienne écriture', 1000)`).run();
 
     const report = runMigrations(old);
-    expect(report.finalVersion).toBe(15);
+    expect(report.finalVersion).toBe(ALL_MIGRATIONS[ALL_MIGRATIONS.length - 1].version);
     expect(syncCols(old)).toEqual(expect.arrayContaining(['updated_at', 'synced_at']));
     const row = old.prepare(`SELECT updated_at, synced_at FROM ledger_entries WHERE id = 'le-1'`).get() as { updated_at: string | null; synced_at: string | null };
     expect(row.updated_at).toBeTruthy();

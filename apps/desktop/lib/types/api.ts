@@ -183,6 +183,8 @@ export interface DbSettings {
   companyCode: string;
   mentionsLegales?: string;
   logo?: string;
+  documentModel?: string | null;
+  documentColor?: string | null;
   smtpHost?: string | null;
   smtpPort?: number | null;
   smtpUser?: string | null;
@@ -573,6 +575,8 @@ export interface SettingsUpdateRequest {
   companyCode?: string;
   mentionsLegales?: string | null;
   logo?: string | null;
+  documentModel?: string | null;
+  documentColor?: string | null;
   smtpHost?: string | null;
   smtpPort?: number | null;
   smtpUser?: string | null;

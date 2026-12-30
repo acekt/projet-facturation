@@ -137,7 +137,7 @@ export function A4Header({
         className="w-full h-[2px] mb-4"
         style={{
           background:
-            "linear-gradient(90deg, var(--color-brand-primary) 0%, #93c5fd 60%, transparent 100%)",
+            "linear-gradient(90deg, var(--color-brand-primary) 0%, var(--a4-line, #93c5fd) 60%, transparent 100%)",
         }}
       />
     </>

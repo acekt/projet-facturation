@@ -5,13 +5,12 @@ import { Check, UserRound } from 'lucide-react';
 import { BrandLogo } from '@workspace/ui/components/brand-logo';
 import { initialsOf } from '@workspace/ui/components/icon-tile';
 import { DocumentSheet } from '@/components/features/common/DocumentPreview';
-import { previewDocumentNumber } from '@/components/features/settings/NumberingPreview';
-import type { Settings } from '@/lib/store';
+import { previewDocumentNumbers } from '@/components/features/settings/NumberingPreview';
 import { getLocalTodayIso } from '@/lib/utils';
 import { isValidEmail } from '@/lib/utils/contact';
 import { isPasswordAccepted } from '@/lib/utils/password';
 import { buildSampleInvoice } from '@/lib/utils/sample-document';
-import { companyDraft, useSetupWizard } from '../hooks/useSetupWizard';
+import { draftSettings, useSetupWizard } from '../hooks/useSetupWizard';
 
 type Wizard = ReturnType<typeof useSetupWizard>;
 
@@ -38,16 +37,8 @@ function SamplePaper({ wizard }: { wizard: Wizard }) {
   // La feuille se redessine après la frappe : elle ne ralentit pas la saisie.
   const shown = React.useDeferredValue(wizard);
   const { settings, sample } = React.useMemo(() => {
-    const company = companyDraft(shown);
-    const settings = {
-      id: 1,
-      ...company,
-      companyName: company.companyName || 'Votre entreprise',
-      phone: company.companyPhone,
-      email: company.companyEmail,
-    } as Settings;
-    const number = previewDocumentNumber(company.invoicePrefix, company.companyCode);
-    return { settings, sample: buildSampleInvoice(settings, number, getLocalTodayIso()) };
+    const settings = draftSettings(shown);
+    return { settings, sample: buildSampleInvoice(settings, previewDocumentNumbers(settings).facture, getLocalTodayIso()) };
   }, [shown]);
 
   return (

@@ -11,7 +11,10 @@ const desktop = process.cwd();
 const theme = fs.readFileSync(path.join(desktop, '../../packages/ui/src/styles/theme.css'), 'utf8');
 const sheetFiles = [
   'components/document-a4.tsx',
-  ...fs.readdirSync(path.join(desktop, 'components/features/document-a4')).map((file) => `components/features/document-a4/${file}`),
+  ...fs
+    .readdirSync(path.join(desktop, 'components/features/document-a4'), { recursive: true, encoding: 'utf8' })
+    .filter((file) => /\.tsx?$/.test(file))
+    .map((file) => `components/features/document-a4/${file}`),
 ];
 const PALETTE = /\b(?:bg|text|border|from|via|to|ring|divide|fill|stroke)-((?:slate|gray|zinc|red|orange|amber|yellow|green|emerald|teal|sky|blue|indigo|violet|rose)-\d{2,3})\b/g;
 

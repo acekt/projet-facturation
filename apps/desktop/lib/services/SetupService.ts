@@ -52,6 +52,8 @@ export const SetupService = {
         phone: data.companyPhone || null,
         email: data.companyEmail || null,
         logo: data.logo || null,
+        documentModel: data.documentModel || null,
+        documentColor: data.documentColor || null,
         companyCode: data.companyCode || 'FAC',
         invoicePrefix: data.invoicePrefix || 'FAC-',
         quotePrefix: data.quotePrefix || 'DEV-',
