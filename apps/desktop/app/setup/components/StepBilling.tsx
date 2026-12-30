@@ -2,14 +2,8 @@
 
 import * as React from 'react';
 import { Input } from '@workspace/ui/components/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select';
 import { Textarea } from '@workspace/ui/components/textarea';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@workspace/ui/components/select';
 import { FieldRow } from '@/components/features/common/FieldRow';
 import { NumberField } from '@/components/features/common/NumberField';
 import { NumberingPreview } from '@/components/features/settings/NumberingPreview';
@@ -20,8 +14,6 @@ import { useSetupWizard } from '../hooks/useSetupWizard';
 interface StepBillingProps {
   wizard: ReturnType<typeof useSetupWizard>;
 }
-
-const FIELD_CLASS = 'bg-secondary/50 border-border';
 
 export function StepBilling({ wizard }: StepBillingProps) {
   const {
@@ -47,9 +39,9 @@ export function StepBilling({ wizard }: StepBillingProps) {
   } = wizard;
 
   const rates = [
-    { field: 'tvaRate', id: 'tva-rate', label: 'TVA (%)', value: tvaRate, set: setTvaRate, hint: 'Taux standard : 18 %' },
-    { field: 'cssRate', id: 'css-rate', label: 'CSS (%)', value: cssRate, set: setCssRate, hint: 'Solidarité : 1 %' },
-    { field: 'tpsRate', id: 'tps-rate', label: 'TPS (%)', value: tpsRate, set: setTpsRate, hint: 'Services : 9,5 %' },
+    { field: 'tvaRate', id: 'tva-rate', label: 'TVA (%)', value: tvaRate, set: setTvaRate, hint: 'Standard\u00a0: 18\u00a0%' },
+    { field: 'cssRate', id: 'css-rate', label: 'CSS (%)', value: cssRate, set: setCssRate, hint: 'Solidarité\u00a0: 1\u00a0%' },
+    { field: 'tpsRate', id: 'tps-rate', label: 'TPS (%)', value: tpsRate, set: setTpsRate, hint: 'Prestations\u00a0: 9,5\u00a0%' },
   ];
 
   return (
@@ -59,7 +51,7 @@ export function StepBilling({ wizard }: StepBillingProps) {
         label="Code de l'entreprise"
         required
         error={errors.companyCode}
-        hint="Repris dans le numéro de chaque document. Proposé à partir du nom de l'entreprise."
+        hint="Repris dans le numéro de chaque document, proposé à partir du nom de l'entreprise."
       >
         {(aria) => (
           <Input
@@ -73,20 +65,20 @@ export function StepBilling({ wizard }: StepBillingProps) {
               clearError('companyCode');
             }}
             maxLength={12}
-            className={`${FIELD_CLASS} font-mono uppercase`}
+            className="font-semibold uppercase"
           />
         )}
       </FieldRow>
 
       <NumberingPreview companyCode={companyCode} invoicePrefix={computedInvoicePrefix} quotePrefix={computedQuotePrefix} />
 
-      <FieldRow id="tax-regime" label="Régime fiscal" hint="Détermine les taxes cochées sur un nouveau devis ou une nouvelle facture">
+      <FieldRow id="tax-regime" label="Régime fiscal" hint="Ces taxes sont cochées d'office sur un nouveau devis ou une nouvelle facture.">
         {(aria) => (
           <Select value={taxRegime} onValueChange={handleSelectTaxRegime}>
-            <SelectTrigger {...aria} className={`w-full ${FIELD_CLASS}`}>
+            <SelectTrigger {...aria} className="w-full">
               <SelectValue placeholder="Choisir le régime fiscal" />
             </SelectTrigger>
-            <SelectContent className="bg-card border-border">
+            <SelectContent>
               {TAX_REGIMES.map((r) => (
                 <SelectItem key={r.id} value={r.id} disabled={r.id === 'custom'}>
                   {r.label}
@@ -109,20 +101,20 @@ export function StepBilling({ wizard }: StepBillingProps) {
                   rate.set(value);
                   clearError(rate.field);
                 }}
-                className={`${FIELD_CLASS} tabular-nums`}
+                className="tabular-nums"
               />
             )}
           </FieldRow>
         ))}
       </div>
 
-      <FieldRow id="payment-delay" label="Délai de règlement" hint="Donne l'échéance des nouvelles factures">
+      <FieldRow id="payment-delay" label="Délai de règlement" hint="Donne l'échéance des nouvelles factures.">
         {(aria) => (
           <Select value={paymentDelay} onValueChange={setPaymentDelay}>
-            <SelectTrigger {...aria} className={`w-full ${FIELD_CLASS}`}>
+            <SelectTrigger {...aria} className="w-full">
               <SelectValue placeholder="Choisir le délai" />
             </SelectTrigger>
-            <SelectContent className="bg-card border-border">
+            <SelectContent>
               {PAYMENT_DELAYS.map((d) => (
                 <SelectItem key={d} value={d}>
                   {d}
@@ -138,7 +130,7 @@ export function StepBilling({ wizard }: StepBillingProps) {
         label="Conditions et mentions légales"
         optional
         error={errors.mentionsLegales}
-        hint="Reprises dans les notes des nouveaux devis et factures"
+        hint="Reprises dans les notes des nouveaux devis et factures."
       >
         {(aria) => (
           <Textarea
@@ -149,7 +141,7 @@ export function StepBilling({ wizard }: StepBillingProps) {
               clearError('mentionsLegales');
             }}
             maxLength={4500}
-            className={`${FIELD_CLASS} min-h-[80px]`}
+            className="min-h-[92px]"
           />
         )}
       </FieldRow>

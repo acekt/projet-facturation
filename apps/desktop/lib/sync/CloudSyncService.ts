@@ -116,7 +116,7 @@ function setMeta(key: string, value: string) {
 
 /**
  * Audit 24/12 (D9, D13) : les synchronisations automatiques sont silencieuses ; une erreur (session Cloud absente,
- * organisation suspendue, licence expirée…) n'était visible nulle part et Paramètres > Système affichait
+ * organisation suspendue, licence expirée…) n'était visible nulle part et Paramètres > Protection des données affichait
  * « Aucun problème ». La dernière issue est conservée ici et affichée dans la carte « Synchronisation Cloud ».
  */
 export function recordSyncOutcome(error: string | null): void {
@@ -465,7 +465,7 @@ async function resolveContext(sb: SupabaseClient, accessToken: string, local: Lo
 
 /**
  * Quota de postes (ADR-0105) : le poste réserve sa place AVANT de synchroniser. Au-delà du quota de la formule,
- * la synchronisation est refusée avec un message explicite (visible dans Paramètres > Système). Un Cloud sans la
+ * la synchronisation est refusée avec un message explicite (visible dans Paramètres > Protection des données). Un Cloud sans la
  * migration 20261228120000 (fonction absente) ne bloque rien : compatibilité ascendante.
  */
 export async function claimDeviceSeat(sb: SupabaseClient): Promise<void> {

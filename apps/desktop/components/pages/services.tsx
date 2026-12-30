@@ -1,17 +1,20 @@
 "use client"
 
 import * as React from "react"
-import { ArrowUpDown, DownloadCloud, Layers, Plus, ShieldAlert, Tag } from "lucide-react"
+import { ArrowDownWideNarrow, Briefcase, Download, LayoutGrid, Lock, PackageCheck, PackageX, Plus, TriangleAlert } from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
+import { FilterCards, type FilterCardOption } from "@workspace/ui/components/filter-cards"
+import { StatusPill } from "@workspace/ui/components/status-badge"
 import { useStore, type Service } from "@/lib/store"
 import { useShallow } from "zustand/react/shallow"
 import { toast } from "sonner"
-import { formatCurrency } from "@/lib/utils"
+import { formatCurrency, getLocalTodayIso } from "@/lib/utils"
 import { DataExportModal } from "@/components/features/export/DataExportModal"
 import { createService, updateService as updateServiceAction, deleteService } from "@/app/actions/service.actions"
 import { PageHeader } from "@/components/features/common/PageHeader"
+import { PageLoading } from "@/components/features/common/PageLoading"
+import { ActiveFilterTags, ListFilter, type ListFilterGroup } from "@/components/features/common/ListFilter"
 import { FilterSelect, ListPanel, ListToolbar } from "@/components/features/common/ListPanel"
-import { Alert, AlertDescription } from "@workspace/ui/components/alert"
 import {
   EMPTY_SERVICE_FORM,
   ServiceFormDialog,
@@ -21,26 +24,40 @@ import {
 } from "./services/ServiceFormDialog"
 import { ServiceDeleteDialog } from "./services/ServiceDeleteDialog"
 import { ServiceDetailsDialog } from "./services/ServiceDetailsDialog"
-import { ServiceViews, getServiceStockLabel, isTrackedService } from "./services/ServiceViews"
+import { ServicePreview } from "./services/ServicePreview"
+import { ServiceViews, categoryOf, getServiceStockLabel, isTrackedService } from "./services/ServiceViews"
 import { CreationSuccessModal } from "@/components/features/common/CreationSuccessModal"
-import { useCommandFilter } from "@/lib/command-navigation"
-import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
-import { useRevealCreated } from "@/hooks/use-reveal-created"
+import { useDocumentFilters } from "@/lib/hooks/useDocumentFilters"
+import { useListPage } from "@/lib/hooks/useListPage"
 import { Permissions } from "@/lib/permissions"
+import { servicesHeadline } from "@/lib/utils/list-headlines"
+import { buildServiceUsage } from "@/lib/utils/service-usage"
+import { getStockLevel } from "@/lib/utils/stock-item"
 import { compareText, matchesSearch } from "@/lib/utils/text"
 import { describeActionError, fieldErrorsOf, type FieldErrors } from "@/lib/utils/action-error"
 
-type ServiceTypeFilter = "all" | "physical" | "intellectual"
-type ServiceSortOption = "alpha_asc" | "alpha_desc" | "price_desc" | "price_asc"
-
 const SORT_OPTIONS = [
-  { value: "alpha_asc", label: "Alphabétique (A-Z)" },
-  { value: "alpha_desc", label: "Alphabétique (Z-A)" },
+  { value: "alpha_asc", label: "De A à Z" },
+  { value: "alpha_desc", label: "De Z à A" },
   { value: "price_desc", label: "Prix décroissant" },
   { value: "price_asc", label: "Prix croissant" },
 ]
 
-const categoryOf = (service: Service) => (service.category || "").trim() || "Non classé"
+/** Cartes de la page : la nature du service, puis les articles qui demandent une action. */
+function matchesKind(service: Service, filter: string): boolean {
+  const tracked = isTrackedService(service)
+  switch (filter) {
+    case "intellectual":
+      return !tracked
+    case "physical":
+      return tracked
+    case "low_stock":
+    case "out_of_stock":
+      return tracked && getStockLevel(service) === filter
+    default:
+      return true
+  }
+}
 
 export function ServicesPage() {
   const {
@@ -48,6 +65,8 @@ export function ServicesPage() {
     addService,
     removeService,
     updateService,
+    invoices,
+    creditNotes,
     user,
     viewFormat,
     isDataLoaded,
@@ -57,6 +76,8 @@ export function ServicesPage() {
       addService: state.addService,
       removeService: state.removeService,
       updateService: state.updateService,
+      invoices: state.invoices,
+      creditNotes: state.creditNotes,
       user: state.user,
       viewFormat: state.viewFormat,
       isDataLoaded: state.isDataLoaded,
@@ -64,13 +85,7 @@ export function ServicesPage() {
   )
 
   const canManage = Permissions.manageCatalog(user?.role)
-  const [searchQuery, setSearchQuery] = React.useState("")
-  const debouncedSearch = useDebouncedValue(searchQuery, 200)
-  const [typeFilter, setTypeFilter] = React.useState<ServiceTypeFilter>("all")
-  const [categoryFilter, setCategoryFilter] = React.useState<string>("all")
-  const [sortBy, setSortBy] = React.useState<ServiceSortOption>("alpha_asc")
-  const [currentPage, setCurrentPage] = React.useState(1)
-  const itemsPerPage = 9
+  const [category, setCategory] = React.useState("all")
 
   const [isDialogOpen, setIsDialogOpen] = React.useState(false)
   const [editingService, setEditingService] = React.useState<Service | null>(null)
@@ -82,74 +97,84 @@ export function ServicesPage() {
   const [createdService, setCreatedService] = React.useState<Service | null>(null)
   const [formData, setFormData] = React.useState<ServiceFormData>(EMPTY_SERVICE_FORM)
 
-  const resetFilters = React.useCallback(() => {
-    setSearchQuery("")
-    setTypeFilter("all")
-    setCategoryFilter("all")
-    setCurrentPage(1)
-  }, [])
   const handleOpenCreate = () => {
     setEditingService(null)
     setFormData(EMPTY_SERVICE_FORM)
     setIsDialogOpen(true)
   }
-  useCommandFilter("services", {
-    setSearchQuery,
-    resetFilters,
+  const filters = useDocumentFilters("services", {
     onCreate: () => canManage && handleOpenCreate(),
+    onRequest: () => setCategory("all"),
+    defaultSort: "alpha_asc",
   })
-  const isFiltered = searchQuery.trim() !== "" || typeFilter !== "all" || categoryFilter !== "all"
+  const { searchQuery, debouncedSearch, statusFilter, setStatusFilter, sortBy } = filters
+  const resetFilters = () => {
+    filters.resetFilters()
+    setCategory("all")
+  }
+  const isFiltered = filters.isFiltered || category !== "all"
+  const view = viewFormat.services || "table"
+  const todayIso = getLocalTodayIso()
+
   // La fiche suit la liste : après une modification ou une synchronisation, elle montre les valeurs à jour.
   const selectedService = selectedServiceId ? services.find((s) => s.id === selectedServiceId) ?? null : null
+  const usage = React.useMemo(() => buildServiceUsage(invoices, creditNotes), [invoices, creditNotes])
 
-  // Chaque liste déroulante compte ce que son choix afficherait, l'autre filtre restant en place.
-  const { typeOptions, categoryOptions } = React.useMemo(() => {
-    const active = services.filter((s) => !s.deletedAt)
-    const inCategory = active.filter((s) => categoryFilter === "all" || categoryOf(s) === categoryFilter)
-    const physical = inCategory.filter(isTrackedService).length
-    const inType = active.filter((s) => typeFilter === "all" || (typeFilter === "physical") === isTrackedService(s))
+  // Les cartes et la bulle « Filtrer » comptent chacune ce que leur choix afficherait, l'autre filtre restant en place.
+  const { cards, categoryOptions, headline } = React.useMemo(() => {
+    const live = services.filter((s) => !s.deletedAt)
+    const inCategory = live.filter((s) => category === "all" || categoryOf(s) === category)
+    const count = (filter: string) => inCategory.filter((s) => matchesKind(s, filter)).length
+    const low = count("low_stock")
+    const out = count("out_of_stock")
+    const options: FilterCardOption[] = [
+      { value: "all", label: "Tous", count: inCategory.length, hint: "au catalogue", icon: LayoutGrid, tone: "nuit" },
+      { value: "intellectual", label: "Prestations", count: count("intellectual"), hint: "sans suivi", icon: Briefcase, tone: "violet" },
+      { value: "physical", label: "Articles", count: count("physical"), hint: "suivis en stock", icon: PackageCheck, tone: "royal" },
+      { value: "low_stock", label: "Stock faible", count: low, hint: low > 0 ? "seuil atteint" : "aucune alerte", icon: TriangleAlert, tone: "ambre" },
+      { value: "out_of_stock", label: "En rupture", count: out, hint: out > 0 ? "non facturable" : "aucune rupture", icon: PackageX, tone: "corail" },
+    ]
     const byCategory = new Map<string, number>()
-    for (const s of inType) byCategory.set(categoryOf(s), (byCategory.get(categoryOf(s)) || 0) + 1)
-    if (categoryFilter !== "all" && !byCategory.has(categoryFilter)) byCategory.set(categoryFilter, 0)
+    for (const s of live) if (matchesKind(s, statusFilter)) byCategory.set(categoryOf(s), (byCategory.get(categoryOf(s)) || 0) + 1)
+    if (category !== "all" && !byCategory.has(category)) byCategory.set(category, 0)
+    const articles = live.filter(isTrackedService)
     return {
-      typeOptions: [
-        { value: "all", label: "Tous les types", count: inCategory.length },
-        { value: "physical", label: "Articles en stock", count: physical },
-        { value: "intellectual", label: "Prestations", count: inCategory.length - physical },
-      ],
-      categoryOptions: [
-        { value: "all", label: "Toutes les catégories", count: inType.length },
-        ...Array.from(byCategory.entries())
-          .sort(([a], [b]) => compareText(a, b))
-          .map(([name, count]) => ({ value: name, label: name, count })),
-      ],
+      cards: options,
+      categoryOptions: Array.from(byCategory, ([name, total]) => ({ value: name, label: name, count: total })).sort((a, b) => compareText(a.label, b.label)),
+      headline: servicesHeadline({
+        total: live.length,
+        articles: articles.length,
+        toRestock: articles.filter((s) => getStockLevel(s) !== "in_stock").length,
+      }),
     }
-  }, [services, typeFilter, categoryFilter])
+  }, [services, category, statusFilter])
+  const activeStatus = cards.some((card) => card.value === statusFilter) ? statusFilter : "all"
+  const filterGroups: ListFilterGroup[] = [
+    { label: "Catégorie", value: category, neutral: "all", options: categoryOptions, onValueChange: setCategory },
+  ]
 
   const filteredServices = React.useMemo(() => {
-    const filtered = services.filter((s) => {
-      if (s.deletedAt) return false
-      if (typeFilter !== "all" && (typeFilter === "physical") !== isTrackedService(s)) return false
-      if (categoryFilter !== "all" && categoryOf(s) !== categoryFilter) return false
-      return matchesSearch(debouncedSearch, s.name, s.category, s.description, s.stockItemName)
-    })
+    const filtered = services.filter(
+      (s) =>
+        !s.deletedAt &&
+        matchesKind(s, activeStatus) &&
+        (category === "all" || categoryOf(s) === category) &&
+        matchesSearch(debouncedSearch, s.name, s.category, s.description, s.stockItemName)
+    )
     return filtered.sort((a, b) => {
-      if (sortBy === "price_desc") return (Number(b.unitPrice) || 0) - (Number(a.unitPrice) || 0)
-      if (sortBy === "price_asc") return (Number(a.unitPrice) || 0) - (Number(b.unitPrice) || 0)
+      if (sortBy === "price_desc") return (Number(b.unitPrice) || 0) - (Number(a.unitPrice) || 0) || compareText(a.name, b.name)
+      if (sortBy === "price_asc") return (Number(a.unitPrice) || 0) - (Number(b.unitPrice) || 0) || compareText(a.name, b.name)
       return sortBy === "alpha_desc" ? compareText(b.name, a.name) : compareText(a.name, b.name)
     })
-  }, [services, debouncedSearch, typeFilter, categoryFilter, sortBy])
+  }, [services, debouncedSearch, activeStatus, category, sortBy])
 
-  const totalPages = Math.ceil(filteredServices.length / itemsPerPage) || 1
-  const safePage = Math.min(currentPage, totalPages)
-  const paginatedServices = filteredServices.slice((safePage - 1) * itemsPerPage, safePage * itemsPerPage)
-
-  React.useEffect(() => {
-    setCurrentPage(1)
-  }, [searchQuery])
-
-  // M08-024 : après création, afficher la page qui contient le nouveau service.
-  const revealCreated = useRevealCreated(filteredServices, itemsPerPage, setCurrentPage, debouncedSearch === searchQuery)
+  // M08-024 : après création, `reveal` affiche la page qui contient le nouveau service et le choisit.
+  const { bodyRef, visible, chosen, choose, reveal, previewRef, isPreviewShown, pagination } = useListPage(
+    filteredServices,
+    view,
+    `${filters.resetKey}|${category}`,
+    debouncedSearch === searchQuery
+  )
 
   const handleOpenEdit = (service: Service) => {
     setEditingService(service)
@@ -199,7 +224,7 @@ export function ServicesPage() {
         updateService(editingService.id, response.data as Service)
         refreshStock()
         setIsDialogOpen(false)
-        toast.success(`Service « ${response.data.name} » mis à jour.`)
+        toast.success(`Service «\u00a0${response.data.name}\u00a0» mis à jour.`)
         return true
       })
       return rejected
@@ -217,10 +242,10 @@ export function ServicesPage() {
       addService(created)
       refreshStock()
       // M08-024 : lever ce qui masquerait le nouveau service, puis afficher sa page.
-      if (searchQuery.trim() !== "") setSearchQuery("")
-      if (typeFilter !== "all" && (typeFilter === "physical") !== isTrackedService(created)) setTypeFilter("all")
-      if (categoryFilter !== "all" && categoryOf(created) !== categoryFilter) setCategoryFilter("all")
-      revealCreated(created.id)
+      if (searchQuery.trim() !== "") filters.setSearchQuery("")
+      if (!matchesKind(created, activeStatus)) setStatusFilter("all")
+      if (category !== "all" && categoryOf(created) !== category) setCategory("all")
+      reveal(created.id)
       setIsDialogOpen(false)
       setCreatedService(created)
       return true
@@ -239,113 +264,85 @@ export function ServicesPage() {
       }
       removeService(id)
       refreshStock()
-      toast.success(name ? `Service « ${name} » supprimé.` : "Service supprimé.")
+      toast.success(name ? `Service «\u00a0${name}\u00a0» supprimé.` : "Service supprimé.")
       return true
     })
   }
 
-  if (!isDataLoaded) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20 min-h-[400px]" role="status">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mb-4"></div>
-        <p className="text-muted-foreground font-medium">Chargement des services…</p>
-      </div>
-    )
+  if (!isDataLoaded) return <PageLoading label="Chargement des services…" />
+
+  const handlers = {
+    onViewDetails: (service: Service) => setSelectedServiceId(service.id),
+    onEdit: handleOpenEdit,
+    onDelete: setServiceToDelete,
   }
 
   return (
-    <div className="flex flex-col h-full overflow-hidden gap-4">
-      <div className="shrink-0 bg-background z-10 space-y-3">
-        <PageHeader
-          title="Services"
-          description="Gérez les prestations et les articles proposés dans vos devis et factures"
-          actions={
-            <>
-              <Button variant="outline" onClick={() => setIsExportModalOpen(true)} className="gap-2 hidden sm:flex cursor-pointer">
-                <DownloadCloud className="w-4 h-4" /> Export Excel
+    <div className="flex h-full min-h-0 flex-col gap-4">
+      <PageHeader
+        className="shrink-0"
+        title="Services"
+        illustration="outils"
+        description={headline}
+        badge={
+          canManage ? undefined : (
+            <span title="Seul un administrateur peut ajouter, modifier ou supprimer un service.">
+              <StatusPill tone="neutre" icon={Lock}>
+                Consultation seule
+                <span className="sr-only">&nbsp;: seul un administrateur peut ajouter, modifier ou supprimer un service.</span>
+              </StatusPill>
+            </span>
+          )
+        }
+        actions={
+          <>
+            <Button variant="outline" onClick={() => setIsExportModalOpen(true)}>
+              <Download /> Exporter
+            </Button>
+            {canManage && (
+              <Button onClick={handleOpenCreate}>
+                <Plus /> Nouveau service
               </Button>
-              {canManage && (
-                <Button className="gap-2 cursor-pointer" onClick={handleOpenCreate}>
-                  <Plus className="w-4 h-4" />
-                  Nouveau service
-                </Button>
-              )}
-            </>
-          }
-        />
-        {!canManage && (
-          <Alert className="bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-900/50">
-            <ShieldAlert className="h-4 w-4" />
-            <AlertDescription className="font-medium text-current">
-              Consultation seule : seul un administrateur peut ajouter, modifier ou supprimer un service.
-            </AlertDescription>
-          </Alert>
-        )}
-      </div>
+            )}
+          </>
+        }
+      />
+
+      <FilterCards label="Nature des services" options={cards} value={activeStatus} onValueChange={setStatusFilter} />
 
       <ListPanel
+        bodyRef={bodyRef}
         toolbar={
           <ListToolbar
-            searchPlaceholder="Rechercher (désignation, article, catégorie)..."
+            searchPlaceholder="Désignation, article ou catégorie"
             searchValue={searchQuery}
-            onSearchChange={setSearchQuery}
+            onSearchChange={filters.setSearchQuery}
             viewFormatKey="services"
             isFiltered={isFiltered}
             onReset={resetFilters}
+            tags={<ActiveFilterTags groups={filterGroups} />}
           >
-            <FilterSelect
-              label="Filtrer par nature"
-              icon={Layers}
-              className="w-[185px]"
-              value={typeFilter}
-              onValueChange={(value) => {
-                setTypeFilter(value as ServiceTypeFilter)
-                setCurrentPage(1)
-              }}
-              options={typeOptions}
-            />
-            <FilterSelect
-              label="Filtrer par catégorie"
-              icon={Tag}
-              className="w-[220px]"
-              value={categoryFilter}
-              onValueChange={(value) => {
-                setCategoryFilter(value)
-                setCurrentPage(1)
-              }}
-              options={categoryOptions}
-            />
-            <FilterSelect
-              label="Trier les services"
-              icon={ArrowUpDown}
-              className="w-[185px]"
-              value={sortBy}
-              onValueChange={(value) => {
-                setSortBy(value as ServiceSortOption)
-                setCurrentPage(1)
-              }}
-              options={SORT_OPTIONS}
-            />
+            <ListFilter groups={filterGroups} />
+            <FilterSelect label="Trier les services" icon={ArrowDownWideNarrow} value={sortBy} onValueChange={filters.setSortBy} options={SORT_OPTIONS} />
           </ListToolbar>
         }
-        pagination={{
-          currentPage: safePage,
-          totalPages,
-          onPageChange: setCurrentPage,
-          totalItems: filteredServices.length,
-          itemLabel: ["service", "services"],
-        }}
+        pagination={{ ...pagination, itemLabel: ["service", "services"] }}
+        aside={
+          view === "table" && chosen ? (
+            <ServicePreview ref={previewRef} service={chosen} usage={usage.get(chosen.id)} user={user} todayIso={todayIso} {...handlers} />
+          ) : undefined
+        }
       >
         <ServiceViews
-          services={paginatedServices}
-          viewFormat={viewFormat.services || "table"}
+          services={visible}
+          viewFormat={view}
           user={user}
           isFiltered={isFiltered}
           onResetFilters={resetFilters}
-          onViewDetails={(service) => setSelectedServiceId(service.id)}
-          onEdit={handleOpenEdit}
-          onDelete={setServiceToDelete}
+          selectedId={isPreviewShown ? chosen?.id : undefined}
+          onOpen={(service) => (isPreviewShown ? choose(service.id) : handlers.onViewDetails(service))}
           onOpenCreate={handleOpenCreate}
+          {...handlers}
         />
       </ListPanel>
 
@@ -369,7 +366,9 @@ export function ServicesPage() {
         isOpen={selectedService !== null}
         onOpenChange={(open) => !open && setSelectedServiceId(null)}
         service={selectedService}
+        usage={selectedService ? usage.get(selectedService.id) : undefined}
         user={user}
+        todayIso={todayIso}
         onEdit={handleOpenEdit}
       />
 

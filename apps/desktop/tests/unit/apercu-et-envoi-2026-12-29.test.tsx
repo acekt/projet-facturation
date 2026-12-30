@@ -36,7 +36,7 @@ describe('Aperçu A4 plein écran', () => {
     render(<FullScreenDocumentViewer type="facture" data={invoice} title="Facture FAC-001" onClose={onClose} />);
     const viewer = screen.getByRole('dialog', { name: 'Facture FAC-001' });
     fireEvent.click(screen.getByRole('button', { name: 'Envoyer au client' }));
-    const share = await screen.findByRole('dialog', { name: 'Envoyer le document' });
+    const share = await screen.findByRole('dialog', { name: 'Envoyer la facture' });
 
     // Même niveau, tous deux sur <body> : c'est l'ordre d'ouverture qui décide, la fenêtre d'envoi est après l'aperçu.
     expect(viewer.parentElement).toBe(document.body);
@@ -45,7 +45,7 @@ describe('Aperçu A4 plein écran', () => {
     expect(viewer.compareDocumentPosition(share) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.keyDown(share, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Envoyer le document' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Envoyer la facture' })).toBeNull());
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);

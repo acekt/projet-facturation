@@ -1,12 +1,12 @@
 "use client"
 
 import * as React from "react"
-import { ShieldAlert } from "lucide-react"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@workspace/ui/components/card"
 import { FieldRow } from "@/components/features/common/FieldRow"
 import { NumberField } from "@/components/features/common/NumberField"
+import { SectionCard } from "@/components/features/common/SectionCard"
 import { SessionTimeoutChoice } from "@/components/features/settings/SessionTimeoutChoice"
 import type { Settings } from "@/lib/store"
+import { formatIdleDelay } from "@/lib/utils/protection"
 
 interface SecuritySettingsTabProps {
   formData: Settings
@@ -16,17 +16,12 @@ interface SecuritySettingsTabProps {
   isAdmin: boolean
 }
 
-export function SecuritySettingsTab({
-  formData,
-  setFormData,
-  errors,
-  setErrors,
-  isAdmin,
-}: SecuritySettingsTabProps) {
-  const currentTimeout = formData.sessionTimeout ?? 60
+/** Déconnexion automatique d'un poste laissé ouvert. */
+export function SecuritySettingsTab({ formData, setFormData, errors, setErrors, isAdmin }: SecuritySettingsTabProps) {
+  const minutes = formData.sessionTimeout ?? 60
 
-  const handleSelectTimeout = (val: number) => {
-    setFormData((prev) => ({ ...prev, sessionTimeout: val }))
+  const setMinutes = (value: number) => {
+    setFormData((prev) => ({ ...prev, sessionTimeout: value }))
     setErrors((prev) => {
       const { sessionTimeout: _fixed, ...rest } = prev
       return rest
@@ -34,35 +29,18 @@ export function SecuritySettingsTab({
   }
 
   return (
-    <Card className="bg-card border-border shadow-sm">
-      <CardHeader>
-        <div className="flex items-center gap-2">
-          <ShieldAlert className="w-5 h-5 text-primary" />
-          <CardTitle className="text-lg">Sécurité et accès</CardTitle>
-        </div>
-        <CardDescription>Déconnexion automatique quand l&apos;application n&apos;est plus utilisée</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="space-y-4">
-          <SessionTimeoutChoice value={currentTimeout} onChange={handleSelectTimeout} disabled={!isAdmin} />
-          <FieldRow
-            id="session-timeout"
-            label="Autre durée, en minutes"
-            error={errors.sessionTimeout?.[0]}
-            hint={currentTimeout === 0 ? "0 : la session ne se ferme jamais toute seule. Déconseillé sur un poste partagé." : `La session se ferme après ${currentTimeout} minute${currentTimeout > 1 ? "s" : ""} sans activité.`}
-            className="max-w-xs"
-          >
-            {(aria) => (
-              <NumberField {...aria} value={currentTimeout} onValueChange={handleSelectTimeout} className="bg-secondary/50 border-border tabular-nums" disabled={!isAdmin} />
-            )}
-          </FieldRow>
-        </div>
-
-        <p className="text-sm text-muted-foreground max-w-prose">
-          Vos données sont enregistrées sur ce poste. Protégez aussi l&apos;ordinateur par un mot de passe et ne partagez
-          pas vos comptes : chaque action est tracée dans le journal d&apos;audit au nom de son auteur.
-        </p>
-      </CardContent>
-    </Card>
+    <SectionCard title="Accès à ce poste" hint="Chaque personne a son compte&nbsp;: le journal garde le nom de l'auteur.">
+      <div className="space-y-4 pt-3">
+        <SessionTimeoutChoice value={minutes} onChange={setMinutes} disabled={!isAdmin} />
+        <FieldRow
+          id="session-timeout"
+          label="Autre durée, en minutes"
+          error={errors.sessionTimeout?.[0]}
+          hint={minutes === 0 ? "Jamais\u00a0: à éviter si plusieurs personnes utilisent ce poste." : `La session se ferme après ${formatIdleDelay(minutes)} sans activité.`}
+        >
+          {(aria) => <NumberField {...aria} value={minutes} onValueChange={setMinutes} className="max-w-[160px] tabular-nums" disabled={!isAdmin} />}
+        </FieldRow>
+      </div>
+    </SectionCard>
   )
 }

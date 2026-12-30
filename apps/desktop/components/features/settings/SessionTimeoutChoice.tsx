@@ -18,24 +18,21 @@ export function SessionTimeoutChoice({
   const labelId = React.useId()
   return (
     <div className="space-y-2">
-      <Label id={labelId} className="text-muted-foreground">Déconnexion après inactivité</Label>
-      <div role="group" aria-labelledby={labelId} className="flex flex-wrap gap-2">
-        {SESSION_TIMEOUT_OPTIONS.map((opt) => (
+      <Label id={labelId}>Déconnexion après une absence</Label>
+      <div role="group" aria-labelledby={labelId} className="flex flex-wrap gap-1.5">
+        {SESSION_TIMEOUT_OPTIONS.map((option) => (
           <button
-            key={opt.value}
+            key={option.value}
             type="button"
-            aria-pressed={value === opt.value}
-            onClick={() => onChange(opt.value)}
+            aria-pressed={value === option.value}
+            onClick={() => onChange(option.value)}
             disabled={disabled}
             className={cn(
-              "px-3 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-              value === opt.value
-                ? "bg-primary text-primary-foreground border-primary"
-                : "bg-secondary/60 text-muted-foreground border-border hover:text-foreground hover:bg-secondary",
-              disabled && "opacity-60 cursor-not-allowed"
+              "h-11 rounded-lg border px-3 text-sm font-semibold whitespace-nowrap transition-colors enabled:cursor-pointer focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60",
+              value === option.value ? "border-primary bg-primary-light text-primary" : "border-border enabled:hover:border-input enabled:hover:bg-surface-hover"
             )}
           >
-            {opt.label}
+            {option.label}
           </button>
         ))}
       </div>

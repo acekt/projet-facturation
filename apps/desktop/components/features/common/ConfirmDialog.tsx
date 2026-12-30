@@ -65,9 +65,9 @@ export function ConfirmDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!next && !lockRef.current) onOpenChange(false) }}>
-      <AlertDialogContent className="bg-card border-border">
+      <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle className="text-foreground">{title}</AlertDialogTitle>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         {children}
@@ -78,9 +78,8 @@ export function ConfirmDialog({
             variant={tone === "destructive" ? "destructive" : "default"}
             onClick={handleConfirm}
             disabled={pending || confirmDisabled}
-            className="cursor-pointer"
           >
-            {pending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+            {pending && <Loader2 className="animate-spin" />}
             {pending ? pendingLabel : confirmLabel}
           </Button>
         </AlertDialogFooter>

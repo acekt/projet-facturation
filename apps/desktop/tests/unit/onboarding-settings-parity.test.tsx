@@ -20,7 +20,12 @@ import { StepBank } from '@/app/setup/components/StepBank';
 import { StepSecurity } from '@/app/setup/components/StepSecurity';
 import { StepAdmin } from '@/app/setup/components/StepAdmin';
 import { SetupLeftPanel } from '@/app/setup/components/SetupLeftPanel';
+import { companyDraft } from '@/app/setup/hooks/useSetupWizard';
+import { DEFAULT_COMPANY_LOGO_DATA_URI } from '@/lib/constants/company-logo';
 import type { Settings } from '@/lib/store';
+
+/** L'année des numéros suit la date du jour. */
+const YEAR = new Date().getFullYear();
 
 describe('PARITÉ STRUCTURELLE & FONCTIONNELLE ONBOARDING <-> PARAMÈTRES', () => {
   const baseSettings: Settings = {
@@ -136,10 +141,8 @@ describe('PARITÉ STRUCTURELLE & FONCTIONNELLE ONBOARDING <-> PARAMÈTRES', () =
     setPhone: vi.fn(),
     handleCompanyNameChange: vi.fn(),
     handleSelectLegalForm: vi.fn(),
-    handleLogoUpload: vi.fn(),
     handleNextStep: vi.fn(),
     handleSubmit: vi.fn(),
-    cleanCompanyCode: 'GM',
     computedInvoicePrefix: 'FAC',
     computedQuotePrefix: 'DEV',
   };
@@ -178,24 +181,38 @@ describe('PARITÉ STRUCTURELLE & FONCTIONNELLE ONBOARDING <-> PARAMÈTRES', () =
     expect(tps?.tps).toBe(9.5);
   });
 
-  it('4. SetupLeftPanel : Affiche le logo officiel /logo.png, le numéro et le même total qu\'une vraie facture', () => {
+  it('4. SetupLeftPanel : montre la vraie feuille, avec le logo par défaut, le numéro et le même total qu\'une vraie facture', () => {
     render(<SetupLeftPanel wizard={mockWizard as any} />);
 
-    // Logo par défaut présent dans l'aperçu facture
-    const logoImgs = screen.getAllByAltText(/Logo Entreprise/i);
-    expect(logoImgs.length).toBeGreaterThan(0);
-    expect(logoImgs[0].getAttribute('src')).toBe('/logo.png');
+    expect(screen.getByAltText('Logo').getAttribute('src')).toBe(DEFAULT_COMPANY_LOGO_DATA_URI);
+    expect(screen.getByText('Global Maintenance')).toBeDefined();
+    expect(screen.getByText(`N° FAC-001/GM/${YEAR}`)).toBeDefined();
 
-    // Vrai format de numérotation légale
-    expect(screen.getByText('FAC-001/GM/2026')).toBeDefined();
-
-    // CSS 1 % de 500 000 = 5 000 ; TVA 18 % de 505 000 = 90 900 ; total 595 900 (ADR-0106). L'aperçu calculait la
-    // TVA sans la CSS et annonçait 595 000, un montant qu'aucune facture émise ne donnait.
-    expect(screen.getByText(/^595\s900\sFCFA$/i)).toBeDefined();
-    expect(screen.getByText(/^90\s900\sFCFA$/i)).toBeDefined();
-    expect(screen.getByText(/^5\s000\sFCFA$/i)).toBeDefined();
+    // CSS 1 % de 555 000 = 5 550 ; TVA 18 % de 560 550 = 100 899 ; total 661 449 (ADR-0106). L'aperçu calculait la TVA
+    // sans la CSS et annonçait un montant qu'aucune facture émise ne donnait.
+    expect(screen.getAllByText(/^661\s449\sFCFA$/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/^100\s899\sFCFA$/)).toBeDefined();
+    expect(screen.getByText(/^5\s550\sFCFA$/)).toBeDefined();
     // Pas de TPS dans le régime standard
     expect(screen.queryByText(/TPS/i)).toBeNull();
+  });
+
+  it('4 bis. L\'aperçu et l\'enregistrement partent des mêmes réglages', () => {
+    const draft = companyDraft({ ...mockWizard, address: '  ', companyCode: '', paymentDelay: 'À 60 jours', paymentMode: 'Chèque' });
+    expect(draft.address).toBe('Libreville, Gabon');
+    expect(draft.companyCode).toBe('GAB');
+    expect(draft.mentionsLegales).toContain('À 60 jours');
+    expect(draft.mentionsLegales).toContain('Chèque');
+    expect(draft.invoicePrefix).toBe('FAC');
+  });
+
+  it('4 ter. À l\'étape 2, le badge reprend le compte en cours de création, sans gêner les lecteurs d\'écran', () => {
+    const { container } = render(<SetupLeftPanel wizard={{ ...mockWizard, step: 2 } as any} />);
+    expect(screen.queryByText(`N° FAC-001/GM/${YEAR}`)).toBeNull();
+    const badge = container.querySelector('[aria-hidden="true"].relative');
+    expect(badge?.textContent).toContain('Christian Apinda');
+    expect(badge?.textContent).toContain('c.apinda');
+    expect(badge?.textContent).toContain('Global Maintenance');
   });
 
   it('5. StepAdmin : Contient le champ identifiant username et les boutons de navigation', () => {
@@ -219,9 +236,9 @@ describe('PARITÉ STRUCTURELLE & FONCTIONNELLE ONBOARDING <-> PARAMÈTRES', () =
       />
     );
 
-    expect(screen.getByText('FAC-001/GM/2026')).toBeDefined();
-    expect(screen.getByText('DEV-001/GM/2026')).toBeDefined();
-    expect(screen.getByText('AVR-001/GM/2026')).toBeDefined();
+    expect(screen.getByText(`FAC-001/GM/${YEAR}`)).toBeDefined();
+    expect(screen.getByText(`DEV-001/GM/${YEAR}`)).toBeDefined();
+    expect(screen.getByText(`AVR-001/GM/${YEAR}`)).toBeDefined();
   });
 
   it('7. Paramètres - SecuritySettingsTab : Supporte les options unifiées de session (15, 30, 60, 240, Jamais)', () => {
@@ -240,5 +257,23 @@ describe('PARITÉ STRUCTURELLE & FONCTIONNELLE ONBOARDING <-> PARAMÈTRES', () =
     expect(screen.getByRole('button', { name: /60 min \(Recommandé\)/i })).toBeDefined();
     expect(screen.getByRole('button', { name: /4 heures/i })).toBeDefined();
     expect(screen.getByRole('button', { name: /Jamais/i })).toBeDefined();
+  });
+
+  it('8. Entreprise et banque : mêmes champs, dans le même ordre, à l\'installation et dans les paramètres', () => {
+    const fieldIds = (element: React.ReactElement) => {
+      const { container, unmount } = render(element);
+      const ids = [...container.querySelectorAll('input:not([type="file"]), button[role="combobox"]')].map((field) => field.id);
+      unmount();
+      return ids;
+    };
+    const settingsProps = { formData: baseSettings, setFormData: vi.fn(), errors: {}, setErrors: vi.fn(), isAdmin: true };
+
+    const identity = fieldIds(<StepIdentity wizard={mockWizard as any} />);
+    expect(identity).toHaveLength(8);
+    expect(fieldIds(<CompanySettingsTab {...settingsProps} />)).toEqual(identity);
+
+    const bank = fieldIds(<StepBank wizard={mockWizard as any} />);
+    expect(bank).toHaveLength(6);
+    expect(fieldIds(<BankSettingsTab {...settingsProps} />)).toEqual(bank);
   });
 });

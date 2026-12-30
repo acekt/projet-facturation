@@ -1,5 +1,6 @@
 import { computeItemTotal } from "@/lib/math-logic";
 import type { Client, DraftItem, Service, Settings } from "@/lib/store";
+import { listInWords } from "@/lib/utils/french";
 import { documentDatesError } from "@/lib/utils/iso-date";
 
 /**
@@ -162,14 +163,20 @@ export function documentDraftErrors(
 export const hasDraftErrors = (errors: DocumentDraftErrors) =>
   Boolean(errors.client || errors.date || errors.secondaryDate || errors.discount || errors.lines.length > 0);
 
+export type DraftStep = "client" | "articles" | "final";
+
+/** Étape où en est la saisie : ce qu'il reste à compléter, puis la vérification (ADR-0109). */
+export const currentDraftStep = (errors: DocumentDraftErrors): DraftStep =>
+  errors.client ? "client" : errors.lines.length > 0 ? "articles" : "final";
+
 export interface StockShortage {
   name: string;
   requested: number;
   available: number;
 }
 
-/** Articles suivis en stock dont la quantité demandée dépasse la quantité disponible. */
-export function stockShortages(items: readonly DraftItem[], services: readonly Service[]): StockShortage[] {
+/** Articles suivis en stock que l'émission de la facture fait sortir, quantités regroupées par article. */
+export function stockLeaving(items: readonly DraftItem[], services: readonly Service[]): StockShortage[] {
   const requested = new Map<string, number>();
   const byId = new Map<string, Service>();
   for (const item of items) {
@@ -178,20 +185,26 @@ export function stockShortages(items: readonly DraftItem[], services: readonly S
     byId.set(service.id, service);
     requested.set(service.id, (requested.get(service.id) || 0) + (Number(item.quantity) || 0));
   }
-  return [...requested.entries()]
-    .map(([id, quantity]) => ({
-      name: byId.get(id)!.name,
-      requested: quantity,
-      available: Number(byId.get(id)!.stockQuantity) || 0,
-    }))
-    .filter((entry) => entry.requested > entry.available);
+  return [...requested.entries()].map(([id, quantity]) => ({
+    name: byId.get(id)!.name,
+    requested: quantity,
+    available: Number(byId.get(id)!.stockQuantity) || 0,
+  }));
 }
+
+/** Articles suivis en stock dont la quantité demandée dépasse la quantité disponible. */
+export const stockShortages = (items: readonly DraftItem[], services: readonly Service[]): StockShortage[] =>
+  stockLeaving(items, services).filter((entry) => entry.requested > entry.available);
 
 export interface TaxFlags {
   css: boolean;
   tps: boolean;
   tva: boolean;
 }
+
+/** Taxes appliquées, telles qu'elles se lisent à côté de leur montant : « CSS et TVA ». */
+export const appliedTaxNames = (flags: TaxFlags): string =>
+  listInWords([flags.css && "CSS", flags.tps && "TPS", flags.tva && "TVA"].filter((name): name is string => Boolean(name)));
 
 type RateSettings = Partial<Pick<Settings, "cssRate" | "tpsRate" | "tvaRate">>;
 

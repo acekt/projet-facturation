@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { SetupService } from '@/lib/services/SetupService';
@@ -12,5 +13,9 @@ export default async function SetupPage() {
   if (SetupService.isInitialized()) {
     redirect('/login');
   }
-  return <SetupClient />;
+  return (
+    <Suspense fallback={<div className="h-dvh bg-[#0b2170]" />}>
+      <SetupClient />
+    </Suspense>
+  );
 }

@@ -37,6 +37,12 @@ export function getStockValue(item: StockItemLike): number {
   return Math.max(0, getStockQuantity(item)) * Math.round(Number(item.unitPrice) || 0);
 }
 
+/** Ce qui suit un nombre écrit en grand : « en stock », ou « Lot en stock » quand l'article a sa propre unité. */
+export function stockUnitSuffix(unit?: string | null): string {
+  const label = unit?.trim() || "Unité";
+  return /^unités?$/i.test(label) ? "en stock" : `${label} en stock`;
+}
+
 /** « 12 unités », « 3 Lot » : seule l'unité par défaut s'accorde, les autres sont écrites comme saisies. */
 export function formatStockQuantity(quantity: number, unit?: string | null): string {
   const label = unit?.trim() || "Unité";

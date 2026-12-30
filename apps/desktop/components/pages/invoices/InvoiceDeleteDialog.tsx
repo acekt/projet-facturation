@@ -16,7 +16,7 @@ export function InvoiceDeleteDialog({ invoiceId, onOpenChange, onConfirm }: Invo
     <ConfirmDialog
       open={invoiceId !== null}
       onOpenChange={onOpenChange}
-      title="Supprimer ce brouillon ?"
+      title="Supprimer ce brouillon&nbsp;?"
       description="Le brouillon sera retiré de vos factures. Aucun numéro de facture n'est perdu."
       confirmLabel="Supprimer"
       pendingLabel="Suppression…"

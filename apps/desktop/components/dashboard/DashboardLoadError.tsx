@@ -2,20 +2,19 @@
 
 import { AlertCircle, RefreshCw } from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
+import { IconBubble } from "@workspace/ui/components/icon-tile"
 
 /** Lecture des indicateurs impossible : on le dit et on propose de réessayer, au lieu d'afficher des zéros. */
 export function DashboardLoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div
-      role="alert"
-      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
-    >
-      <span className="flex items-center gap-2 font-medium">
-        <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-        {message}
-      </span>
-      <Button variant="outline" size="sm" className="h-7 text-xs" onClick={onRetry}>
-        <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+    <div role="alert" className="panel flex flex-wrap items-center gap-x-4 gap-y-3 py-3.5 pr-3.5 pl-5">
+      <IconBubble icon={AlertCircle} tone="corail" />
+      <p className="min-w-0 flex-1 basis-60 text-sm">
+        <strong className="font-semibold">{message}</strong>{" "}
+        <span className="text-muted-foreground">Les derniers chiffres connus restent affichés.</span>
+      </p>
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        <RefreshCw aria-hidden="true" />
         Réessayer
       </Button>
     </div>

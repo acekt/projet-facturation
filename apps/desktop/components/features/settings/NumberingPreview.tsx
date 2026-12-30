@@ -5,42 +5,53 @@ import { DEFAULT_COMPANY_CODE } from "@/lib/constants/company"
 import { getLocalTodayIso } from "@/lib/utils"
 
 /** Même nettoyage que la numérotation du serveur (lib/api/numbering.ts). */
-const cleanPrefix = (value: string | null | undefined, fallback: string) =>
+export const cleanPrefix = (value: string | null | undefined, fallback: string) =>
   (value || "").trim().replace(/[-/]+$/, "").toUpperCase() || fallback
 
-export function previewDocumentNumber(prefix: string, companyCode: string | null | undefined): string {
+/** « FAC-152/ADS/2026 » : le rang (et la caisse, « P1-152 »), puis l'année. */
+const SEQUENCE = /-((?:[A-Z]+\d+-)?\d+)\/[^/]*\/(\d{4})$/
+
+/**
+ * Numéro que donneront ces réglages. `next` est le prochain numéro réel : le préfixe et le code peuvent changer pendant la
+ * saisie, le rang continue. Sans lui (installation), la numérotation commence à 001.
+ */
+export function previewDocumentNumber(prefix: string, companyCode: string | null | undefined, next?: string | null): string {
   const code = (companyCode || "").trim().toUpperCase() || DEFAULT_COMPANY_CODE
-  return `${prefix}-001/${code}/${getLocalTodayIso().slice(0, 4)}`
+  const [, sequence, year] = SEQUENCE.exec(next ?? "") ?? []
+  return `${prefix}-${sequence ?? "001"}/${code}/${year ?? getLocalTodayIso().slice(0, 4)}`
 }
 
-/** Premiers numéros que donnera la numérotation : identique à l'installation et dans les paramètres. */
+export interface NextNumbers {
+  invoice: string
+  quote: string
+  creditNote: string
+}
+
+/** Prochain numéro de chaque document : identique à l'installation et dans les paramètres. */
 export function NumberingPreview({
   companyCode,
   invoicePrefix,
   quotePrefix,
+  next,
 }: {
   companyCode?: string | null
   invoicePrefix?: string | null
   quotePrefix?: string | null
+  next?: NextNumbers | null
 }) {
-  const previews = [
-    { label: "Facture", prefix: cleanPrefix(invoicePrefix, "FAC") },
-    { label: "Devis", prefix: cleanPrefix(quotePrefix, "DEV") },
-    { label: "Avoir", prefix: "AVR" },
+  const rows = [
+    { label: "Prochaine facture", number: previewDocumentNumber(cleanPrefix(invoicePrefix, "FAC"), companyCode, next?.invoice) },
+    { label: "Prochain devis", number: previewDocumentNumber(cleanPrefix(quotePrefix, "DEV"), companyCode, next?.quote) },
+    { label: "Prochain avoir", number: previewDocumentNumber("AVR", companyCode, next?.creditNote) },
   ]
   return (
-    <div className="p-3.5 bg-secondary/40 rounded-xl border border-border space-y-2.5">
-      <p className="text-sm font-medium text-foreground">Aperçu de la numérotation</p>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {previews.map((preview) => (
-          <div key={preview.label} className="p-2.5 rounded-lg bg-card border border-border/80 space-y-1 min-w-0">
-            <p className="text-xs text-muted-foreground">{preview.label}</p>
-            <p className="text-sm font-mono font-semibold text-foreground truncate">
-              {previewDocumentNumber(preview.prefix, companyCode)}
-            </p>
-          </div>
-        ))}
-      </div>
-    </div>
+    <dl className="divide-y divide-border rounded-xl bg-surface-sunken px-4 text-sm">
+      {rows.map(({ label, number }) => (
+        <div key={label} className="flex items-baseline justify-between gap-4 py-2.5">
+          <dt className="shrink-0 text-muted-foreground">{label}</dt>
+          <dd className="min-w-0 truncate font-bold text-foreground tabular-nums" title={number}>{number}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }

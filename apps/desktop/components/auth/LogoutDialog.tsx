@@ -17,7 +17,7 @@ export function LogoutDialog({ open, onOpenChange }: LogoutDialogProps) {
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Se déconnecter ?"
+      title="Se déconnecter&nbsp;?"
       description={
         open && hasUnsavedChanges()
           ? "Votre saisie en cours n'est pas enregistrée. Elle sera perdue."

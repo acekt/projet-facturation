@@ -76,6 +76,8 @@ interface EditableSelectProps extends Pick<React.AriaAttributes, "aria-invalid" 
   addPlaceholder?: string;
   className?: string;
   disabled?: boolean;
+  /** Bouton qui ouvre la liste, quand la valeur s'écrit ailleurs, dans un champ libre (motif d'un avoir). */
+  trigger?: React.ReactElement;
 }
 
 export function EditableSelect({
@@ -84,10 +86,11 @@ export function EditableSelect({
   value,
   onChange,
   defaultOptions,
-  placeholder = "Sélectionner une option...",
-  addPlaceholder = "Nouvelle option...",
+  placeholder = "Choisir une option",
+  addPlaceholder = "Nouvelle option",
   className = "",
   disabled = false,
+  trigger,
   ...aria
 }: EditableSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -99,6 +102,7 @@ export function EditableSelect({
   const [isAdding, setIsAdding] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
   const cacheKey = cacheKeyFor(useStore((s) => s.user?.tenant_id), groupKey);
+  const isFreeText = trigger !== undefined;
 
   useEffect(() => {
     let active = true;
@@ -133,15 +137,16 @@ export function EditableSelect({
       }
     }
     // Si la valeur courante de l'enregistrement n'est pas dans la liste (ex: ancienne option supprimée),
-    // on l'affiche quand même pour préserver l'intégrité de l'enregistrement existant.
-    if (value && value.trim() !== "") {
+    // on l'affiche quand même pour préserver l'intégrité de l'enregistrement existant. Sauf quand elle s'écrit
+    // dans un champ libre : ce champ la montre déjà, et chaque frappe ajouterait une option.
+    if (!isFreeText && value && value.trim() !== "") {
       const currentKey = value.trim().toLowerCase();
       if (!map.has(currentKey)) {
         map.set(currentKey, { value: value.trim(), label: value.trim() });
       }
     }
     return Array.from(map.values());
-  }, [normalizedDefaults, customOptions, hiddenValues, value]);
+  }, [normalizedDefaults, customOptions, hiddenValues, value, isFreeText]);
 
   const selectedLabel = useMemo(() => {
     if (!value) return "";
@@ -179,7 +184,7 @@ export function EditableSelect({
         onChange(addedItem.value);
         setNewOptionText("");
         setIsOpen(false);
-        toast.success(`Option « ${addedItem.label} » ajoutée`);
+        toast.success(`Option «\u00a0${addedItem.label}\u00a0» ajoutée`);
       } else {
         toast.error(toUserMessage(res.error, "L'option n'a pas pu être ajoutée."));
       }
@@ -209,7 +214,7 @@ export function EditableSelect({
     // Option retirée alors qu'elle était choisie : on vide le champ. Avant, la première option de la liste la
     // remplaçait sans prévenir (un « Virement » devenait « Espèces »).
     if (value.toLowerCase() === lower) onChange("");
-    toast.success(`« ${optionToRemove.label} » retiré de la liste (les éléments existants sont conservés)`);
+    toast.success(`«\u00a0${optionToRemove.label}\u00a0» retiré de la liste (les éléments existants sont conservés)`);
     listRef.current?.querySelector<HTMLButtonElement>("[data-option]")?.focus();
   };
 
@@ -238,32 +243,35 @@ export function EditableSelect({
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen} modal>
       <PopoverTrigger asChild>
-        <button
-          id={id}
-          type="button"
-          disabled={disabled}
-          {...aria}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              setIsOpen(true);
-            }
-          }}
-          className={cn(
-            "flex h-10 w-full items-center justify-between rounded-md border border-input bg-background dark:bg-input/30 dark:hover:bg-input/50 px-3 py-2 text-sm shadow-xs outline-none transition-[color,box-shadow] hover:bg-muted/30 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer",
-            className
-          )}
-        >
-          <span className={cn("truncate", selectedLabel ? "text-foreground" : "text-muted-foreground")}>
-            {selectedLabel || placeholder}
-          </span>
-          <ChevronDown className="ml-2 h-4 w-4 shrink-0 text-muted-foreground opacity-70" />
-        </button>
+        {trigger ?? (
+          <button
+            id={id}
+            type="button"
+            disabled={disabled}
+            {...aria}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                setIsOpen(true);
+              }
+            }}
+            className={cn(
+              // Même champ que les listes déroulantes simples (`SelectTrigger`).
+              "flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-input bg-card px-3.5 text-left text-sm text-foreground outline-none transition-[border-color,box-shadow] duration-150 hover:border-slate-400 focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/16 data-[state=open]:border-ring data-[state=open]:ring-4 data-[state=open]:ring-ring/16 aria-invalid:border-destructive aria-invalid:ring-4 aria-invalid:ring-destructive/16 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-60",
+              className
+            )}
+          >
+            <span className={cn("truncate", selectedLabel ? "text-foreground" : "text-muted-foreground")}>
+              {selectedLabel || placeholder}
+            </span>
+            <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          </button>
+        )}
       </PopoverTrigger>
       <PopoverContent
-        align="start"
+        align={isFreeText ? "end" : "start"}
         collisionPadding={8}
-        className="w-[max(var(--radix-popover-trigger-width),240px)] max-w-[calc(100vw-1rem)] p-0 overflow-hidden rounded-lg"
+        className={cn("max-w-[calc(100vw-1rem)] overflow-hidden p-0", isFreeText ? "w-[400px]" : "w-[max(var(--radix-popover-trigger-width),300px)]")}
         onOpenAutoFocus={(e) => {
           const target =
             listRef.current?.querySelector<HTMLButtonElement>('[data-option][aria-pressed="true"]') ??
@@ -275,19 +283,19 @@ export function EditableSelect({
         }}
       >
         {mergedOptions.length === 0 ? (
-          <p className="px-3 py-3 text-xs text-muted-foreground">
+          <p className="px-4 py-3.5 text-sm text-muted-foreground">
             {canManageOptions ? "Aucune option. Ajoutez-en une ci-dessous." : "Aucune option disponible."}
           </p>
         ) : (
-          <ul ref={listRef} onKeyDown={handleListKeyDown} className="max-h-56 overflow-y-auto p-1">
+          <ul ref={listRef} onKeyDown={handleListKeyDown} className="max-h-64 overflow-y-auto overscroll-contain p-1.5">
             {mergedOptions.map((opt) => {
               const isSelected = value.toLowerCase() === opt.value.toLowerCase();
               return (
                 <li
                   key={opt.value}
                   className={cn(
-                    "group flex items-center rounded-md transition-colors",
-                    isSelected ? "bg-primary/10 text-primary" : "text-foreground hover:bg-muted focus-within:bg-muted"
+                    "group flex items-center rounded-[10px] transition-colors",
+                    isSelected ? "bg-primary-light text-primary" : "text-foreground focus-within:bg-surface-hover hover:bg-surface-hover"
                   )}
                 >
                   <button
@@ -299,11 +307,11 @@ export function EditableSelect({
                       setIsOpen(false);
                     }}
                     className={cn(
-                      "flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60",
-                      isSelected && "font-medium"
+                      "flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[10px] px-2.5 text-left text-sm focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ring",
+                      isSelected && "font-semibold"
                     )}
                   >
-                    <Check className={cn("h-3.5 w-3.5 shrink-0", isSelected ? "opacity-100" : "opacity-0")} />
+                    <Check aria-hidden="true" className={cn("size-4 shrink-0", isSelected ? "opacity-100" : "opacity-0")} />
                     <span className="truncate" title={opt.label}>{opt.label}</span>
                   </button>
                   {canManageOptions && (
@@ -312,9 +320,9 @@ export function EditableSelect({
                       aria-label={`Retirer « ${opt.label} » de la liste`}
                       title="Retirer de la liste (n'affecte pas les éléments existants)"
                       onClick={() => void handleRemoveOption(opt)}
-                      className="mr-1 shrink-0 cursor-pointer rounded p-1 text-muted-foreground/70 opacity-0 outline-none transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60"
+                      className="mr-1 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 focus-visible:outline-3 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 aria-hidden="true" className="size-4" />
                     </button>
                   )}
                 </li>
@@ -324,7 +332,7 @@ export function EditableSelect({
         )}
 
         {canManageOptions && (
-          <div className="flex items-center gap-1.5 border-t border-border bg-muted/30 p-2">
+          <div className="flex items-center gap-2 border-t border-border bg-surface-sunken p-2.5">
             <Input
               value={newOptionText}
               onChange={(e) => setNewOptionText(e.target.value)}
@@ -338,18 +346,16 @@ export function EditableSelect({
               aria-label={addPlaceholder}
               placeholder={addPlaceholder}
               maxLength={100}
-              className="h-8 text-xs bg-background"
+              className="h-10 min-w-0 flex-1 px-3 text-sm"
             />
             <Button
               type="button"
-              size="sm"
-              variant="secondary"
+              variant="soft"
               disabled={!newOptionText.trim() || isAdding}
               onClick={handleAddOption}
-              className="h-8 shrink-0 px-2.5 text-xs gap-1 cursor-pointer"
+              className="h-10 shrink-0 px-3"
             >
-              <Plus className="h-3.5 w-3.5" />
-              Ajouter
+              <Plus /> Ajouter
             </Button>
           </div>
         )}

@@ -238,7 +238,8 @@ describe('🚨 PHASE 8/10 : AUDIT TDD — UTILISATEURS & RÔLES (BCRYPT, ANTI-LO
       expect(useStore.getState().users[0].name).toBe('John Doe Senior');
 
       store.removeUser('u-store-1');
-      expect(useStore.getState().users[0].is_active).toBe(0);
+      // Un compte supprimé quitte la liste ; avant, il y restait comme « désactivé » jusqu'au rechargement (ADR-0109).
+      expect(useStore.getState().users).toHaveLength(0);
     });
   });
 });

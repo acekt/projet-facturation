@@ -1,153 +1,109 @@
 'use client';
 
 import * as React from 'react';
-import Image from 'next/image';
-import { Check, Circle, HardDrive } from 'lucide-react';
+import { Check, UserRound } from 'lucide-react';
+import { BrandLogo } from '@workspace/ui/components/brand-logo';
+import { initialsOf } from '@workspace/ui/components/icon-tile';
+import { DocumentSheet } from '@/components/features/common/DocumentPreview';
 import { previewDocumentNumber } from '@/components/features/settings/NumberingPreview';
-import { computeTotals } from '@/lib/math-logic';
-import { formatCurrency, formatDate, getLocalTodayIso } from '@/lib/utils';
-import { defaultTaxFlags, editorTaxRates } from '@/lib/utils/document-draft';
-import { defaultDueDate, writePaymentDelay } from '@/lib/utils/payment-terms';
-import { documentTaxLines } from '@/lib/utils/tax-rate';
-import { useSetupWizard } from '../hooks/useSetupWizard';
+import type { Settings } from '@/lib/store';
+import { getLocalTodayIso } from '@/lib/utils';
+import { isValidEmail } from '@/lib/utils/contact';
+import { isPasswordAccepted } from '@/lib/utils/password';
+import { buildSampleInvoice } from '@/lib/utils/sample-document';
+import { companyDraft, useSetupWizard } from '../hooks/useSetupWizard';
 
-interface SetupLeftPanelProps {
-  wizard: ReturnType<typeof useSetupWizard>;
+type Wizard = ReturnType<typeof useSetupWizard>;
+
+/** À gauche du formulaire, ce qu'il construit : la vraie feuille d'une facture, puis le badge de la personne. */
+export function SetupLeftPanel({ wizard }: { wizard: Wizard }) {
+  return (
+    <>
+      <BrandLogo className="gap-3.5 text-[32px]" markClassName="size-[46px]" seal="#14308f" />
+      <p className="mt-[clamp(18px,5vh,56px)] text-[clamp(34px,3.4vw,58px)] leading-[1.05] font-bold tracking-[-0.04em] text-balance">
+        Préparez votre espace
+      </p>
+      <p className="mt-3 max-w-[27em] text-lg text-pretty text-[#dce6ff]">
+        {wizard.step === 1
+          ? 'Vos factures prennent forme pendant la saisie. Tout reste enregistré sur cet ordinateur.'
+          : 'Vous ouvrirez Facturier avec cet identifiant. Tout reste enregistré sur cet ordinateur.'}
+      </p>
+      {wizard.step === 1 ? <SamplePaper wizard={wizard} /> : <AccessBadge wizard={wizard} />}
+    </>
+  );
 }
 
-const SAMPLE_HT = 500_000;
-
-export function SetupLeftPanel({ wizard }: SetupLeftPanelProps) {
-  const {
-    step,
-    companyName,
-    legalForm,
-    nif,
-    address,
-    logo,
-    companyCode,
-    computedInvoicePrefix,
-    tvaRate,
-    cssRate,
-    tpsRate,
-    paymentDelay,
-    bankName,
-    accountNumber,
-    iban,
-    name,
-    username,
-    email,
-  } = wizard;
-
-  // Même calcul que les vraies factures : l'aperçu annonçait 595 000 FCFA au lieu de 595 900 (TVA calculée sans la CSS).
-  const rates = { tvaRate, cssRate, tpsRate };
-  const flags = defaultTaxFlags(rates);
-  const totals = computeTotals([{ quantity: 1, unitPrice: SAMPLE_HT }], 0, editorTaxRates(rates), {
-    applyCss: flags.css,
-    applyTps: flags.tps,
-    applyTva: flags.tva,
-  });
-  const today = getLocalTodayIso();
-  const dueDate = defaultDueDate(today, writePaymentDelay('', paymentDelay));
-
-  const checklist = [
-    { label: "Nom de l'entreprise", done: Boolean(companyName.trim()), pending: 'à saisir' },
-    { label: 'Taxes et numérotation', done: Boolean(companyCode.trim()), pending: 'code à saisir' },
-    { label: 'Banque', done: Boolean(bankName.trim() && (accountNumber.trim() || iban.trim())), pending: 'facultatif' },
-    { label: 'Compte administrateur', done: Boolean(step === 2 && name.trim() && email.trim()), pending: 'étape 2' },
-  ];
-
-  const initials = name.trim().split(/\s+/).filter(Boolean).map((part) => part[0]).slice(0, 2).join('').toUpperCase();
+/** Même feuille et mêmes calculs qu'une facture émise. Le bas dépasse de la fenêtre : l'en-tête et les totaux se voient. */
+function SamplePaper({ wizard }: { wizard: Wizard }) {
+  // La feuille se redessine après la frappe : elle ne ralentit pas la saisie.
+  const shown = React.useDeferredValue(wizard);
+  const { settings, sample } = React.useMemo(() => {
+    const company = companyDraft(shown);
+    const settings = {
+      id: 1,
+      ...company,
+      companyName: company.companyName || 'Votre entreprise',
+      phone: company.companyPhone,
+      email: company.companyEmail,
+    } as Settings;
+    const number = previewDocumentNumber(company.invoicePrefix, company.companyCode);
+    return { settings, sample: buildSampleInvoice(settings, number, getLocalTodayIso()) };
+  }, [shown]);
 
   return (
-    <div className="hidden md:flex flex-col relative w-[44%] lg:w-[40%] xl:w-[38%] h-full bg-primary overflow-y-auto p-6 lg:p-8 justify-between gap-6 text-primary-foreground">
-      <div className="space-y-6">
-        <div className="flex items-center gap-3">
-          <div className="relative w-10 h-10 bg-white rounded-lg shadow-md overflow-hidden shrink-0">
-            <Image src="/logo.png" alt="" fill className="object-contain p-1" />
-          </div>
-          <div>
-            <p className="font-bold text-lg leading-tight">Facturier</p>
-            <p className="text-sm text-primary-foreground/80">Installation de votre espace</p>
-          </div>
+    <DocumentSheet
+      data={sample}
+      type="facture"
+      settings={settings}
+      className="mt-7 animate-in [--feuille:.46] duration-900 ease-out fade-in-0 slide-in-from-bottom-10 motion-reduce:animate-none min-[80rem]:[--feuille:.66] min-[90rem]:[--feuille:.78] min-[110rem]:ml-14 min-[110rem]:[--feuille:.92]"
+    />
+  );
+}
+
+/** Le compte en cours de création, aux couleurs du badge de la rubrique Utilisateurs. Le formulaire dit déjà tout cela. */
+function AccessBadge({ wizard }: { wizard: Wizard }) {
+  const { companyName, name, username, email, password } = wizard;
+  const isReady = Boolean(name.trim() && username.trim()) && isValidEmail(email) && isPasswordAccepted(password);
+  const rows = [
+    ['Identifiant', username.trim()],
+    ['E-mail', email.trim()],
+  ];
+  return (
+    <div
+      aria-hidden="true"
+      className="relative mt-20 ml-2 w-[clamp(290px,27vw,420px)] origin-top -rotate-3 animate-in duration-700 ease-out fade-in-0 slide-in-from-top-8 spin-in-[4deg] motion-reduce:animate-none min-[80rem]:ml-12 min-[110rem]:ml-32 [@media(max-height:779px)]:mt-14 [@media(max-height:779px)]:scale-[.84]"
+    >
+      <span className="absolute -top-10 left-1/2 z-10 h-[66px] w-[38px] -translate-x-1/2 rounded-[10px] bg-linear-to-b from-[#eef2fb] to-[#8b9cc4] shadow-[inset_0_2px_0_rgba(255,255,255,.8),0_10px_14px_-6px_rgba(3,10,40,.6)]" />
+      <div className="overflow-hidden rounded-[30px] bg-white text-[#0b1a42] shadow-[0_2px_4px_rgba(3,10,40,.25),0_44px_60px_-20px_rgba(3,10,40,.85)]">
+        <div className="relative h-[154px] bg-[linear-gradient(165deg,#3a70ff,#1246e0)] px-8 pt-[54px] text-center text-white">
+          <span className="absolute top-5 left-1/2 h-3 w-[74px] -translate-x-1/2 rounded-full bg-[#081c6c]" />
+          <p className="truncate text-lg font-bold">{companyName.trim() || 'Votre entreprise'}</p>
         </div>
-
-        <ul aria-label="Avancement" className="space-y-2 text-sm">
-          {checklist.map((item) => (
-            <li key={item.label} className="flex items-center gap-2">
-              {item.done ? <Check className="w-4 h-4 shrink-0" /> : <Circle className="w-4 h-4 shrink-0 opacity-60" />}
-              <span className={item.done ? 'font-medium' : 'text-primary-foreground/80'}>
-                {item.label}
-                {item.done ? <span className="sr-only"> : rempli</span> : ` : ${item.pending}`}
-              </span>
-            </li>
-          ))}
-        </ul>
-
-        {step === 1 ? (
-          <div className="space-y-2">
-            <p className="text-sm font-medium">Aperçu d&apos;une facture</p>
-            <div className="bg-white text-slate-900 rounded-xl p-4 shadow-lg space-y-3 text-xs">
-              <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
-                <div className="flex items-start gap-3 min-w-0">
-                  <img src={logo || '/logo.png'} alt="Logo Entreprise" className="w-11 h-11 object-contain shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold truncate">{companyName.trim() || 'Votre entreprise'}</p>
-                    <p className="text-slate-600 truncate">
-                      {[legalForm.trim(), nif.trim() && `NIF ${nif.trim()}`].filter(Boolean).join(' · ')}
-                    </p>
-                    {address.trim() && <p className="text-slate-600 truncate">{address.trim()}</p>}
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <p className="font-mono font-semibold">{previewDocumentNumber(computedInvoicePrefix, companyCode)}</p>
-                  <p className="text-slate-600">{formatDate(today)}</p>
-                </div>
+        <div className="px-8 pb-8 text-center">
+          <span className="relative mx-auto -mt-[50px] flex size-[104px] items-center justify-center rounded-full bg-[#e6edff] text-[38px] font-bold text-[#1450f5] ring-[7px] ring-white">
+            {name.trim() ? initialsOf(name) : <UserRound className="size-12" />}
+          </span>
+          <p className="truncate pt-4 text-2xl font-bold tracking-[-0.02em]">{name.trim() || 'Votre nom'}</p>
+          <p className="pt-2.5">
+            <span className="inline-flex rounded-full bg-[#dce7ff] px-3 py-1 text-sm font-semibold text-[#103fc6]">Administrateur</span>
+          </p>
+          <dl className="mt-5 divide-y divide-[#e1e8f8] text-sm">
+            {rows.map(([label, value]) => (
+              <div key={label} className="flex min-h-11 items-center justify-between gap-5 py-2.5">
+                <dt className="shrink-0 text-[#55648f]">{label}</dt>
+                <dd className="min-w-0 truncate font-semibold">
+                  {value || <span className="block h-2.5 w-24 rounded-full bg-[#e1e8f8]" />}
+                </dd>
               </div>
-
-              <dl className="space-y-1.5 tabular-nums">
-                <div className="flex justify-between gap-3">
-                  <dt>Exemple de prestation</dt>
-                  <dd>{formatCurrency(SAMPLE_HT)}</dd>
-                </div>
-                {documentTaxLines(totals, rates).map((tax) => (
-                  <div key={tax.key} className="flex justify-between gap-3 text-slate-600">
-                    <dt>{tax.label}</dt>
-                    <dd>{formatCurrency(tax.amount)}</dd>
-                  </div>
-                ))}
-                <div className="flex justify-between gap-3 pt-2 border-t border-slate-200 text-sm font-semibold">
-                  <dt>Total à payer</dt>
-                  <dd>{formatCurrency(totals.total)}</dd>
-                </div>
-              </dl>
-
-              <p className="text-slate-600">
-                Échéance : {formatDate(dueDate)}
-                {bankName.trim() ? ` · ${bankName.trim()}` : ''}
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div className="flex items-center gap-3 rounded-xl bg-primary-foreground/10 border border-primary-foreground/20 p-4">
-            <div aria-hidden="true" className="w-11 h-11 rounded-full bg-white text-primary font-semibold flex items-center justify-center shrink-0">
-              {initials || 'AD'}
-            </div>
-            <div className="min-w-0 text-sm">
-              <p className="font-semibold truncate">{name.trim() || 'Votre nom'}</p>
-              <p className="text-primary-foreground/80 truncate">{email.trim() || 'Votre e-mail'}</p>
-              <p className="text-primary-foreground/80 truncate">
-                {username.trim() ? `Identifiant : ${username.trim()} · ` : ''}Administrateur
-              </p>
-            </div>
-          </div>
-        )}
+            ))}
+          </dl>
+        </div>
       </div>
-
-      <p className="flex items-start gap-2 text-sm text-primary-foreground/80">
-        <HardDrive className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
-        Vos données sont enregistrées sur cet ordinateur. Internet n&apos;est pas nécessaire pour travailler.
-      </p>
+      {isReady && (
+        <span className="absolute -right-9 -bottom-12 flex size-[84px] animate-in items-center justify-center rounded-full bg-[radial-gradient(circle_at_34%_26%,#5ff0de,#12c2b0_52%,#0a9384)] text-white shadow-[inset_0_-6px_12px_rgba(4,70,62,.45),inset_0_3px_4px_rgba(255,255,255,.6),0_22px_26px_-10px_rgba(3,10,40,.75)] duration-300 ease-out zoom-in-50 fade-in-0 motion-reduce:animate-none">
+          <Check className="size-11" strokeWidth={3.6} />
+        </span>
+      )}
     </div>
   );
 }

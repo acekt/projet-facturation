@@ -102,7 +102,7 @@ describe('Copilot', () => {
     await ok(createCreditNote({ invoiceId: first.id, reason: 'Annulation', items: [line] } as never));
     db.prepare(`INSERT INTO clients (id, name, status, tenant_id) VALUES ('c-inactif', 'AAA Inactif', 'inactive', ?)`).run(TENANT);
     const { suggestions } = await ok(getCopilotContextSuggestionsAction());
-    expect(suggestions).toContain('⚠️ Factures en retard à relancer (1)');
+    expect(suggestions).toContain('Factures en retard à relancer (1)');
     expect(suggestions.join(' ')).not.toContain('AAA Inactif');
   });
 });

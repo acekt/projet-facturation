@@ -102,6 +102,13 @@ contextBridge.exposeInMainWorld('electron', {
   reportAppReady: () => ipcRenderer.invoke('app:report-ready'),
 
   /**
+   * Accorde les boutons réduire, agrandir et fermer à la page affichée derrière eux (Windows).
+   * @param {'light' | 'dark'} tone - `light` sur un fond sombre, `dark` sur un fond clair.
+   * @returns {Promise<{ success: boolean }>}
+   */
+  setWindowControls: (tone) => ipcRenderer.invoke('app:set-window-controls', tone),
+
+  /**
    * Identifiant de la plateforme OS — lecture seule, pas d'invoke réseau.
    * @type {'win32' | 'darwin' | 'linux'}
    */

@@ -16,7 +16,7 @@ export default async function LoginPage() {
   }
 
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Chargement...</div>}>
+    <Suspense fallback={<div className="h-dvh bg-[#0b2170]" />}>
       <LoginClient />
     </Suspense>
   );

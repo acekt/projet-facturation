@@ -14,10 +14,12 @@ export interface InvoiceStatusInfo {
   invoiceNumber?: string
 }
 
+/** to_refund : trop-perçu à rendre ; kept : gardé en crédit ; unlinked : facture introuvable, rien n'est vérifiable. */
+export type CreditNoteNature = "to_refund" | "kept" | "refunded" | "deducted" | "unlinked" | "cancelled"
+
 export interface CreditNoteNatureInfo {
-  type: "deduction" | "refund" | "credit_balance" | "cancelled"
+  key: CreditNoteNature
   label: string
-  badgeClass: string
   description: string
 }
 
@@ -29,10 +31,10 @@ export function getEffectiveCreditNoteCategory(
   invoiceInfo?: InvoiceStatusInfo | null
 ): EffectiveCreditNoteCategory {
   // Le filtre suit le badge : sans cela, un avoir affiché « Crédit client » se rangeait sous « À rembourser ».
-  const nature = getCreditNoteNatureInfo(note, invoiceInfo)
-  if (nature.type === "cancelled") return "cancelled"
-  if (nature.type === "credit_balance") return "credit"
-  return nature.type === "refund" && nature.label !== "Remboursé au client" ? "open" : "applied"
+  const { key } = getCreditNoteNatureInfo(note, invoiceInfo)
+  if (key === "cancelled") return "cancelled"
+  if (key === "kept") return "credit"
+  return key === "to_refund" ? "open" : "applied"
 }
 
 /** Que faire du trop-perçu : le rendre au client, ou le lui garder en crédit. */
@@ -60,6 +62,12 @@ export function isKeptAsCredit(rawReason: string | null | undefined): boolean {
   return reason.includes("[crédit client]") || reason.includes("à valoir") || reason.includes("avance")
 }
 
+const DEDUCTED: CreditNoteNatureInfo = {
+  key: "deducted",
+  label: "Déduit de la facture",
+  description: "Déduit de ce que le client doit. Aucune somme à lui rendre.",
+}
+
 export function getCreditNoteNatureInfo(
   note: CreditNote,
   invoiceInfo?: InvoiceStatusInfo | null
@@ -71,9 +79,8 @@ export function getCreditNoteNatureInfo(
 
   if (st === "cancelled" || st === "annule") {
     return {
-      type: "cancelled",
+      key: "cancelled",
       label: "Annulé",
-      badgeClass: "bg-muted text-muted-foreground border-border",
       description: "Avoir annulé : il ne compte plus dans le solde de la facture.",
     }
   }
@@ -84,33 +91,25 @@ export function getCreditNoteNatureInfo(
       const overpaid = invoiceInfo.paidAmount + invoiceInfo.creditedAmount - invoiceInfo.total
       if (overpaid > 0 && isKeptAsCredit(reason)) {
         return {
-          type: "credit_balance",
+          key: "kept",
           label: "Crédit client",
-          badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30",
           description: "Le trop-perçu est gardé en crédit pour le client. Il peut encore lui être remboursé.",
         }
       }
       if (overpaid > 0) {
         return {
-          type: "refund",
+          key: "to_refund",
           label: "À rembourser",
-          badgeClass: "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30",
           description: "Le client a payé plus que le montant net de la facture : le trop-perçu peut lui être remboursé.",
         }
       }
-      return {
-        type: "deduction",
-        label: "Imputé sur facture",
-        badgeClass: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30",
-        description: "Déduit de ce que le client doit (aucune somme à lui rembourser).",
-      }
+      return DEDUCTED
     }
     // Sans facture retrouvée, rien ne prouve un trop-perçu : une facture payée ne se supprime pas, et le serveur
     // refuse ce remboursement. « À rembourser » invitait à sortir de l'argent que le client n'avait pas versé.
     return {
-      type: "deduction",
+      key: "unlinked",
       label: note.invoiceId ? "Facture supprimée" : "Sans facture liée",
-      badgeClass: "bg-muted text-muted-foreground border-border",
       description: note.invoiceId
         ? "La facture liée a été supprimée sans avoir été payée : rien à rembourser."
         : "Aucune facture liée : le montant payé par le client ne peut pas être vérifié.",
@@ -119,28 +118,21 @@ export function getCreditNoteNatureInfo(
 
   if (isExplicitRefund) {
     return {
-      type: "refund",
+      key: "refunded",
       label: "Remboursé au client",
-      badgeClass: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30",
-      description: "Restitution de fonds décaissée au client.",
+      description: "La somme a été rendue au client.",
     }
   }
 
   if (isExplicitCredit) {
     return {
-      type: "credit_balance",
+      key: "kept",
       label: "Crédit client",
-      badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30",
-      description: "Montant conservé comme crédit sur de futurs achats.",
+      description: "La somme est gardée en crédit pour les prochains achats du client.",
     }
   }
 
-  return {
-    type: "deduction",
-    label: "Imputé sur facture",
-    badgeClass: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30",
-    description: "Déduit de la créance client (aucun flux monétaire décaissé).",
-  }
+  return DEDUCTED
 }
 
 /** Situation des factures liées à un avoir, calculée une fois par facture. */

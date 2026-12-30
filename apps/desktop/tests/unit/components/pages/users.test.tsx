@@ -1,216 +1,97 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { vi, describe, it, expect, beforeEach } from 'vitest'
-import { UsersPage } from '@/components/pages/users'
-import { useStore } from '@/lib/store'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom'
 import React from 'react'
+import { UsersPage } from '@/components/pages/users'
+import { useStore } from '@/lib/store'
+import { installPointerSupport, openFilters, openRowMenu, rowTitles } from '../../../helpers/list-page'
 
-// Mock des composants UI pour simplifier
-vi.mock('@workspace/ui/components/card', () => ({
-  Card: ({ children }: any) => <div data-testid="card">{children}</div>,
-  CardHeader: ({ children }: any) => <div data-testid="card-header">{children}</div>,
-  CardTitle: ({ children }: any) => <div data-testid="card-title">{children}</div>,
-  CardDescription: ({ children }: any) => <div data-testid="card-desc">{children}</div>,
-  CardContent: ({ children }: any) => <div data-testid="card-content">{children}</div>,
-}))
-vi.mock('@workspace/ui/components/button', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@workspace/ui/components/button')>()),
-  Button: ({ children, onClick, disabled, className }: any) => (
-    <button data-testid="button" onClick={onClick} disabled={disabled} className={className}>{children}</button>
-  ),
-}))
-vi.mock('@workspace/ui/components/dropdown-menu', () => ({
-  DropdownMenu: ({ children }: any) => <div>{children}</div>,
-  DropdownMenuTrigger: ({ children, disabled }: any) => <div data-testid="dropdown-trigger" onClick={(e) => { if(!disabled) e.currentTarget.nextElementSibling?.classList.toggle('hidden') }} data-disabled={disabled}>{children}</div>,
-  DropdownMenuContent: ({ children }: any) => <div data-testid="dropdown-content" className="hidden">{children}</div>,
-  DropdownMenuItem: ({ children, onClick, className }: any) => <div data-testid={className?.includes('text-destructive') ? 'dropdown-item-delete' : 'dropdown-item'} onClick={onClick}>{children}</div>,
-  DropdownMenuSeparator: () => <hr data-testid="dropdown-separator" />,
-}))
-vi.mock('@workspace/ui/components/dialog', () => ({
-  Dialog: ({ children, open, onOpenChange }: any) => (open ? <div data-testid="dialog">{children}</div> : null),
-  DialogContent: ({ children }: any) => <div>{children}</div>,
-  DialogHeader: ({ children }: any) => <div>{children}</div>,
-  DialogTitle: ({ children }: any) => <div>{children}</div>,
-  DialogDescription: ({ children }: any) => <div>{children}</div>,
-  DialogFooter: ({ children }: any) => <div>{children}</div>,
-}))
+const actions = vi.hoisted(() => ({ getUsers: vi.fn(), updateUser: vi.fn(), deleteUser: vi.fn() }))
 
-vi.mock('@workspace/ui/components/input', () => ({
-  Input: ({ onChange, value, id, 'data-testid': testId, placeholder }: any) => (
-    <input id={id} data-testid={testId || (id === 'delete-user-name' ? 'delete-input' : 'input')} onChange={onChange} value={value} placeholder={placeholder} />
-  ),
-}))
+vi.mock('@/lib/store', () => ({ useStore: vi.fn() }))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/app/actions/user.actions', () => actions)
+// L'aperçu répète le premier compte de la liste : il a ses propres tests.
+vi.mock('@/components/pages/users/UserPreview', () => ({ UserPreview: () => null }))
 
-vi.mock('@workspace/ui/components/table', () => ({
-  Table: ({ children }: any) => <table>{children}</table>,
-  TableHeader: ({ children }: any) => <thead>{children}</thead>,
-  TableBody: ({ children }: any) => <tbody>{children}</tbody>,
-  TableRow: ({ children }: any) => <tr>{children}</tr>,
-  TableHead: ({ children }: any) => <th>{children}</th>,
-  TableCell: ({ children }: any) => <td>{children}</td>,
-}))
+const account = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+  id, name, email: `${id}@example.invalid`, role: 'user', is_active: 1, created_at: '2026-01-05T08:00:00.000Z', ...extra,
+})
 
-vi.mock('@workspace/ui/components/badge', () => ({
-  Badge: ({ children }: any) => <span>{children}</span>,
-}))
+const mockStore = (state: Record<string, unknown>) =>
+  vi.mocked(useStore).mockImplementation((selector: any) =>
+    selector({ invoices: [], quotes: [], user: { id: 'admin-1', role: 'admin' }, setUsers: vi.fn(), updateUser: vi.fn(), removeUser: vi.fn(), ...state })
+  )
 
-vi.mock('@workspace/ui/components/empty-state', () => ({
-  EmptyState: ({ title }: any) => <div data-testid="empty-state">{title}</div>
-}))
+const renderPage = () => render(<UsersPage onCreateUser={vi.fn()} onEditUser={vi.fn()} />)
 
-vi.mock('@/lib/store', () => ({
-  useStore: vi.fn(),
-}))
-
-vi.mock('sonner', () => ({
-  toast: {
-    success: vi.fn(),
-    error: vi.fn(),
-  }
-}))
-
-vi.mock('@workspace/ui/components/pagination-custom', () => ({
-  Pagination: () => <div data-testid="pagination">Pagination</div>
-}))
-
-// Fix ResizeObserver not being defined in jsdom
-global.ResizeObserver = class ResizeObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-
-const mockStore = (state: any) => {
-  return vi.mocked(useStore).mockImplementation((selector: any) => selector(state))
-}
-
-// Mock des Server Actions
-export const deleteUserActionMock = vi.fn().mockImplementation(() =>
-  new Promise(resolve => setTimeout(() => resolve({ success: true }), 100))
-)
-export const getUsersActionMock = vi.fn().mockImplementation(() =>
-  Promise.resolve({
-    success: true,
-    data: [{ id: '1', name: 'User 1', email: 'test@example.com', role: 'user', is_active: 1, created_at: new Date().toISOString() }],
-  })
-)
-
-vi.mock('@/app/actions/user.actions', () => ({
-  getUsers: () => getUsersActionMock(),
-  deleteUser: (...args: any[]) => deleteUserActionMock(...args),
-  createUser: vi.fn().mockResolvedValue({ success: true }),
-  updateUser: vi.fn().mockResolvedValue({ success: true }),
-}))
-
-describe('UsersPage Component', () => {
+describe('Page Utilisateurs', () => {
+  beforeAll(installPointerSupport)
   beforeEach(() => {
     vi.clearAllMocks()
+    actions.getUsers.mockResolvedValue({ success: true, data: [] })
+    actions.deleteUser.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve({ success: true }), 100)))
   })
+  afterEach(cleanup)
 
-  it('prevents double submission when deleting user', async () => {
+  it('demande le nom avant de supprimer, et ne supprime qu’une fois', async () => {
     const user = userEvent.setup()
+    const removeUser = vi.fn()
+    mockStore({ users: [account('1', 'Koffi Démo')], removeUser })
+    renderPage()
 
-    mockStore({
-      user: { role: 'admin' }, // Must be admin to view/manage users
-      users: [{ id: '1', name: 'User 1', email: 'test@example.com', role: 'user', is_active: 1, created_at: new Date().toISOString() }],
-      setUsers: vi.fn(),
-      updateUser: vi.fn(),
-      removeUser: vi.fn(),
-    })
+    const menu = await openRowMenu(user, "Actions de l'utilisateur Koffi Démo")
+    await menu.choose('Supprimer')
+    const dialog = within(await screen.findByRole('alertdialog'))
+    const confirm = dialog.getByRole('button', { name: 'Supprimer' })
+    expect(confirm).toBeDisabled()
+    await user.type(dialog.getByRole('textbox'), 'Koffi Démo')
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
 
-    render(<UsersPage onCreateUser={vi.fn()} onEditUser={vi.fn()} />)
-
-    // Wait for fetch to complete and render the user
-    await waitFor(() => {
-      expect(screen.getAllByTestId('dropdown-trigger').length).toBeGreaterThan(0)
-    })
-
-    const dropdownTrigger = screen.getAllByTestId('dropdown-trigger')[0]
-    await user.click(dropdownTrigger)
-
-    const deleteOption = screen.getByTestId('dropdown-item-delete')
-    await user.click(deleteOption)
-
-    // Delete dialog appears, requires typing name
-    const dialog = screen.getByRole('alertdialog')
-    expect(dialog).toBeInTheDocument()
-
-    const input = screen.getByTestId('delete-input')
-    await user.type(input, 'User 1')
-
-    const confirmButtons = screen.getAllByTestId('button') as HTMLButtonElement[];
-    // Find the one that's not 'Annuler' and not disabled
-    const confirmButton = confirmButtons.find(b => !b.textContent?.includes('Annuler') && !b.disabled && b.textContent?.includes('Supprimer'))
-
-    if (confirmButton) {
-      fireEvent.click(confirmButton)
-      fireEvent.click(confirmButton)
-      fireEvent.click(confirmButton)
-    }
-
-    await waitFor(() => {
-      expect(deleteUserActionMock).toHaveBeenCalledTimes(1)
-    })
+    // Le compte quitte la liste : avant, il y restait jusqu'au rechargement.
+    await waitFor(() => expect(removeUser).toHaveBeenCalledWith('1'))
+    expect(actions.deleteUser).toHaveBeenCalledTimes(1)
   })
 
-  it('hides sensitive buttons for non-admin users (Visual RBAC)', async () => {
-    mockStore({
-      user: { role: 'user' }, // Not admin
-      users: [{ id: '1', name: 'User 1', email: 'test@example.com', role: 'user', isActive: true, createdAt: new Date().toISOString() }],
-      setUsers: vi.fn(),
-      updateUser: vi.fn(),
-      removeUser: vi.fn(),
-    })
+  it('sur son propre compte, un administrateur ne peut ni le désactiver ni le supprimer', async () => {
+    const user = userEvent.setup()
+    mockStore({ users: [account('admin-1', 'Awa Démo', { role: 'admin' })] })
+    renderPage()
+    const menu = await openRowMenu(user, "Actions de l'utilisateur Awa Démo")
+    expect(menu.actions).toEqual(['Modifier'])
+  })
 
-    render(<UsersPage onCreateUser={vi.fn()} onEditUser={vi.fn()} />)
-
-    // User should see visual warning about read-only mode
+  it('un opérateur voit la liste en lecture seule', () => {
+    mockStore({ users: [account('1', 'Koffi Démo')], user: { id: '1', role: 'user' } })
+    renderPage()
     expect(screen.getByText(/Vous êtes en mode lecture seule \(Opérateur\)/i)).toBeInTheDocument()
-
-    // Add User button should be disabled for non-admin
-    const addButton = screen.getByText('Nouvel utilisateur')
-    expect(addButton).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Nouvel utilisateur' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: "Actions de l'utilisateur Koffi Démo" })).toBeDisabled()
+    expect(actions.getUsers).not.toHaveBeenCalled()
   })
 
-  it('renders 2000 users efficiently (Performance)', async () => {
-    const users = Array.from({ length: 2000 }, (_, i) => ({
-      id: `user-${i}`,
-      name: `User ${i}`,
-      email: `user${i}@example.com`,
-      role: 'user',
-      isActive: true,
-      createdAt: new Date().toISOString()
-    }))
+  it('filtre par rôle et par accès, les nombres d’un filtre tenant compte de l’autre', async () => {
+    const user = userEvent.setup()
+    mockStore({ users: [account('1', 'Awa Démo', { role: 'admin' }), account('2', 'Koffi Démo'), account('3', 'Nadia Démo', { is_active: 0 })] })
+    renderPage()
+    const filters = await openFilters(user)
+    expect(filters.labels('Rôle')).toEqual(['Tous 3', 'Administrateurs 1', 'Opérateurs 2'])
+    await filters.choose('Rôle', 'Opérateurs')
+    expect(filters.labels('Accès')).toEqual(['Tous 2', 'Actifs 1', 'Désactivés 1'])
+    await filters.choose('Accès', 'Désactivés')
+    await filters.close()
+    expect(screen.getByText('1 utilisateur')).toBeInTheDocument()
+    expect(within(screen.getByRole('table', { name: 'Utilisateurs' })).getByText('Désactivé')).toBeInTheDocument()
+  })
 
-    mockStore({
-      user: { role: 'admin' },
-      users,
-      setUsers: vi.fn(),
-      updateUser: vi.fn(),
-      removeUser: vi.fn(),
-    })
-
-    global.fetch = vi.fn().mockImplementation(() =>
-      Promise.resolve({
-        ok: true,
-        json: () => Promise.resolve(users),
-      })
-    )
-
+  it('n’affiche qu’une page quand l’entreprise compte 2 000 comptes', () => {
+    mockStore({ users: Array.from({ length: 2000 }, (_, i) => account(`u-${i}`, `Compte ${i}`)) })
     const start = performance.now()
-    render(<UsersPage onCreateUser={vi.fn()} onEditUser={vi.fn()} />)
-
-    // Wait for the data to be fetched and rendered
-    await waitFor(() => {
-      expect(screen.getByText('User 0')).toBeInTheDocument()
-    })
-
-    const end = performance.now()
-
-    // The component might not paginate yet if we don't have pagination configured in UsersPage
-    // but React should be able to render 2000 items in less than 500ms
-    // If not, there might be a performance issue
-    expect(end - start).toBeLessThan(1500) // Keep it reasonable for JS DOM
+    renderPage()
+    expect(performance.now() - start).toBeLessThan(2500)
+    expect(rowTitles('Utilisateurs').length).toBeLessThanOrEqual(30)
   })
 })

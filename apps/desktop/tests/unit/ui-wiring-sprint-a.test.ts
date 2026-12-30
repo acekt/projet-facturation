@@ -33,24 +33,18 @@ describe('Sprint A UI Wiring Tests', () => {
     expect(content).toContain('setSuccessModalData');
   });
 
-  it('should have + Nouveau client in DocumentCommercialHeader.tsx', () => {
+  it('should propose « Nouveau client » in DocumentCommercialHeader.tsx', () => {
     const content = fs.readFileSync(path.resolve(__dirname, '../../components/editor/DocumentCommercialHeader.tsx'), 'utf8');
-    expect(content).toContain('+ Nouveau');
+    expect(content).toContain('Nouveau client');
     expect(content).toContain('setIsClientFormOpen(true)');
     expect(content).toContain('ClientFormDialog');
   });
 
-  it('should have + Nouveau service in EditorItemsTable.tsx', () => {
+  it('should propose « Nouveau service » in EditorItemsTable.tsx', () => {
     const content = fs.readFileSync(path.resolve(__dirname, '../../components/editor/EditorItemsTable.tsx'), 'utf8');
-    expect(content).toContain('+ Nouveau');
+    expect(content).toContain('Nouveau service');
     expect(content).toContain('setIsServiceFormOpen(true)');
     expect(content).toContain('ServiceFormDialog');
-  });
-
-  it('should have getClientPaymentHistory and payments tab in ClientDetailsDialog.tsx', () => {
-    const content = fs.readFileSync(path.resolve(__dirname, '../../components/pages/clients/ClientDetailsDialog.tsx'), 'utf8');
-    expect(content).toContain('getClientPaymentHistory');
-    expect(content).toContain('TabsTrigger value="payments"');
   });
 
   it('should have progress and acompte history in PaymentDialog.tsx', () => {

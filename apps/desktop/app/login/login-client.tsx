@@ -9,21 +9,32 @@ import { PasswordInput } from "@/components/features/common/PasswordInput";
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useStore } from "@/lib/store";
+import { AuthScene } from "@workspace/ui/components/auth-scene";
+import { BrandLogo } from "@workspace/ui/components/brand-logo";
+import { Illustration } from "@workspace/ui/components/illustration";
 import { Input } from "@workspace/ui/components/input";
 import { Button } from "@workspace/ui/components/button";
 import { Checkbox } from "@workspace/ui/components/checkbox";
 import { Label } from "@workspace/ui/components/label";
 import { toast } from "sonner";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import Image from "next/image";
-import { CircleAlert, Loader2, User } from "lucide-react";
+import { CircleAlert, Info, Loader2, LockKeyhole, LogIn, Mail, ShieldCheck, Users } from "lucide-react";
+import { AccountField } from "@/components/auth/account-field";
+import { ForgotPassword, LocalSpace } from "@/components/auth/login-popovers";
+import { DetailsNote } from "@/components/features/common/DetailsDialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UpdateButton } from "@/components/layout/update-button";
+import {
+  forgetAccount,
+  readRememberedAccounts,
+  readRememberedUsername,
+  rememberAccount,
+  type RememberedAccount,
+} from "@/lib/auth/remembered-accounts";
+import { useWindowControls } from "@/lib/hooks/useWindowControls";
 
 /** Délai avant rechargement complet si router.push("/") n'a pas abouti. */
 const LOGIN_NAVIGATION_FALLBACK_MS = 8_000;
 
-const REMEMBERED_USERNAME_KEY = "facturier_remembered_username";
 const INVALID_CREDENTIALS = "E-mail, identifiant ou mot de passe incorrect.";
 
 const REDIRECT_ERRORS: Record<string, string> = {
@@ -34,31 +45,15 @@ const REDIRECT_ERRORS: Record<string, string> = {
 /** Message à garder sous les yeux tant que la personne n'a pas corrigé : une notification disparaît trop vite. */
 type FormMessage = { tone: "error" | "info"; text: string };
 
-const SLIDES = [
-  {
-    image: "/login-img-2.svg",
-    title: "Devis, factures et avoirs",
-    text: "Créez vos documents, suivez les règlements et relancez vos clients au même endroit.",
-  },
-  {
-    image: "/login-img-3.svg",
-    title: "Taxes calculées pour vous",
-    text: "CSS, TPS et TVA sont appliquées selon les taux enregistrés dans vos paramètres.",
-  },
-  {
-    image: "/login-img-4.svg",
-    title: "Même sans connexion",
-    text: "Vos données sont enregistrées sur ce poste : vous travaillez aussi sans internet.",
-  },
-];
-
 export default function LoginClient() {
   const [username, setUsername] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [isRedirecting, setIsRedirecting] = React.useState(false);
-  const [currentSlide, setCurrentSlide] = React.useState(0);
   const [rememberMe, setRememberMe] = React.useState(false);
+  const [accounts, setAccounts] = React.useState<RememberedAccount[]>([]);
+  // Compte retenu sur ce poste, choisi au lieu d'être tapé. `username` garde toujours l'identifiant envoyé.
+  const [account, setAccount] = React.useState<RememberedAccount | null>(null);
   const [isForgotPassword, setIsForgotPassword] = React.useState(false);
   const [message, setMessage] = React.useState<FormMessage | null>(null);
 
@@ -74,7 +69,7 @@ export default function LoginClient() {
     []
   );
   const passwordRef = React.useRef<HTMLInputElement>(null);
-  const reduceMotion = useReducedMotion();
+  useWindowControls("light");
 
   const fail = (text: string) => setMessage({ tone: "error", text });
   const typedIdentifierRef = React.useRef("");
@@ -84,12 +79,38 @@ export default function LoginClient() {
     if (forgot) {
       typedIdentifierRef.current = username;
       if (!isValidEmail(username.trim())) setUsername("");
+    } else if (account) {
+      setUsername(account.identifier);
     } else if (!username.trim()) {
       setUsername(typedIdentifierRef.current);
     }
     setIsForgotPassword(forgot);
     setMessage(null);
   };
+
+  const chooseAccount = (next: RememberedAccount) => {
+    setAccount(next);
+    setUsername(next.identifier);
+    setPassword("");
+    setRememberMe(true);
+    setMessage(null);
+  };
+  const typeAccount = () => {
+    setAccount(null);
+    setUsername("");
+    setPassword("");
+    setRememberMe(false);
+    setMessage(null);
+  };
+  const handleForget = (forgotten: RememberedAccount) => {
+    const left = forgetAccount(forgotten.identifier);
+    setAccounts(left);
+    if (forgotten.identifier !== account?.identifier) return;
+    if (left[0]) chooseAccount(left[0]);
+    else typeAccount();
+  };
+  /** Le curseur va dans le champ qu'il reste à remplir. */
+  const focusNextField = () => requestAnimationFrame(() => (document.getElementById("username") ?? passwordRef.current)?.focus());
 
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -105,12 +126,24 @@ export default function LoginClient() {
     }
   }, [router]);
 
-  // Charger le nom d'utilisateur mémorisé au démarrage
   React.useEffect(() => {
     window.electron?.reportAppReady?.();
-    const savedUsername = localStorage.getItem(REMEMBERED_USERNAME_KEY);
-    if (savedUsername) {
-      setUsername(savedUsername);
+  }, []);
+
+  // Comptes retenus sur ce poste : le dernier utilisé est déjà choisi, il ne reste que le mot de passe à taper.
+  React.useLayoutEffect(() => {
+    const saved = readRememberedAccounts();
+    setAccounts(saved);
+    if (saved[0]) {
+      setAccount(saved[0]);
+      setUsername(saved[0].identifier);
+      setRememberMe(true);
+      requestAnimationFrame(() => passwordRef.current?.focus());
+      return;
+    }
+    const username = readRememberedUsername();
+    if (username) {
+      setUsername(username);
       setRememberMe(true);
     }
   }, []);
@@ -130,15 +163,6 @@ export default function LoginClient() {
       });
     }
   }, [searchParams]);
-
-  // Timer automatique du carrousel
-  React.useEffect(() => {
-    // Un défilement automatique gêne les personnes qui ont demandé moins d'animations à leur système.
-    if (reduceMotion) return;
-    // Repart de zéro à chaque changement : une image choisie à la main reste affichée tout son temps.
-    const timer = setTimeout(() => setCurrentSlide((prev) => (prev + 1) % SLIDES.length), 6000);
-    return () => clearTimeout(timer);
-  }, [currentSlide, reduceMotion]);
 
   // Retour après une déconnexion automatique pour inactivité (mission 09, lot 1).
   React.useEffect(() => {
@@ -176,7 +200,7 @@ export default function LoginClient() {
       if (localRes.success) {
         const localRole = (localRes.data.user.role || '').toLowerCase().trim();
         if (localRole === 'superadmin' || localRole === 'super_admin' || cleanEmail.toLowerCase().includes('superadmin')) {
-          refuse("Ce compte gère la plateforme : connectez-vous au Hub, pas à cette application.");
+          refuse("Ce compte gère la plateforme\u00a0: connectez-vous au Hub, pas à cette application.");
           return;
         }
         loggedUser = localRes.data.user;
@@ -200,7 +224,7 @@ export default function LoginClient() {
               if (created?.success && created.data.status === "done") {
                 try {
                   await supabaseSession.login(cloudEmail, password);
-                  toast.success("Compte Cloud créé : la synchronisation de ce poste est active.");
+                  toast.success("Compte Cloud créé\u00a0: la synchronisation de ce poste est active.");
                   return;
                 } catch {
                   // Repli sur l'avertissement ci-dessous
@@ -208,8 +232,8 @@ export default function LoginClient() {
               }
               toast.warning(
                 created && !created.success && created.error
-                  ? `Synchronisation Cloud inactive : ${created.error}`
-                  : "Synchronisation Cloud inactive : le compte Cloud n'a pas pu être ouvert. Nouvel essai à la prochaine connexion.",
+                  ? `Synchronisation Cloud inactive\u00a0: ${created.error}`
+                  : "Synchronisation Cloud inactive\u00a0: le compte Cloud n'a pas pu être ouvert. Nouvel essai à la prochaine connexion.",
                 { duration: 10000 }
               );
               return;
@@ -281,11 +305,8 @@ export default function LoginClient() {
 
       if (loggedUser) {
         setIsRedirecting(true);
-        if (rememberMe) {
-          localStorage.setItem(REMEMBERED_USERNAME_KEY, cleanEmail);
-        } else {
-          localStorage.removeItem(REMEMBERED_USERNAME_KEY);
-        }
+        if (rememberMe) rememberAccount({ identifier: cleanEmail, name: loggedUser.name || cleanEmail, role: loggedUser.role });
+        else forgetAccount(cleanEmail);
 
         if (loggedUser.force_password_change) {
           toast.info("Choisissez votre mot de passe personnel pour continuer.");
@@ -310,7 +331,7 @@ export default function LoginClient() {
     } catch (err: unknown) {
       if (err instanceof Error) {
         if (err.message.includes("not found on the server") || err.message.includes("failed-to-find-server-action")) {
-          toast.info("Mise à jour du serveur détectée. Actualisation en cours...", { duration: 2500 });
+          toast.info("Facturier vient d'être mis à jour. La page s'actualise…", { duration: 2500 });
           setTimeout(() => {
             window.location.reload();
           }, 500);
@@ -369,135 +390,73 @@ export default function LoginClient() {
   const busy = isSubmitting || isRedirecting;
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-background transition-colors duration-300">
-      {/* Container Principal : Plein écran sans bordures */}
-      <div className="w-full h-full flex flex-col md:flex-row">
-        
-        {/* ========================================================================= */}
-        {/* COLONNE GAUCHE (ILLUSTRATION) */}
-        {/* ========================================================================= */}
-        <div className="hidden md:flex flex-col relative w-[45%] h-full bg-primary overflow-hidden p-10 justify-between">
-          
-          {/* Logo et titre du haut */}
-          <div className="relative z-10">
-            <div className="flex items-center gap-2 mb-12">
-              <div className="relative w-12 h-12 bg-white rounded-lg shadow-md overflow-hidden">
-                <Image src="/logo.png" alt="Logo Facturier" fill className="object-contain p-1" />
-              </div>
-              <span className="text-primary-foreground font-bold text-xl tracking-tight">Facturier</span>
-            </div>
-            
-            {/* Zone Centrale de l'Image (Carrousel) */}
-            <div className="relative h-[480px]">
-              <AnimatePresence mode="wait">
-                <motion.div 
-                  key={currentSlide}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -20 }}
-                  transition={{ duration: 0.5, ease: "easeOut" }}
-                  className="absolute inset-0 flex flex-col h-full"
-                >
-                  <div className="flex-1 flex items-center justify-center mb-8 relative">
-                    <div className="absolute inset-0 bg-primary-foreground/5 rounded-3xl blur-2xl" />
-                    <div className="relative w-[340px] h-[340px] drop-shadow-2xl">
-                      <Image 
-                        src={SLIDES[currentSlide].image} 
-                        alt={SLIDES[currentSlide].title} 
-                        fill 
-                        className="object-contain filter brightness-[1.1] contrast-[1.05]"
-                        priority
-                      />
-                    </div>
-                  </div>
-
-                  {/* Textes du bas avec carrousel dynamique */}
-                  <div className="mt-auto">
-                    <h2 className="text-3xl font-bold text-primary-foreground mb-4 tracking-tight leading-tight">
-                      {SLIDES[currentSlide].title}
-                    </h2>
-                    <p className="text-primary-foreground/80 text-sm leading-relaxed max-w-md font-medium">
-                      {SLIDES[currentSlide].text}
-                    </p>
-                  </div>
-                </motion.div>
-              </AnimatePresence>
-            </div>
-
-            {/* Indicateurs Carrousel */}
-            <div className="flex items-center gap-2 mt-12">
-              {SLIDES.map((slide, index) => (
-                <button
-                  key={index}
-                  onClick={() => setCurrentSlide(index)}
-                  type="button"
-                  aria-label={`Afficher « ${slide.title} »`}
-                  aria-current={currentSlide === index ? "true" : undefined}
-                  className="py-2 rounded-full cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary-foreground"
-                >
-                  <span
-                    className={`block h-1.5 rounded-full transition-all duration-300 ${
-                      currentSlide === index ? "w-8 bg-primary-foreground" : "w-2 bg-primary-foreground/30 hover:bg-primary-foreground/50"
-                    }`}
-                  />
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Décoration d'arrière-plan abstraite */}
-          <div className="absolute top-0 right-0 w-[800px] h-[800px] bg-primary-foreground/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3 pointer-events-none" />
-          <div className="absolute bottom-0 left-0 w-[600px] h-[600px] bg-primary-foreground/10 rounded-full blur-3xl translate-y-1/3 -translate-x-1/4 pointer-events-none" />
-        </div>
-
-        {/* ========================================================================= */}
-        {/* COLONNE DROITE (BLANCHE) : FORMULAIRE */}
-        {/* ========================================================================= */}
-        <div className="flex-1 flex flex-col justify-center items-center p-8 sm:p-12 md:p-16 relative bg-background overflow-y-auto">
-          {/* Sélecteur de thème discret */}
-          <div className="absolute top-6 right-6 z-20 flex items-center gap-3">
+    <AuthScene
+      aside={
+        <>
+          <BrandLogo className="gap-3.5 text-[32px]" markClassName="size-[46px]" seal="#14308f" />
+          <p className="mt-[clamp(24px,8vh,74px)] max-w-[9.6em] text-[clamp(40px,5vw,70px)] leading-[1.02] font-bold tracking-[-0.04em] text-balance">
+            Devis, factures et&nbsp;avoirs
+          </p>
+          <p className="mt-5 max-w-[19em] text-xl leading-snug text-[#dce6ff]">Gérez votre activité, même sans connexion Internet.</p>
+          <p className="mt-auto flex max-w-[288px] items-center gap-3.5 text-sm text-[#dce6ff]">
+            <span aria-hidden="true" className="glass inline-flex size-11 shrink-0 items-center justify-center rounded-[13px]">
+              <ShieldCheck className="size-[22px]" />
+            </span>
+            Vos données restent enregistrées sur cet ordinateur.
+          </p>
+        </>
+      }
+      illustration={
+        <Illustration
+          name="facture"
+          className="absolute right-[512px] -bottom-[34px] hidden h-auto w-[clamp(400px,38vw,640px)] animate-in drop-shadow-[0_40px_34px_rgba(2,8,36,.55)] duration-900 ease-out fade-in-0 slide-in-from-bottom-9 slide-in-from-left-6 spin-in-[-5deg] motion-reduce:animate-none min-[66rem]:block [@media(max-height:719px)]:hidden"
+        />
+      }
+    >
+      <div className="flex min-h-full flex-col px-[clamp(20px,4.2vw,60px)] pt-5 pb-6 [--champ:56px] [@media(max-height:719px)]:pt-4 [@media(max-height:719px)]:pb-4 [@media(max-height:719px)]:[--champ:48px]">
+        <div className="flex min-h-10 items-center gap-3">
+          <BrandLogo className="min-[66rem]:hidden" seal="var(--card)" />
+          <div className="ml-auto flex items-center gap-3">
             <UpdateButton />
             <ThemeToggle />
           </div>
-          
-          <div className="w-full max-w-[380px] space-y-10 my-auto">
-            
-            {/* Logo & Titre */}
-            <div className="text-center space-y-2 mb-8">
-              <div className="flex justify-center mb-6">
-                <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center ring-4 ring-background shadow-sm">
-                  <User className="w-8 h-8 text-primary" />
-                </div>
+        </div>
+
+        <div className="my-auto py-5 [@media(max-height:719px)]:py-3">
+          <h1 className="text-[40px] leading-[1.1] font-bold tracking-[-0.035em] text-balance [@media(max-height:719px)]:text-3xl">
+            {isForgotPassword ? "Mot de passe oublié" : "Bienvenue"}
+          </h1>
+          <p className="pt-2 pb-7 text-lg text-pretty text-muted-foreground [@media(max-height:719px)]:pt-1 [@media(max-height:719px)]:pb-4 [@media(max-height:719px)]:text-base">
+            {isForgotPassword ? "Un lien par e-mail vous permet d'en choisir un nouveau." : "Connectez-vous à votre espace de travail."}
+          </p>
+
+          <form
+            onSubmit={isForgotPassword ? handleForgotPassword : handleLogin}
+            noValidate
+            className="flex flex-col gap-[18px] [@media(max-height:719px)]:gap-3.5"
+          >
+            {message && (
+              <div id="login-message" role={message.tone === "error" ? "alert" : "status"}>
+                <DetailsNote icon={message.tone === "error" ? CircleAlert : Info} tone={message.tone === "error" ? "corail" : "royal"}>
+                  {message.text}
+                </DetailsNote>
               </div>
-              <h1 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
-                {isForgotPassword ? "Mot de passe oublié" : "Bienvenue"}
-              </h1>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                {isForgotPassword
-                  ? "Demandez à un administrateur de l'entreprise de réinitialiser votre mot de passe. Si votre compte est aussi ouvert sur le Cloud, vous pouvez recevoir un lien par e-mail."
-                  : "Connectez-vous à Facturier pour gérer votre activité."}
-              </p>
-            </div>
+            )}
 
-            <form onSubmit={isForgotPassword ? handleForgotPassword : handleLogin} noValidate className="space-y-6">
-              {message && (
-                <div
-                  id="login-message"
-                  role={message.tone === "error" ? "alert" : "status"}
-                  className={
-                    message.tone === "error"
-                      ? "flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
-                      : "flex items-start gap-2 rounded-lg border border-border bg-secondary/60 p-3 text-sm text-foreground"
-                  }
-                >
-                  <CircleAlert className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
-                  <span>{message.text}</span>
-                </div>
-              )}
-
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="username" className="text-muted-foreground">{isForgotPassword ? "E-mail" : "E-mail ou identifiant"}</Label>
+            {account && !isForgotPassword ? (
+              <AccountField
+                accounts={accounts}
+                selected={account}
+                disabled={busy}
+                onSelect={chooseAccount}
+                onOther={typeAccount}
+                onForget={handleForget}
+                onChosen={focusNextField}
+              />
+            ) : (
+              <div className="space-y-2">
+                <Label htmlFor="username">{isForgotPassword ? "E-mail" : "E-mail ou identifiant"}</Label>
+                <FieldWithIcon icon={Mail}>
                   <Input
                     id="username"
                     type="text"
@@ -508,75 +467,92 @@ export default function LoginClient() {
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     aria-describedby={message ? "login-message" : undefined}
-                    className="bg-secondary border-border text-foreground"
+                    className={FIELD_CLASS}
                     required
                     disabled={busy}
                   />
-                </div>
+                  {accounts.length > 0 && !isForgotPassword && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      title="Revenir aux comptes de ce poste"
+                      disabled={busy}
+                      onClick={() => {
+                        chooseAccount(accounts[0]);
+                        focusNextField();
+                      }}
+                      className="absolute top-1/2 right-2.5 -translate-y-1/2"
+                    >
+                      <Users />
+                      <span className="sr-only">Revenir aux comptes de ce poste</span>
+                    </Button>
+                  )}
+                </FieldWithIcon>
+              </div>
+            )}
 
-                {!isForgotPassword && (
-                  <div className="space-y-2">
-                    <Label htmlFor="password" className="text-muted-foreground">Mot de passe</Label>
+            {!isForgotPassword && (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="password">Mot de passe</Label>
+                  <FieldWithIcon icon={LockKeyhole}>
                     <PasswordInput
                       ref={passwordRef}
                       id="password"
                       autoComplete="current-password"
+                      placeholder="Votre mot de passe"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       aria-describedby={message ? "login-message" : undefined}
-                      className="bg-secondary border-border text-foreground"
+                      className={FIELD_CLASS}
                       required
                       disabled={busy}
                     />
-                  </div>
-                )}
-              </div>
-
-              {!isForgotPassword && (
-                <div className="flex items-center justify-between gap-3 pt-1">
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      id="remember-me"
-                      checked={rememberMe}
-                      onCheckedChange={(checked) => setRememberMe(checked === true)}
-                      disabled={busy}
-                    />
-                    <Label htmlFor="remember-me" className="text-sm font-normal text-muted-foreground cursor-pointer">
+                  </FieldWithIcon>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                  <div className="flex items-center gap-3">
+                    <Checkbox id="remember-me" checked={rememberMe} onCheckedChange={(checked) => setRememberMe(checked === true)} disabled={busy} />
+                    <Label htmlFor="remember-me" className="min-h-9 cursor-pointer font-normal">
                       Retenir mon identifiant
                     </Label>
                   </div>
-                  <Button
-                    type="button"
-                    variant="link"
-                    onClick={() => switchMode(true)}
-                    disabled={busy}
-                    className="h-auto p-0 text-sm"
-                  >
-                    Mot de passe oublié ?
-                  </Button>
+                  <ForgotPassword disabled={busy} onUseEmail={() => switchMode(true)} />
                 </div>
-              )}
+              </>
+            )}
 
-              <div className="pt-2 flex flex-col gap-3">
-                <Button type="submit" className="w-full h-11 font-semibold" disabled={busy}>
-                  {busy && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
-                  {isRedirecting
-                    ? "Ouverture de votre espace…"
-                    : isSubmitting
-                      ? isForgotPassword ? "Envoi…" : "Connexion…"
-                      : isForgotPassword ? "Recevoir un lien" : "Se connecter"}
-                </Button>
-
-                {isForgotPassword && (
-                  <Button type="button" variant="ghost" className="w-full" onClick={() => switchMode(false)} disabled={busy}>
-                    Retour à la connexion
-                  </Button>
-                )}
-              </div>
-            </form>
-          </div>
+            <Button type="submit" size="lg" className="h-(--champ) w-full rounded-[15px] text-lg" disabled={busy}>
+              {busy ? <Loader2 className="size-5 animate-spin" /> : isForgotPassword ? <Mail className="size-5" /> : <LogIn className="size-5" />}
+              {isRedirecting
+                ? "Ouverture de votre espace…"
+                : isSubmitting
+                  ? isForgotPassword ? "Envoi…" : "Connexion…"
+                  : isForgotPassword ? "Recevoir un lien" : "Se connecter"}
+            </Button>
+            {isForgotPassword && (
+              <Button type="button" variant="ghost" onClick={() => switchMode(false)} disabled={busy}>
+                Retour à la connexion
+              </Button>
+            )}
+          </form>
         </div>
+
+        <LocalSpace className="self-center rounded-full px-5" />
       </div>
+    </AuthScene>
+  );
+}
+
+const FIELD_CLASS = "h-(--champ) rounded-[15px] pl-[50px] text-base";
+
+/** Champ avec son icône à gauche. */
+function FieldWithIcon({ icon: Icon, children }: { icon: React.ComponentType<{ className?: string }>; children: React.ReactNode }) {
+  return (
+    <div className="relative">
+      {children}
+      <Icon className="pointer-events-none absolute top-1/2 left-4 z-10 size-[21px] -translate-y-1/2 text-muted-foreground" />
     </div>
   );
 }

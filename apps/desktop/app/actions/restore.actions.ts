@@ -20,7 +20,7 @@ import { createVerifiedBackup, listBackups, resolveBackupDir, type BackupMetadat
 import { RESTORE_CONFIRMATION_WORD } from '@/lib/restore-shared';
 
 /**
- * Restauration d'une sauvegarde depuis Paramètres > Système (ADR-0105, lot D). Administrateur seulement.
+ * Restauration d'une sauvegarde depuis Paramètres > Protection des données (ADR-0105, lot D). Administrateur seulement.
  * Le mot « RESTAURER » doit être saisi : la base courante est remplacée au redémarrage.
  */
 
@@ -129,16 +129,36 @@ export async function dismissRestoreResultAction(): Promise<ActionResponse<boole
   return { success: true, data: true };
 }
 
+/**
+ * Sauvegarde vérifiée avant l'installation d'une nouvelle version (ADR-0109). Tout compte connecté peut lancer une mise à
+ * jour : la copie est donc faite pour lui aussi. Sans session (écran de connexion), rien n'est fait.
+ */
+export async function createBackupBeforeUpdateAction(): Promise<ActionResponse<{ filename: string }>> {
+  try {
+    const session = await getSession();
+    if (!session || !session.userId) return { success: false, error: 'Non authentifié' };
+    const filename = await backupNow('avant-mise-a-jour');
+    logAudit('BACKUP', 'system', null, `Sauvegarde avant mise à jour : ${filename}`, session.userId, session.name || session.username || null, resolveActiveTenantId(session.userId, session.tenantId) ?? null);
+    return { success: true, data: { filename } };
+  } catch (error) {
+    console.error('[Action createBackupBeforeUpdateAction] Error:', error);
+    return { success: false, error: `Sauvegarde impossible : ${error instanceof Error ? error.message : 'erreur inconnue'}` };
+  }
+}
+
+/** La rotation garde au moins 7 sauvegardes et n'efface rien de ce qui existe déjà au-delà de ce nombre + 1. */
+async function backupNow(label: string): Promise<string> {
+  const dir = resolveBackupDir();
+  const file = await createVerifiedBackup(dir, label, Math.max(7, listBackups(dir).length + 1));
+  return file.split(/[\\/]/).pop() as string;
+}
+
 /** Sauvegarde manuelle immédiate (avant une opération risquée), vérifiée comme la sauvegarde quotidienne. */
 export async function createManualBackupAction(): Promise<ActionResponse<{ filename: string }>> {
   try {
     const ctx = await adminContext();
     if ('error' in ctx) return { success: false, error: ctx.error as string };
-    const dir = resolveBackupDir();
-    // La rotation garde au moins 7 sauvegardes et n'efface rien de ce qui existe déjà au-delà de ce nombre + 1.
-    const keep = Math.max(7, listBackups(dir).length + 1);
-    const file = await createVerifiedBackup(dir, 'manual', keep);
-    const filename = file.split(/[\\/]/).pop() as string;
+    const filename = await backupNow('manual');
     logAudit('BACKUP', 'system', null, `Sauvegarde manuelle créée : ${filename}`, ctx.session.userId as string, ctx.session.name || ctx.session.username || null, ctx.tenantId);
     return { success: true, data: { filename } };
   } catch (error) {

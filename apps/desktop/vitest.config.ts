@@ -38,6 +38,8 @@ export default defineConfig({
     globals: true,
     fileParallelism: false,
     maxWorkers: 1,
+    // Un parcours complet (menu, fenêtre, saisie au clavier) dépasse les 5 secondes d'office sur un poste modeste.
+    testTimeout: 20_000,
     pool: 'forks',
     setupFiles: [path.resolve(__dirname, './tests/setup.ts')],
     include: ['tests/unit/**/*.{test,spec}.{ts,tsx}'],

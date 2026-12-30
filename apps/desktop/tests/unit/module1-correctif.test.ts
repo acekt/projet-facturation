@@ -155,7 +155,7 @@ describe('Module 1 Correctif — NIF/RCCM Fiscaux, RBAC Opérateur & Garde-Fou S
       // Tentative de suppression par l'administrateur
       const deleteAttempt = await deleteClient(clientId);
       expect(deleteAttempt.success).toBe(false);
-      expect(deleteAttempt.error).toContain('1 facture(s) impayée(s) en cours');
+      expect(deleteAttempt.error).toContain('1 facture impayée en cours');
       expect(deleteAttempt.error).toContain('450');
 
       // Le client ne doit PAS être supprimé

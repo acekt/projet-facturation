@@ -11,6 +11,7 @@ import { formatCurrency, formatDate, getLocalTodayIso } from '@/lib/utils';
 import { stripTechnicalSuffix } from '@/lib/utils/document-number';
 import { isKeptAsCredit } from '@/lib/utils/credit-note-status';
 import { getStockThreshold } from '@/lib/utils/stock-item';
+import { ofName, plural } from '@/lib/utils/french';
 import type { ActionResponse } from '@/lib/types/api';
 import { getErrorMessage } from '@/lib/utils/action-error';
 import { defaultTaxFlags } from '@/lib/utils/document-draft';
@@ -333,18 +334,18 @@ export async function getCopilotContextSuggestionsAction(
     const firstClientName = clientRow?.name?.trim();
 
     const suggestions: string[] = [
-      '📊 Bilan trésorerie & CA',
+      'Bilan de la trésorerie et des ventes',
       overdueCount > 0
-        ? `⚠️ Factures en retard à relancer (${overdueCount})`
-        : '⚠️ Factures en retard à relancer',
+        ? `Factures en retard à relancer (${overdueCount})`
+        : 'Factures en retard à relancer',
       stockAlertCount > 0
-        ? `📦 Audit des stocks critiques (${stockAlertCount})`
-        : '📦 Audit des stocks critiques',
+        ? `Stocks critiques (${stockAlertCount})`
+        : 'Stocks critiques',
       firstClientName
-        ? `✨ Préparer un devis pour ${firstClientName}`
-        : '✨ Préparer un nouveau devis client',
-      '🏆 Top clients & performance équipe',
-      '⚖️ Calcul des taxes & gestion des avoirs',
+        ? `Préparer un devis pour ${firstClientName}`
+        : 'Préparer un nouveau devis',
+      'Meilleurs clients et équipe',
+      'Calcul des taxes et avoirs',
     ];
 
     return {
@@ -725,7 +726,7 @@ function extractRagContextAndArtifacts(
         ],
         actionButtons: [
           {
-            label: isInvoice ? "✨ Pré-remplir et ouvrir l'éditeur de facture" : "✨ Pré-remplir et ouvrir l'éditeur de devis",
+            label: isInvoice ? "Ouvrir la facture préparée" : "Ouvrir le devis préparé",
             targetTab: isInvoice ? 'new-invoice' : 'new-quote',
             filterPayload: { prefillDraft },
           },
@@ -850,7 +851,7 @@ function extractRagContextAndArtifacts(
           { label: `Devis en cours (${qRow?.c ?? 0})`, value: formatCurrency(qRow?.total ?? 0), tone: 'amber' },
         ],
         actionButtons: [
-          { label: `Factures de ${matchedClient.name}`, targetTab: 'invoices', filterPayload: { searchQuery: matchedClient.name } },
+          { label: `Factures ${ofName(matchedClient.name)}`, targetTab: 'invoices', filterPayload: { searchQuery: matchedClient.name } },
           { label: 'Fiche Client', targetTab: 'clients', filterPayload: { searchQuery: matchedClient.name } },
         ],
       },
@@ -873,7 +874,7 @@ function extractRagContextAndArtifacts(
         ],
         actionButtons: [
           openCreditNotes.length > 0
-            ? { label: `Voir les ${openCreditNotes.length} avoir(s) à rembourser`, targetTab: 'credit-notes', filterPayload: { statusFilter: 'open' } }
+            ? { label: openCreditNotes.length > 1 ? `Voir les ${openCreditNotes.length} avoirs à rembourser` : "Voir l'avoir à rembourser", targetTab: 'credit-notes', filterPayload: { statusFilter: 'open' } }
             : { label: 'Ouvrir les Avoirs', targetTab: 'credit-notes' },
           { label: 'Livre des comptes', targetTab: 'ledger' },
         ],
@@ -942,8 +943,8 @@ function extractRagContextAndArtifacts(
         intentSummary: 'Audit des ruptures, alertes stock faible et budget de réapprovisionnement.',
         focusedData: { stocks: globalSnapshot.stocks },
         kpiCards: [
-          { label: 'Ruptures de stock', value: `${outOfStock.length} article(s)`, tone: outOfStock.length > 0 ? 'rose' : 'emerald' },
-          { label: 'Stocks critiques', value: `${lowStock.length} alerte(s)`, tone: lowStock.length > 0 ? 'amber' : 'emerald' },
+          { label: 'Ruptures de stock', value: `${outOfStock.length} article${plural(outOfStock.length)}`, tone: outOfStock.length > 0 ? 'rose' : 'emerald' },
+          { label: 'Stocks critiques', value: `${lowStock.length} alerte${plural(lowStock.length)}`, tone: lowStock.length > 0 ? 'amber' : 'emerald' },
           { label: 'Valorisation stock', value: formatCurrency(stockValuation), tone: 'emerald' },
           { label: 'Budget réappro estimé', value: formatCurrency(restockBudget), tone: restockBudget > 0 ? 'amber' : 'blue' },
         ],

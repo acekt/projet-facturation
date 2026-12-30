@@ -1,24 +1,17 @@
 "use client"
 
 import * as React from "react"
-import { Percent } from "lucide-react"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@workspace/ui/components/card"
 import { Input } from "@workspace/ui/components/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@workspace/ui/components/select"
 import { Textarea } from "@workspace/ui/components/textarea"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select"
 import { FieldRow } from "@/components/features/common/FieldRow"
 import { NumberField } from "@/components/features/common/NumberField"
-import { NumberingPreview } from "@/components/features/settings/NumberingPreview"
+import { SectionCard } from "@/components/features/common/SectionCard"
+import { NumberingPreview, type NextNumbers } from "@/components/features/settings/NumberingPreview"
 import { TAX_REGIMES, PAYMENT_DELAYS, detectTaxRegime } from "@/lib/constants/company"
+import type { Settings } from "@/lib/store"
 import { sanitizeNumberingCode } from "@/lib/utils/company-identifiers"
 import { readPaymentDelay, writePaymentDelay } from "@/lib/utils/payment-terms"
-import type { Settings } from "@/lib/store"
 
 interface BillingSettingsTabProps {
   formData: Settings
@@ -26,110 +19,71 @@ interface BillingSettingsTabProps {
   errors: Record<string, string[]>
   setErrors: React.Dispatch<React.SetStateAction<Record<string, string[]>>>
   isAdmin: boolean
+  /** Prochains numéros réels ; absents tant qu'ils ne sont pas lus. */
+  nextNumbers?: NextNumbers | null
 }
 
-export function BillingSettingsTab({
-  formData,
-  setFormData,
-  errors,
-  setErrors,
-  isAdmin,
-}: BillingSettingsTabProps) {
+const RATES = [
+  { id: "tva-rate", field: "tvaRate", label: "TVA (%)", hint: "Standard\u00a0: 18\u00a0%", required: true },
+  { id: "css-rate", field: "cssRate", label: "CSS (%)", hint: "Solidarité\u00a0: 1\u00a0%", required: true },
+  { id: "tps-rate", field: "tpsRate", label: "TPS (%)", hint: "Prestations\u00a0: 9,5\u00a0%", required: false },
+] as const
+
+const CODES = [
+  { id: "company-code", field: "companyCode", label: "Code", hint: "Exemple\u00a0: GM" },
+  { id: "invoice-prefix", field: "invoicePrefix", label: "Factures", hint: "Exemple\u00a0: FAC" },
+  { id: "quote-prefix", field: "quotePrefix", label: "Devis", hint: "Exemple\u00a0: DEV" },
+] as const
+
+export function BillingSettingsTab({ formData, setFormData, errors, setErrors, isAdmin, nextNumbers }: BillingSettingsTabProps) {
   const error = (field: string) => errors[field]?.[0]
+  const clearErrors = (...fields: string[]) =>
+    setErrors((prev) => (fields.some((field) => prev[field]) ? Object.fromEntries(Object.entries(prev).filter(([field]) => !fields.includes(field))) : prev))
   const setField = (field: keyof Settings, value: string | number) => {
     setFormData((prev) => ({ ...prev, [field]: value }))
-    setErrors((prev) => {
-      if (!prev[field]) return prev
-      const next = { ...prev }
-      delete next[field]
-      return next
-    })
+    clearErrors(field)
   }
 
-  const currentRegimeId = detectTaxRegime(formData)
-
   const handleSelectRegime = (regimeId: string) => {
-    const found = TAX_REGIMES.find((r) => r.id === regimeId)
-    if (found && regimeId !== "custom") {
-      setFormData((prev) => ({
-        ...prev,
-        tvaRate: found.tva,
-        cssRate: found.css,
-        tpsRate: found.tps,
-      }))
-      setErrors((prev) => {
-        const next = { ...prev }
-        delete next.tvaRate
-        delete next.cssRate
-        delete next.tpsRate
-        return next
-      })
-    }
+    const regime = TAX_REGIMES.find((r) => r.id === regimeId)
+    if (!regime || regimeId === "custom") return
+    setFormData((prev) => ({ ...prev, tvaRate: regime.tva, cssRate: regime.css, tpsRate: regime.tps }))
+    clearErrors("tvaRate", "cssRate", "tpsRate")
   }
 
   return (
-    <Card className="bg-card border-border shadow-sm">
-      <CardHeader>
-        <div className="flex items-center gap-2">
-          <Percent className="w-5 h-5 text-primary" />
-          <CardTitle className="text-lg">Facturation et fiscalité</CardTitle>
+    <div className="space-y-5">
+      <SectionCard title="Numérotation" hint="La suite continue&nbsp;: changer un code ne la remet pas à zéro." className="@container/formulaire">
+        <div className="space-y-5 pt-3">
+          <NumberingPreview companyCode={formData.companyCode} invoicePrefix={formData.invoicePrefix} quotePrefix={formData.quotePrefix} next={nextNumbers} />
+          <div className="grid grid-cols-3 gap-x-4 gap-y-5">
+            {CODES.map(({ id, field, label, hint }) => (
+              <FieldRow key={id} id={id} label={label} required error={error(field)} hint={hint}>
+                {(aria) => (
+                  <Input
+                    {...aria}
+                    value={formData[field] || ""}
+                    onChange={(e) => setField(field, sanitizeNumberingCode(e.target.value))}
+                    maxLength={12}
+                    className="font-semibold uppercase"
+                    disabled={!isAdmin}
+                  />
+                )}
+              </FieldRow>
+            ))}
+          </div>
         </div>
-        <CardDescription>Taxes, délai de règlement, numérotation et mentions imprimées sur vos documents</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <NumberingPreview
-          companyCode={formData.companyCode}
-          invoicePrefix={formData.invoicePrefix}
-          quotePrefix={formData.quotePrefix}
-        />
+      </SectionCard>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <FieldRow id="company-code" label="Code de l'entreprise" required error={error("companyCode")} hint="Exemple : GM">
+      <SectionCard title="Taxes" hint="Cochées d'office sur un nouveau devis ou une nouvelle facture." className="@container/formulaire">
+        <div className="grid grid-cols-3 gap-x-4 gap-y-5 pt-3">
+          <FieldRow id="tax-regime" label="Régime fiscal" className="col-span-full">
             {(aria) => (
-              <Input
-                {...aria}
-                value={formData.companyCode || ""}
-                onChange={(e) => setField("companyCode", sanitizeNumberingCode(e.target.value))}
-                maxLength={12}
-                className="bg-secondary/50 border-border font-mono uppercase"
-                disabled={!isAdmin}
-              />
-            )}
-          </FieldRow>
-          <FieldRow id="invoice-prefix" label="Préfixe des factures" required error={error("invoicePrefix")} hint="Exemple : FAC">
-            {(aria) => (
-              <Input
-                {...aria}
-                value={formData.invoicePrefix || ""}
-                onChange={(e) => setField("invoicePrefix", sanitizeNumberingCode(e.target.value))}
-                maxLength={12}
-                className="bg-secondary/50 border-border font-mono uppercase"
-                disabled={!isAdmin}
-              />
-            )}
-          </FieldRow>
-          <FieldRow id="quote-prefix" label="Préfixe des devis" required error={error("quotePrefix")} hint="Exemple : DEV">
-            {(aria) => (
-              <Input
-                {...aria}
-                value={formData.quotePrefix || ""}
-                onChange={(e) => setField("quotePrefix", sanitizeNumberingCode(e.target.value))}
-                maxLength={12}
-                className="bg-secondary/50 border-border font-mono uppercase"
-                disabled={!isAdmin}
-              />
-            )}
-          </FieldRow>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <FieldRow id="tax-regime" label="Régime fiscal" className="md:col-span-3" hint="Détermine les taxes cochées sur un nouveau devis ou une nouvelle facture">
-            {(aria) => (
-              <Select value={currentRegimeId} onValueChange={handleSelectRegime} disabled={!isAdmin}>
-                <SelectTrigger {...aria} className="w-full bg-secondary/50 border-border">
+              <Select value={detectTaxRegime(formData)} onValueChange={handleSelectRegime} disabled={!isAdmin}>
+                <SelectTrigger {...aria} className="w-full">
                   <SelectValue placeholder="Choisir le régime fiscal" />
                 </SelectTrigger>
-                <SelectContent className="bg-card border-border">
+                <SelectContent>
                   {TAX_REGIMES.map((r) => (
                     <SelectItem key={r.id} value={r.id} disabled={r.id === "custom"}>
                       {r.label}
@@ -139,57 +93,53 @@ export function BillingSettingsTab({
               </Select>
             )}
           </FieldRow>
-          <FieldRow id="tva-rate" label="TVA (%)" required error={error("tvaRate")} hint="Taux standard : 18 %">
+          {RATES.map(({ id, field, label, hint, required }) => (
+            <FieldRow key={id} id={id} label={label} required={required} error={error(field)} hint={hint}>
+              {(aria) => (
+                <NumberField {...aria} decimals value={formData[field]} onValueChange={(v) => setField(field, v)} className="tabular-nums" disabled={!isAdmin} />
+              )}
+            </FieldRow>
+          ))}
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Règlement et mentions" hint="Reprises dans les notes des nouveaux devis et factures.">
+        <div className="space-y-5 pt-3">
+          <FieldRow id="payment-delay" label="Délai de règlement" hint="Donne l'échéance des nouvelles factures.">
             {(aria) => (
-              <NumberField {...aria} decimals value={formData.tvaRate} onValueChange={(v) => setField("tvaRate", v)} className="bg-secondary/50 border-border tabular-nums" disabled={!isAdmin} />
+              <Select
+                value={readPaymentDelay(formData.mentionsLegales) ?? ""}
+                onValueChange={(val) => setField("mentionsLegales", writePaymentDelay(formData.mentionsLegales, val))}
+                disabled={!isAdmin}
+              >
+                <SelectTrigger {...aria} className="w-full">
+                  <SelectValue placeholder="Non précisé (30 jours)" />
+                </SelectTrigger>
+                <SelectContent>
+                  {PAYMENT_DELAYS.map((d) => (
+                    <SelectItem key={d} value={d}>
+                      {d}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
           </FieldRow>
-          <FieldRow id="css-rate" label="CSS (%)" required error={error("cssRate")} hint="Contribution spéciale de solidarité : 1 %">
+
+          <FieldRow id="mentions-legales" label="Conditions et mentions légales" error={error("mentionsLegales")}>
             {(aria) => (
-              <NumberField {...aria} decimals value={formData.cssRate} onValueChange={(v) => setField("cssRate", v)} className="bg-secondary/50 border-border tabular-nums" disabled={!isAdmin} />
-            )}
-          </FieldRow>
-          <FieldRow id="tps-rate" label="TPS (%)" error={error("tpsRate")} hint="Taxe sur les prestations de services : 9,5 %">
-            {(aria) => (
-              <NumberField {...aria} decimals value={formData.tpsRate} onValueChange={(v) => setField("tpsRate", v)} className="bg-secondary/50 border-border tabular-nums" disabled={!isAdmin} />
+              <Textarea
+                {...aria}
+                value={formData.mentionsLegales || ""}
+                onChange={(e) => setField("mentionsLegales", e.target.value)}
+                maxLength={5000}
+                className="min-h-[120px]"
+                disabled={!isAdmin}
+              />
             )}
           </FieldRow>
         </div>
-
-        <FieldRow id="payment-delay" label="Délai de règlement" hint="Donne l'échéance des nouvelles factures et s'inscrit dans les mentions ci-dessous">
-          {(aria) => (
-            <Select
-              value={readPaymentDelay(formData.mentionsLegales) ?? ""}
-              onValueChange={(val) => setField("mentionsLegales", writePaymentDelay(formData.mentionsLegales, val))}
-              disabled={!isAdmin}
-            >
-              <SelectTrigger {...aria} className="w-full bg-secondary/50 border-border">
-                <SelectValue placeholder="Non précisé (30 jours)" />
-              </SelectTrigger>
-              <SelectContent className="bg-card border-border">
-                {PAYMENT_DELAYS.map((d) => (
-                  <SelectItem key={d} value={d}>
-                    {d}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </FieldRow>
-
-        <FieldRow id="mentions-legales" label="Conditions et mentions légales" error={error("mentionsLegales")} hint="Reprises dans les notes des nouveaux devis et factures">
-          {(aria) => (
-            <Textarea
-              {...aria}
-              value={formData.mentionsLegales || ""}
-              onChange={(e) => setField("mentionsLegales", e.target.value)}
-              maxLength={5000}
-              className="bg-secondary/50 border-border min-h-[100px]"
-              disabled={!isAdmin}
-            />
-          )}
-        </FieldRow>
-      </CardContent>
-    </Card>
+      </SectionCard>
+    </div>
   )
 }

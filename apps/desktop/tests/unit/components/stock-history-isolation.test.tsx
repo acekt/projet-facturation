@@ -8,8 +8,8 @@ import * as React from 'react';
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
-const { mockGetStockMovements } = vi.hoisted(() => ({ mockGetStockMovements: vi.fn() }));
-vi.mock('@/app/actions/stock.actions', () => ({ getStockMovements: mockGetStockMovements }));
+const { mockGetStockMovements, mockGetRecentStockMovements } = vi.hoisted(() => ({ mockGetStockMovements: vi.fn(), mockGetRecentStockMovements: vi.fn() }));
+vi.mock('@/app/actions/stock.actions', () => ({ getStockMovements: mockGetStockMovements, getRecentStockMovements: mockGetRecentStockMovements }));
 
 import { StockHistoryDialog } from '@/components/pages/stock/StockHistoryDialog';
 
@@ -32,7 +32,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-const dialog = (serviceId: string, name: string) => (
+const dialog = (serviceId: string | null, name: string) => (
   <StockHistoryDialog isOpen onOpenChange={() => {}} serviceId={serviceId} serviceName={name} stockItemName={name} />
 );
 
@@ -73,5 +73,20 @@ describe('StockHistoryDialog — historique propre à chaque article', () => {
     render(dialog('article-A', 'Article A'));
     await screen.findByText('Mouvement de A');
     await waitFor(() => expect(screen.queryByText('Mouvement étranger')).not.toBeInTheDocument());
+  });
+
+  it('sans article, montre les derniers mouvements de tous les articles, chacun avec son nom', async () => {
+    mockGetRecentStockMovements.mockResolvedValue({
+      success: true,
+      data: [
+        { ...mvt('article-A', 'Livraison'), serviceName: 'Article A', stockItemName: 'Article A' },
+        { ...mvt('article-Z', 'Retour chantier'), serviceName: 'Article Z', stockItemName: 'Article Z' },
+      ],
+    });
+    render(dialog(null, ''));
+    await screen.findByText('Article A');
+    expect(screen.getByText('Article Z')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Article' })).toBeInTheDocument();
+    expect(mockGetStockMovements).not.toHaveBeenCalled();
   });
 });

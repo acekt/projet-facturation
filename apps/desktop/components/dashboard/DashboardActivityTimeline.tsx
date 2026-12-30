@@ -1,70 +1,64 @@
 "use client"
 
-import * as React from "react"
-import { ScrollText, ArrowUpRight, Inbox } from "lucide-react"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@workspace/ui/components/card"
-import { Button } from "@workspace/ui/components/button"
-import { formatAuditShortDateTimeFr } from "@/lib/utils/auditFormatter"
+import { IconBubble } from "@workspace/ui/components/icon-tile"
+import { CardEmpty, CardLink, SectionCard } from "@/components/features/common/SectionCard"
+import type { DashboardMetricsResponse } from "@/lib/types/api"
+import { activityLook } from "@/lib/utils/activity-look"
+import { splitActivity } from "@/lib/utils/dashboard-view"
+import { formatTimestamp, formatTimestampCompact } from "@/lib/utils/date-time"
 
-interface TimelineItem {
-  id: string
-  action: string
-  client: string
-  time: string
+type ActivityItem = NonNullable<DashboardMetricsResponse["activityTimeline"]>[number]
+
+const SHOWN = 5
+
+/** Un numéro de document (« FAC-128/ADS/2026 ») ne se coupe pas en fin de ligne. */
+function withWholeNumbers(text: string) {
+  return text.split(/([A-Z]{3}-\d[\w/-]*)/).map((part, index) => (index % 2 === 1 ? <span key={index} className="whitespace-nowrap">{part}</span> : part))
 }
 
-interface DashboardActivityTimelineProps {
-  activityTimeline: TimelineItem[]
-  onNavigate: (page: string) => void
-}
-
+/** Les dernières actions, extraites du journal. `onOpenJournal` absent : l'utilisateur n'a pas accès au journal. */
 export function DashboardActivityTimeline({
-  activityTimeline,
-  onNavigate,
-}: DashboardActivityTimelineProps) {
+  title,
+  items,
+  showAuthor = true,
+  onOpenJournal,
+}: {
+  title: string
+  items: ActivityItem[]
+  showAuthor?: boolean
+  onOpenJournal?: () => void
+}) {
+  const shown = items.slice(0, SHOWN)
   return (
-    <Card className="border-border shadow-sm overflow-hidden gap-3 pb-0">
-      <CardHeader className="flex flex-row items-center justify-between shrink-0">
-        <div>
-          <CardTitle className="text-md font-semibold flex items-center gap-2">
-            <ScrollText className="w-4 h-4 text-primary" aria-hidden="true" /> Dernières actions
-          </CardTitle>
-          <CardDescription className="text-xs">Extrait du journal d&apos;audit</CardDescription>
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-xs h-7 px-2 font-medium text-muted-foreground hover:text-foreground cursor-pointer"
-          onClick={() => onNavigate("audit")}
-        >
-          Voir tout <ArrowUpRight className="w-3.5 h-3.5 ml-1" aria-hidden="true" />
-        </Button>
-      </CardHeader>
-      <CardContent className="p-0">
-        <div className="divide-y divide-border/50 border-t border-border/50">
-          {(activityTimeline || []).slice(0, 5).map((log) => {
-            const formattedTime = log.time && log.time.includes(" à ")
-              ? log.time
-              : formatAuditShortDateTimeFr(log.time)
+    <SectionCard title={title} className="pb-4" action={onOpenJournal && <CardLink onClick={onOpenJournal}>Journal</CardLink>}>
+      {shown.length === 0 ? (
+        <CardEmpty>Rien pour l&apos;instant. Chaque document créé, envoyé ou payé s&apos;inscrit ici.</CardEmpty>
+      ) : (
+        <ol>
+          {shown.map((item, index) => {
+            const { icon, tone } = activityLook(item.entity, item.kind)
+            const { title: headline, detail } = splitActivity(item.action)
+            const last = index === shown.length - 1
             return (
-              <div key={log.id} className="flex items-center justify-between gap-4 px-6 py-3 hover:bg-secondary/20 transition-colors">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium line-clamp-2">{log.action}</p>
-                  <p className="text-xs text-muted-foreground truncate">{log.client}</p>
+              <li key={item.id} className={last ? "relative flex gap-[13px]" : "relative flex gap-[13px] pb-3.5"}>
+                {!last && <span aria-hidden="true" className="absolute top-[42px] bottom-1 left-[17.5px] w-px bg-border" />}
+                <IconBubble icon={icon} tone={tone} />
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 text-base font-semibold break-words text-foreground">{headline}</span>
+                    <time className="shrink-0 text-sm text-muted-foreground tabular-nums" title={item.at ? formatTimestamp(item.at) : item.time}>
+                      {item.at ? formatTimestampCompact(item.at) : item.time}
+                    </time>
+                  </p>
+                  {(detail || showAuthor) && (
+                    <p className="line-clamp-2 text-sm break-words text-muted-foreground">{withWholeNumbers([detail, showAuthor ? `par ${item.client}` : null].filter(Boolean).join(", "))}</p>
+                  )}
                 </div>
-                <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap shrink-0">{formattedTime}</span>
-              </div>
+              </li>
             )
           })}
-          {(!activityTimeline || activityTimeline.length === 0) && (
-            <div className="flex flex-col items-center justify-center py-12 gap-3 text-center">
-              <Inbox className="w-8 h-8 text-muted-foreground/40" aria-hidden="true" />
-              <p className="text-sm text-muted-foreground">Aucune action enregistrée</p>
-            </div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
+        </ol>
+      )}
+    </SectionCard>
   )
 }
-

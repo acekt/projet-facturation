@@ -3,16 +3,16 @@
 import * as React from "react";
 import {
   FileText,
-  MoreVertical,
+  MoreHorizontal,
   Download,
   Trash2,
-  Edit2,
+  Pencil,
   Eye,
   Info,
-  Calendar,
+  CalendarDays,
   Send,
-  CreditCard,
-  RotateCcw,
+  HandCoins,
+  Undo2,
   Ban,
 } from "lucide-react";
 import { ShareDocumentModal } from "@/components/features/share/ShareDocumentModal";
@@ -35,16 +35,31 @@ import {
   AmountCell,
   ActionsCell,
 } from "@workspace/ui/components/data-table";
-import { cn, formatCurrency, formatDate } from "@/lib/utils";
+import { InitialsAvatar } from "@workspace/ui/components/icon-tile";
+import { LeadCell, moveBetweenRows } from "@workspace/ui/components/list-row";
+import { formatCurrency, formatDate, formatNumberOnly, getLocalTodayIso } from "@/lib/utils";
 import type { Invoice, User, CreditNote } from "@/lib/store";
 import { Permissions, isDocumentOwner } from "@/lib/permissions";
-import { getInvoicePaymentSummary } from "@/lib/utils/invoice-payment";
+import { formatDayInWords } from "@/lib/utils/date-time";
+import { getInvoicePaymentSummary, type InvoicePaymentSummary } from "@/lib/utils/invoice-payment";
 import { displayDocumentNumber } from "@/lib/utils/document-number";
 import { ListEmptyState } from "@/components/features/common/ListPanel";
-import { EntityCard, EntityCardLine, EntityIcon, EntityList, EntityRow } from "@/components/features/common/EntityCard";
+import { EntityCard, EntityCardLine, EntityList, EntityRow } from "@/components/features/common/EntityCard";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 
-interface InvoiceViewsProps {
+/** Actions proposées sur une facture, communes à la liste et à l'aperçu. */
+export interface InvoiceHandlers {
+  onViewDetails: (invoice: Invoice) => void;
+  onPreview: (invoice: Invoice) => void;
+  onDownloadPDF: (invoice: Invoice) => void;
+  onEdit: (id: string) => void;
+  onRecordPayment: (invoice: Invoice) => void;
+  onEmitCreditNote?: (invoice: Invoice) => void;
+  onCancel: (invoice: Invoice) => void;
+  onDelete: (id: string) => void;
+}
+
+interface InvoiceViewsProps extends InvoiceHandlers {
   invoices: Invoice[];
   creditNotes?: CreditNote[];
   viewFormat: "table" | "horizontal" | "block";
@@ -54,20 +69,112 @@ interface InvoiceViewsProps {
   isFiltered?: boolean;
   onResetFilters?: () => void;
   isDownloading: string | null;
-  onViewDetails: (invoice: Invoice) => void;
-  onPreview: (invoice: Invoice) => void;
-  onDownloadPDF: (invoice: Invoice) => void;
-  onEdit: (id: string) => void;
-  onRecordPayment: (invoice: Invoice) => void;
-  onEmitCreditNote?: (invoice: Invoice) => void;
-  onCancel: (invoice: Invoice) => void;
-  onDelete: (id: string) => void;
+  /** Facture montrée dans l'aperçu voisin. */
+  selectedId?: string;
+  /** Clic sur une ligne : l'aperçu s'il est affiché, sinon la fiche. */
+  onOpen?: (invoice: Invoice) => void;
   onCreateInvoice: () => void;
 }
 
 /** Badge de paiement d'une facture (utilisé aussi par la fiche). */
 export function getPaymentBadge(invoice: Invoice, creditNotes?: CreditNote[]) {
   return <InvoiceStatusBadge invoice={invoice} creditNotes={creditNotes} />;
+}
+
+/**
+ * Ce que la personne peut faire sur cette facture. Droits lus dans lib/permissions.ts, identiques au serveur ; « agir sur
+ * les siens » suit la même règle d'auteur (isDocumentOwner : jamais vrai sans identifiant, ADR-0101).
+ */
+export function invoiceRights(invoice: Invoice, summary: InvoicePaymentSummary, user: User | null, canEmitCreditNote: boolean) {
+  const isOwn = isDocumentOwner(invoice.created_by, user?.id);
+  const isDraft = summary.kind === "draft";
+  const status = String(invoice.status || "").toUpperCase();
+  const isCancelled = status === "CANCELLED" || status === "ANNULEE";
+  const isIssued = !isDraft && !isCancelled;
+  return {
+    /** Un brouillon n'est pas émis et une facture annulée n'est plus due : on ne les envoie pas au client. */
+    canShare: isIssued,
+    canEditDraft: isDraft && Permissions.editDraftInvoice(user?.role, isOwn),
+    /** Encaissement : tout membre de l'équipe, quel que soit l'auteur de la facture (décision du 2026-11-24). */
+    canPay: isIssued && summary.remaining > 0 && Permissions.recordPayment(user?.role),
+    canCredit: isIssued && canEmitCreditNote && Permissions.issueCreditNote(user?.role, isOwn),
+    /** Une facture qui porte un paiement ou un avoir ne s'annule plus : elle se corrige par avoir. */
+    canCancel: isIssued && summary.paid === 0 && summary.credited === 0 && status !== "PAID" && status !== "PAYEE" && Permissions.cancelIssuedInvoice(user?.role),
+    canDelete: isDraft && Permissions.deleteDraftInvoice(user?.role, isOwn),
+  };
+}
+
+interface InvoiceActionsMenuProps extends InvoiceHandlers {
+  invoice: Invoice;
+  creditNotes?: CreditNote[];
+  user: User | null;
+  isDownloading: string | null;
+  onShare: (invoice: Invoice) => void;
+  /** Bouton encadré dans l'aperçu, discret dans la liste. */
+  look?: "ghost" | "outline";
+}
+
+/** Menu « … » d'une facture. Chaque action part après la fermeture du menu, sinon la fenêtre ouverte perd le focus. */
+export function InvoiceActionsMenu({ invoice, creditNotes, user, isDownloading, onShare, look = "ghost", ...on }: InvoiceActionsMenuProps) {
+  const summary = getInvoicePaymentSummary(invoice, creditNotes);
+  const rights = invoiceRights(invoice, summary, user, Boolean(on.onEmitCreditNote));
+  const after = (action: () => void) => () => setTimeout(action, 0);
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant={look} size={look === "outline" ? "icon" : "icon-sm"} className={look === "ghost" ? "text-muted-foreground" : undefined}>
+          <MoreHorizontal />
+          <span className="sr-only">Actions de la facture {invoice.number}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuItem onClick={after(() => on.onViewDetails(invoice))}>
+          <Info /> Voir les détails
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={after(() => on.onPreview(invoice))}>
+          <Eye /> Aperçu du document (A4)
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={after(() => on.onDownloadPDF(invoice))} disabled={isDownloading === invoice.id}>
+          <Download /> {isDownloading === invoice.id ? "Génération…" : "Télécharger PDF"}
+        </DropdownMenuItem>
+        {rights.canShare && (
+          <DropdownMenuItem onClick={after(() => onShare(invoice))}>
+            <Send /> Envoyer au client
+          </DropdownMenuItem>
+        )}
+
+        {(rights.canEditDraft || rights.canPay || rights.canCredit) && <DropdownMenuSeparator />}
+        {rights.canEditDraft && (
+          <DropdownMenuItem onClick={after(() => on.onEdit(invoice.id))}>
+            <Pencil /> Modifier le brouillon
+          </DropdownMenuItem>
+        )}
+        {rights.canPay && (
+          <DropdownMenuItem onClick={after(() => on.onRecordPayment(invoice))}>
+            <HandCoins className="text-turquoise-ink" /> Enregistrer un règlement
+          </DropdownMenuItem>
+        )}
+        {rights.canCredit && (
+          <DropdownMenuItem onClick={after(() => on.onEmitCreditNote?.(invoice))}>
+            <Undo2 /> Émettre un avoir
+          </DropdownMenuItem>
+        )}
+
+        {(rights.canCancel || rights.canDelete) && <DropdownMenuSeparator />}
+        {rights.canCancel && (
+          <DropdownMenuItem variant="destructive" onClick={after(() => on.onCancel(invoice))}>
+            <Ban /> Annuler la facture
+          </DropdownMenuItem>
+        )}
+        {rights.canDelete && (
+          <DropdownMenuItem variant="destructive" onClick={after(() => on.onDelete(invoice.id))}>
+            <Trash2 /> Supprimer
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 export function InvoiceViews({
@@ -79,148 +186,40 @@ export function InvoiceViews({
   isFiltered = Boolean(searchQuery),
   onResetFilters,
   isDownloading,
-  onViewDetails,
-  onPreview,
-  onDownloadPDF,
-  onEdit,
-  onRecordPayment,
-  onEmitCreditNote,
-  onCancel,
-  onDelete,
+  selectedId,
+  onOpen,
   onCreateInvoice,
+  ...handlers
 }: InvoiceViewsProps) {
   const [sharingInvoice, setSharingInvoice] = React.useState<Invoice | null>(null);
   const canCreate = Permissions.createInvoice(user?.role);
+  const todayIso = getLocalTodayIso();
+  const open = onOpen ?? handlers.onViewDetails;
 
-  // Lot L8 (ADR-0101) : « agir sur les siens ». E3 : chaque action lit SON droit (editDraftInvoice, issueCreditNote,
-  // deleteDraftInvoice), avec la même règle d'auteur que le serveur (isDocumentOwner : jamais vrai sans identifiant).
-  const isOwnInvoice = (inv: Invoice) => isDocumentOwner(inv.created_by, user?.id);
-
-  const renderActionsMenu = (invoice: Invoice) => {
-    const summary = getInvoicePaymentSummary(invoice, creditNotes);
-    const isDraft = summary.kind === "draft";
-    const status = String(invoice.status || "").toUpperCase();
-    const isCancelled = status === "CANCELLED" || status === "ANNULEE";
-
-    const canEditDraft = isDraft && Permissions.editDraftInvoice(user?.role, isOwnInvoice(invoice));
-    // Mission 09, lot 4 : droits lus dans lib/permissions.ts, identiques au serveur.
-    // Encaissement : tout membre de l'équipe, quel que soit l'auteur de la facture (décision du 2026-11-24).
-    const canPay = !isDraft && !isCancelled && summary.remaining > 0 && Permissions.recordPayment(user?.role);
-    const canCredit = !isDraft && !isCancelled && Boolean(onEmitCreditNote) && Permissions.issueCreditNote(user?.role, isOwnInvoice(invoice));
-    const hasBusinessActions = canEditDraft || canPay || canCredit;
-
-    // Une facture qui porte un paiement ou un avoir ne s'annule plus : elle se corrige par avoir.
-    const canCancelInvoice = !isDraft && !isCancelled && summary.paid === 0 && summary.credited === 0 && status !== "PAID" && status !== "PAYEE" && Permissions.cancelIssuedInvoice(user?.role);
-    const canDeleteInvoice = isDraft && Permissions.deleteDraftInvoice(user?.role, isOwnInvoice(invoice));
-
-    return (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground cursor-pointer">
-            <MoreVertical className="w-4 h-4" />
-            <span className="sr-only">Actions de la facture {invoice.number}</span>
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56 bg-card border-border shadow-lg p-1.5 rounded-xl">
-          {/* Groupe 1 : Consultation & Diffusion */}
-          <DropdownMenuItem className="gap-2.5 cursor-pointer font-medium" onClick={() => setTimeout(() => onViewDetails(invoice), 0)}>
-            <Info className="w-4 h-4 text-primary" /> Voir les détails
-          </DropdownMenuItem>
-          <DropdownMenuItem className="gap-2.5 cursor-pointer" onClick={() => setTimeout(() => onPreview(invoice), 0)}>
-            <Eye className="w-4 h-4 text-muted-foreground" /> Aperçu du document (A4)
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            className="gap-2.5 cursor-pointer"
-            onClick={() => setTimeout(() => { onDownloadPDF(invoice) }, 0)}
-            disabled={isDownloading === invoice.id}
-          >
-            <Download className="w-4 h-4 text-muted-foreground" />
-            {isDownloading === invoice.id ? "Génération…" : "Télécharger PDF"}
-          </DropdownMenuItem>
-          {/* Un brouillon n'est pas émis et une facture annulée n'est plus due : on ne les envoie pas au client. */}
-          {!isDraft && !isCancelled && (
-            <DropdownMenuItem className="gap-2.5 cursor-pointer" onClick={() => setTimeout(() => setSharingInvoice(invoice), 0)}>
-              <Send className="w-4 h-4 text-primary" /> Envoyer au client
-            </DropdownMenuItem>
-          )}
-
-          {/* Groupe 2 : Gestion Métier & Règlements */}
-          {hasBusinessActions && (
-            <>
-              <DropdownMenuSeparator className="my-1 bg-border/60" />
-              {canEditDraft && (
-                <DropdownMenuItem className="gap-2.5 cursor-pointer" onClick={() => setTimeout(() => { onEdit(invoice.id) }, 0)}>
-                  <Edit2 className="w-4 h-4 text-muted-foreground" /> Modifier le brouillon
-                </DropdownMenuItem>
-              )}
-              {canPay && (
-                <DropdownMenuItem className="gap-2.5 cursor-pointer font-medium" onClick={() => setTimeout(() => onRecordPayment(invoice), 0)}>
-                  <CreditCard className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> Enregistrer un règlement
-                </DropdownMenuItem>
-              )}
-              {canCredit && onEmitCreditNote && (
-                <DropdownMenuItem className="gap-2.5 cursor-pointer" onClick={() => setTimeout(() => onEmitCreditNote(invoice), 0)}>
-                  <RotateCcw className="w-4 h-4 text-muted-foreground" /> Émettre un avoir
-                </DropdownMenuItem>
-              )}
-            </>
-          )}
-
-          {/* Groupe 3 : Actions Sensibles & Destructives */}
-          {(canCancelInvoice || canDeleteInvoice) && (
-            <>
-              <DropdownMenuSeparator className="my-1 bg-border/60" />
-              {canCancelInvoice && (
-                <DropdownMenuItem
-                  className="gap-2.5 cursor-pointer text-amber-700 dark:text-amber-400 focus:text-amber-700 dark:focus:text-amber-300"
-                  onClick={() => setTimeout(() => onCancel(invoice), 0)}
-                >
-                  <Ban className="w-4 h-4 text-amber-600 dark:text-amber-400" /> Annuler la facture
-                </DropdownMenuItem>
-              )}
-              {canDeleteInvoice && (
-                <DropdownMenuItem
-                  className="gap-2.5 cursor-pointer text-destructive focus:text-destructive"
-                  onClick={() => setTimeout(() => onDelete(invoice.id), 0)}
-                >
-                  <Trash2 className="w-4 h-4 text-destructive" /> Supprimer
-                </DropdownMenuItem>
-              )}
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    );
-  };
-
-  const dueLine = (invoice: Invoice) => {
-    const summary = getInvoicePaymentSummary(invoice, creditNotes);
-    if (!invoice.dueDate || summary.kind === "paid" || summary.kind === "cancelled") return null;
-    return (
-      <span className={cn("block text-[11px] tabular-nums whitespace-nowrap", summary.isOverdue ? "font-semibold text-red-700 dark:text-red-300" : "text-muted-foreground")}>
-        {summary.isOverdue ? "Échue le" : "Échéance"} {formatDate(invoice.dueDate)}
-      </span>
-    );
-  };
-
-  const emptyState = (
-    <ListEmptyState
-      icon={FileText}
-      title="Aucune facture"
-      isFiltered={isFiltered}
-      description="Aucune facture enregistrée pour le moment. Créez-en une ou convertissez un devis validé."
-      onReset={onResetFilters}
-      createLabel="Nouvelle facture"
-      onCreate={canCreate ? onCreateInvoice : undefined}
-    />
+  const actionsOf = (invoice: Invoice) => (
+    <InvoiceActionsMenu invoice={invoice} creditNotes={creditNotes} user={user} isDownloading={isDownloading} onShare={setSharingInvoice} {...handlers} />
   );
+  // Un brouillon ne porte qu'une référence interne (« BRO-13CB… ») : son numéro n'existe pas encore.
+  const numberOf = (invoice: Invoice) =>
+    getInvoicePaymentSummary(invoice, creditNotes).kind === "draft" ? "Sans numéro" : displayDocumentNumber(invoice.number);
 
   const listKey = invoices[0]?.id ?? "vide";
 
   return (
     <>
       {invoices.length === 0 ? (
-        <div className="flex-1 min-h-0 overflow-y-auto">{emptyState}</div>
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <ListEmptyState
+            icon={FileText}
+            illustration="facture"
+            title="Aucune facture"
+            isFiltered={isFiltered}
+            description="Aucune facture enregistrée pour le moment. Créez-en une ou convertissez un devis validé."
+            onReset={onResetFilters}
+            createLabel="Nouvelle facture"
+            onCreate={canCreate ? onCreateInvoice : undefined}
+          />
+        </div>
       ) : viewFormat === "horizontal" ? (
         <EntityList layout="horizontal" resetKey={listKey}>
           {invoices.map((invoice, index) => (
@@ -228,13 +227,13 @@ export function InvoiceViews({
               key={invoice.id}
               entityId={invoice.id}
               index={index}
-              icon={<EntityIcon><FileText /></EntityIcon>}
-              title={<span className="font-mono">{displayDocumentNumber(invoice.number)}</span>}
+              icon={<InitialsAvatar name={invoice.clientName} />}
+              title={invoice.clientName || "Sans client"}
               badge={<InvoiceStatusBadge invoice={invoice} creditNotes={creditNotes} />}
-              subtitle={<>{invoice.clientName || "—"} · {formatDate(invoice.date)}</>}
+              subtitle={`${numberOf(invoice)}, émise le ${formatDate(invoice.date)}`}
               valueLabel="Total TTC"
               value={formatCurrency(invoice.total)}
-              actions={renderActionsMenu(invoice)}
+              actions={actionsOf(invoice)}
             />
           ))}
         </EntityList>
@@ -247,78 +246,81 @@ export function InvoiceViews({
                 key={invoice.id}
                 entityId={invoice.id}
                 index={index}
-                icon={<EntityIcon><FileText /></EntityIcon>}
+                icon={<InitialsAvatar name={invoice.clientName} />}
                 badge={<InvoiceStatusBadge invoice={invoice} creditNotes={creditNotes} />}
-                actions={renderActionsMenu(invoice)}
-                title={<span className="font-mono">{displayDocumentNumber(invoice.number)}</span>}
-                titleText={invoice.number}
+                actions={actionsOf(invoice)}
+                title={invoice.clientName || "Sans client"}
+                titleText={invoice.clientName}
                 footerLabel="Total TTC"
                 footerValue={formatCurrency(invoice.total)}
                 footerExtra={
                   summary.kind === "partial" ? (
                     <div className="mt-2">
-                      <div className="flex justify-between text-[11px] text-muted-foreground mb-1 tabular-nums">
-                        <span>Réglé à {summary.progress} %</span>
+                      <div className="mb-1 flex justify-between text-xs text-muted-foreground tabular-nums">
+                        <span>Réglé à {summary.progress}&nbsp;%</span>
                         <span>Reste {formatCurrency(summary.remaining)}</span>
                       </div>
-                      <div className="h-1 w-full rounded-full bg-secondary overflow-hidden">
-                        <div className="h-full bg-primary" style={{ width: `${summary.progress}%` }} />
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-turquoise-soft">
+                        <div className="h-full rounded-full bg-turquoise" style={{ width: `${summary.progress}%` }} />
                       </div>
                     </div>
                   ) : undefined
                 }
               >
-                <p className="truncate font-medium" title={invoice.clientName}>{invoice.clientName || "—"}</p>
-                <EntityCardLine icon={<Calendar />}>
-                  <span className="tabular-nums">{formatDate(invoice.date)}</span>
+                <p className="truncate tabular-nums" title={invoice.number}>{numberOf(invoice)}</p>
+                <EntityCardLine icon={<CalendarDays />}>
+                  <span className="tabular-nums">Émise le {formatDate(invoice.date)}</span>
                 </EntityCardLine>
               </EntityCard>
             );
           })}
         </EntityList>
       ) : (
-        <DataTable>
+        <DataTable variant="list" aria-label="Factures">
           <DataTableHead>
             <DataTableRow>
-              <DataTableHeaderCell>Facture</DataTableHeaderCell>
               <DataTableHeaderCell>Client</DataTableHeaderCell>
-              <DataTableHeaderCell>Date</DataTableHeaderCell>
-              <DataTableHeaderCell>Statut</DataTableHeaderCell>
-              <DataTableHeaderCell align="right">Total TTC</DataTableHeaderCell>
-              <DataTableHeaderCell align="right" stickyEnd>Actions</DataTableHeaderCell>
+              <DataTableHeaderCell className="@max-[619px]/tableau:hidden">Émise le</DataTableHeaderCell>
+              <DataTableHeaderCell>État</DataTableHeaderCell>
+              <DataTableHeaderCell align="right">Montant TTC</DataTableHeaderCell>
+              <DataTableHeaderCell className="w-px @min-[940px]/liste:hidden"><span className="sr-only">Actions</span></DataTableHeaderCell>
             </DataTableRow>
           </DataTableHead>
-          <DataTableBody>
-            {invoices.map((invoice) => (
-              <DataTableRow key={invoice.id} data-entity-id={invoice.id}>
-                <DataTableCell className="whitespace-nowrap">
-                  <div className="flex items-center gap-3">
-                    <EntityIcon size="sm"><FileText /></EntityIcon>
-                    <span className="font-mono text-xs font-semibold text-foreground">{displayDocumentNumber(invoice.number)}</span>
-                  </div>
-                </DataTableCell>
-                <DataTableCell className="w-full max-w-[240px]">
-                  <span className="block truncate" title={invoice.clientName}>{invoice.clientName || "—"}</span>
-                  {invoice.subject && <span className="block truncate text-xs font-normal text-muted-foreground" title={invoice.subject}>{invoice.subject}</span>}
-                </DataTableCell>
-                <DateCell>
-                  {formatDate(invoice.date)}
-                  {dueLine(invoice)}
-                </DateCell>
-                <DataTableCell className="whitespace-nowrap">
-                  <InvoiceStatusBadge invoice={invoice} creditNotes={creditNotes} showRemaining />
-                </DataTableCell>
-                <AmountCell amount={invoice.total} />
-                <ActionsCell>{renderActionsMenu(invoice)}</ActionsCell>
-              </DataTableRow>
-            ))}
+          <DataTableBody onKeyDown={moveBetweenRows}>
+            {invoices.map((invoice) => {
+              const day = formatDayInWords(invoice.date, todayIso);
+              return (
+                <DataTableRow key={invoice.id} data-entity-id={invoice.id} selected={invoice.id === selectedId}>
+                  <LeadCell
+                    media={<InitialsAvatar name={invoice.clientName} className="size-10" />}
+                    title={invoice.clientName || "Sans client"}
+                    titleText={invoice.clientName}
+                    subtitle={
+                      <>
+                        {numberOf(invoice)}
+                        <span className="@min-[620px]/tableau:hidden">, {day}</span>
+                        {invoice.subject && <span className="@max-[899px]/tableau:hidden">, {invoice.subject}</span>}
+                      </>
+                    }
+                    selected={invoice.id === selectedId}
+                    onOpen={() => open(invoice)}
+                  />
+                  <DateCell className="@max-[619px]/tableau:hidden">{day}</DateCell>
+                  <DataTableCell className="py-2 whitespace-nowrap">
+                    <InvoiceStatusBadge invoice={invoice} creditNotes={creditNotes} showRemaining />
+                  </DataTableCell>
+                  <AmountCell data-end="">{formatNumberOnly(invoice.total)}</AmountCell>
+                  <ActionsCell className="@min-[940px]/liste:hidden">{actionsOf(invoice)}</ActionsCell>
+                </DataTableRow>
+              );
+            })}
           </DataTableBody>
         </DataTable>
       )}
       {sharingInvoice && (
         <ShareDocumentModal
           open={!!sharingInvoice}
-          onOpenChange={(open) => !open && setSharingInvoice(null)}
+          onOpenChange={(isOpen) => !isOpen && setSharingInvoice(null)}
           document={sharingInvoice}
           type="invoice"
         />

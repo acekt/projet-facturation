@@ -26,7 +26,7 @@ export async function downloadDocumentPdf(params: {
   document: Invoice | Quote | CreditNote
   settings: Settings
 }): Promise<boolean> {
-  const toastId = toast.loading("Génération du PDF...")
+  const toastId = toast.loading("Génération du PDF…")
   try {
     const { pdf } = await import("@react-pdf/renderer")
     const { PDFDocument } = await import("@/components/pdf-document")

@@ -1,6 +1,8 @@
 import db from '@/lib/db';
 import crypto from 'crypto';
 import { resolveActiveTenantId, buildTenantFilter } from '@/lib/api/tenant';
+import { getStockItemName } from '@/lib/utils/stock-item';
+import { plural } from '@/lib/utils/french';
 
 export type StockMovementType = 'INVENTORY_IN' | 'INVENTORY_OUT' | 'INVOICE_DEDUCTION' | 'CREDIT_NOTE_RESTOCK';
 
@@ -37,6 +39,13 @@ export const StockRepository = {
     const tf = buildTenantFilter(activeTenantId);
     // Traçabilité : nom de l'auteur de chaque mouvement (lecture seule).
     return db.prepare(`SELECT stock_movements.*, (SELECT COALESCE(NULLIF(TRIM(u.name), ''), u.username) FROM users u WHERE u.id = stock_movements.created_by) AS createdByName FROM stock_movements WHERE serviceId = ? AND deletedAt IS NULL${tf.sql} ORDER BY datetime(replace(createdAt, 'T', ' ')) DESC, rowid DESC`).all(serviceId, ...tf.params);
+  },
+
+  /** Derniers mouvements de l'entreprise, tous articles confondus, avec l'article et l'auteur (lecture seule). */
+  getRecentStockMovements(limit: number, userId: string, tenantId?: string | null) {
+    const activeTenantId = resolveActiveTenantId(userId, tenantId);
+    const tf = buildTenantFilter(activeTenantId);
+    return db.prepare(`SELECT stock_movements.*, (SELECT COALESCE(NULLIF(TRIM(u.name), ''), u.username) FROM users u WHERE u.id = stock_movements.created_by) AS createdByName, (SELECT s.name FROM services s WHERE s.id = stock_movements.serviceId) AS serviceName, (SELECT s.stockItemName FROM services s WHERE s.id = stock_movements.serviceId) AS stockItemName FROM stock_movements WHERE deletedAt IS NULL${tf.sql} ORDER BY datetime(replace(createdAt, 'T', ' ')) DESC, rowid DESC LIMIT ?`).all(...tf.params, limit);
   },
 
   getLowStockAlerts(userId: string, tenantId?: string | null) {
@@ -96,7 +105,7 @@ export const StockRepository = {
       if (qty > previousStock) {
         const itemLabel = service.stockItemName || service.name;
         throw new Error(
-          `Stock insuffisant pour « ${itemLabel} » : ${qty} demandé(s), ${previousStock} en stock.`
+          `Stock insuffisant pour « ${itemLabel} » : ${qty} demandé${plural(qty)}, ${previousStock} en stock.`
         );
       }
       newStock -= qty;
@@ -113,6 +122,6 @@ export const StockRepository = {
       `).run(id, activeTenantId, data.serviceId, data.type, qty, previousStock, newStock, data.referenceDoc || null, data.notes || null, userId, nowIso, nowIso);
     })();
 
-    return { success: true, id, newStock };
+    return { success: true, id, newStock, itemName: getStockItemName(service) };
   }
 };

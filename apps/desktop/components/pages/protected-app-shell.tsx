@@ -2,8 +2,8 @@
 
 import * as React from "react"
 import dynamic from "next/dynamic"
-import { motion } from "framer-motion"
-import { Loader2 } from "lucide-react"
+import { useTheme } from "next-themes"
+import { HeroLightProvider, PhotoBackdrop, glassFor, useHeroLight, usePhotoRequested } from "@workspace/ui/components/photo-hero"
 import { Sidebar, TopBar, getPageTitle } from "@/components/layout/navigation"
 import { CommandMenu } from "@/components/layout/command-menu"
 import { FacturierCopilotDrawer } from "@/components/ai/FacturierCopilotDrawer"
@@ -19,13 +19,12 @@ import { Permissions } from "@/lib/permissions"
 import { clearPendingCommandNavigation } from "@/lib/command-navigation"
 import { requestNavigation } from "@/lib/navigation-guard"
 import { useNarrowWindow } from "@/lib/hooks/use-narrow-window"
+import { useLicense } from "@/lib/hooks/useLicense"
+import { useWindowControls } from "@/lib/hooks/useWindowControls"
+import { cn } from "@/lib/utils"
+import { PageLoading } from "@/components/features/common/PageLoading"
 
-const PageLoadingFallback = () => (
-  <div className="flex-1 flex flex-col items-center justify-center min-h-[300px]">
-    <Loader2 className="w-8 h-8 text-primary animate-spin" />
-    <span className="mt-3 text-xs text-muted-foreground font-medium">Chargement…</span>
-  </div>
-)
+const PageLoadingFallback = () => <PageLoading label="Chargement…" />
 
 async function retryDynamicImport<T>(
   loader: () => Promise<T>,
@@ -133,11 +132,39 @@ function discardCopilotPrefill() {
   delete win.__facturierCopilotQuotePrefill
 }
 
+/**
+ * Colonne de droite : barre du haut, bandeaux et page. La photo du tableau de bord et des fiches est posée derrière l'ensemble.
+ * À part de la coquille : la photo change de hauteur avec la fenêtre, le reste de l'application n'a pas à se redessiner.
+ */
+function ContentColumn({ onPhoto, children }: { onPhoto: boolean; children: React.ReactNode }) {
+  const { photo, height } = useHeroLight()
+  const { resolvedTheme } = useTheme()
+  useWindowControls(onPhoto || resolvedTheme === "dark" ? "light" : "dark")
+  return (
+    <div
+      data-hero-frame=""
+      className="@container/hero relative flex min-w-0 flex-1 flex-col overflow-hidden"
+      style={onPhoto ? glassFor(photo) : undefined}
+    >
+      {onPhoto && <PhotoBackdrop photo={photo} height={height} />}
+      {children}
+    </div>
+  )
+}
+
 interface ProtectedAppShellProps {
   initialUser: UserResponse
 }
 
-export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
+export function ProtectedAppShell(props: ProtectedAppShellProps) {
+  return (
+    <HeroLightProvider>
+      <AppShell {...props} />
+    </HeroLightProvider>
+  )
+}
+
+function AppShell({ initialUser }: ProtectedAppShellProps) {
   const user = useStore(state => state.user)
   const setUser = useStore(state => state.setUser)
   const isDataLoaded = useStore(state => state.isDataLoaded)
@@ -175,7 +202,10 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
   const sidebarCollapsed = sidebarChoice?.narrow === isNarrowWindow ? sidebarChoice.collapsed : isNarrowWindow
   const [commandOpen, setCommandOpen] = React.useState(false)
   const [copilotOpen, setCopilotOpen] = React.useState(false)
+  /** Question posée depuis le tableau de bord, transmise au panneau à son ouverture. */
+  const [copilotQuestion, setCopilotQuestion] = React.useState<{ id: number; text: string } | null>(null)
   const [passwordDialogOpen, setPasswordDialogOpen] = React.useState(false)
+  const license = useLicense()
 
   usePreloadPageModules(isDataLoaded)
 
@@ -235,15 +265,19 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
     [navigateTo, currentPage]
   )
 
-  const renderPage = React.useCallback(() => {
-    // Protection RBAC stricte sur les vues réservées à l'Administrateur
-    if (!canOpenPage(currentPage, effectiveUser?.role)) {
-      return <Dashboard onNavigate={handlePageChange} user={effectiveUser} />
-    }
+  const askCopilot = React.useCallback((question?: string) => {
+    if (question) setCopilotQuestion((previous) => ({ id: (previous?.id ?? 0) + 1, text: question }))
+    setCopilotOpen(true)
+  }, [])
 
-    switch (currentPage) {
-      case "dashboard":
-        return <Dashboard onNavigate={handlePageChange} user={effectiveUser} />
+  // Protection RBAC stricte sur les vues réservées à l'Administrateur : à défaut, le tableau de bord.
+  const visiblePage = canOpenPage(currentPage, effectiveUser?.role) && getPageTitle(currentPage) ? currentPage : "dashboard"
+  // Le tableau de bord l'est dès le premier rendu ; une fiche client le demande en s'ouvrant (`PhotoPage`).
+  const photoRequested = usePhotoRequested()
+  const onPhoto = visiblePage === "dashboard" || photoRequested
+
+  const renderPage = React.useCallback(() => {
+    switch (visiblePage) {
       case "users":
         return (
           <UsersPage 
@@ -322,19 +356,18 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
       case "settings":
         return <SettingsPage />
       default:
-        return <Dashboard onNavigate={handlePageChange} user={effectiveUser} />
+        return <Dashboard onNavigate={handlePageChange} user={effectiveUser} onAskCopilot={canUseCopilot ? askCopilot : undefined} />
     }
-  }, [currentPage, handlePageChange, navigateTo, editingId, visit, effectiveUser])
+  }, [visiblePage, handlePageChange, navigateTo, editingId, visit, effectiveUser, canUseCopilot, askCopilot])
 
   // Audit 24/12 : titre de fenêtre par section. Sans lui, l'annonceur de navigation des lecteurs d'écran
   // répétait « Bienvenue » (titre de l'écran de connexion) sur toutes les pages de l'application.
   React.useEffect(() => {
-    const label = getPageTitle(currentPage)
-    document.title = label ? `${label} — Facturier` : "Facturier"
-  }, [currentPage])
+    document.title = `${getPageTitle(visiblePage)} — Facturier`
+  }, [visiblePage])
 
   return (
-    <div className="h-screen bg-background overflow-hidden flex flex-col">
+    <div className="flex h-screen overflow-hidden bg-background">
       <DataSync />
       <SessionIdleGuard />
       {/* Portail de changement de mot de passe obligatoire ou volontaire */}
@@ -343,60 +376,54 @@ export function ProtectedAppShell({ initialUser }: ProtectedAppShellProps) {
         isMandatory={isMandatoryPasswordChange}
         onOpenChange={setPasswordDialogOpen}
       />
-      {/* Sidebar */}
-      <Sidebar
-        currentPage={currentPage}
-        onPageChange={handlePageChange}
-        collapsed={sidebarCollapsed}
-        onToggle={() => setSidebarChoice({ narrow: isNarrowWindow, collapsed: !sidebarCollapsed })}
-        user={effectiveUser}
-      />
-      {/* Top Bar */}
-      <TopBar 
-        collapsed={sidebarCollapsed} 
-        onCommandOpen={() => !isMandatoryPasswordChange && setCommandOpen(true)} 
-        onOpenPasswordChange={() => setPasswordDialogOpen(true)}
-        onNavigate={handlePageChange}
-        onCopilotToggle={canUseCopilot ? () => !isMandatoryPasswordChange && setCopilotOpen((prev) => !prev) : undefined}
-        copilotOpen={canUseCopilot && copilotOpen && !isMandatoryPasswordChange}
-        user={effectiveUser}
-      />
-      {/* Command Menu */}
       <CommandMenu
         open={commandOpen && !isMandatoryPasswordChange}
         onOpenChange={setCommandOpen}
         onNavigate={handlePageChange}
       />
-      {/* Facturier Copilot IA Drawer (administrateur seulement, BD-02) */}
+      {/* Facturier Copilot IA (administrateur seulement, BD-02) */}
       {canUseCopilot && (
         <FacturierCopilotDrawer
           open={copilotOpen && !isMandatoryPasswordChange}
           onOpenChange={setCopilotOpen}
-          contextTab={currentPage}
+          contextTab={visiblePage}
           onNavigate={handlePageChange}
+          question={copilotQuestion}
         />
       )}
-      {/* Main Content */}
-      <motion.main
-        initial={false}
-        animate={{ marginLeft: sidebarCollapsed ? 72 : 260 }}
-        transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
-        className="h-screen pt-16 flex flex-col overflow-hidden relative"
-      >
-        <LicenseBanner />
+
+      <Sidebar
+        currentPage={visiblePage}
+        onPageChange={handlePageChange}
+        collapsed={sidebarCollapsed}
+        onToggle={() => setSidebarChoice({ narrow: isNarrowWindow, collapsed: !sidebarCollapsed })}
+        user={effectiveUser}
+        license={license}
+      />
+      <ContentColumn onPhoto={onPhoto}>
+        <TopBar
+          onCommandOpen={() => !isMandatoryPasswordChange && setCommandOpen(true)}
+          onOpenPasswordChange={() => setPasswordDialogOpen(true)}
+          onNavigate={handlePageChange}
+          onCopilotToggle={canUseCopilot ? () => !isMandatoryPasswordChange && setCopilotOpen((prev) => !prev) : undefined}
+          copilotOpen={canUseCopilot && copilotOpen && !isMandatoryPasswordChange}
+          user={effectiveUser}
+          onPhoto={onPhoto}
+        />
+        <LicenseBanner license={license} />
         <AnnouncementBanner />
-        {/* Pas d'animation de sortie : la page suivante est montée immédiatement
-            (l'ancien AnimatePresence mode="wait" ajoutait ~200 ms à chaque navigation). */}
-        <motion.div
-          key={currentPage}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.15, ease: [0.4, 0, 0.2, 1] }}
-          className="flex-1 flex flex-col overflow-hidden px-8 py-6 h-full relative"
+        {/* Pas d'animation de sortie : la page suivante est montée immédiatement. Sur la photo, un simple fondu : un
+            décalage fausserait la mesure de sa hauteur. */}
+        <main
+          key={visiblePage}
+          className={cn(
+            "relative flex min-h-0 flex-1 animate-in flex-col overflow-hidden duration-150 fade-in-0",
+            !onPhoto && "px-(--page) pt-1 pb-6 slide-in-from-bottom-1"
+          )}
         >
           {renderPage()}
-        </motion.div>
-      </motion.main>
+        </main>
+      </ContentColumn>
     </div>
   )
 }

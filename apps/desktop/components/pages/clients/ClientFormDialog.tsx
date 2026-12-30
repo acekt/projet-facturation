@@ -1,24 +1,12 @@
 "use client";
 
 import * as React from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@workspace/ui/components/dialog";
-import { VisuallyHidden } from "@workspace/ui/components/visually-hidden";
-import { Button } from "@workspace/ui/components/button";
+import { UserRoundPlus } from "lucide-react";
+import { IconBubble, InitialsAvatar } from "@workspace/ui/components/icon-tile";
 import { Input } from "@workspace/ui/components/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select";
 import { FieldRow, focusFirstInvalid } from "@/components/features/common/FieldRow";
+import { FormDialog } from "@/components/features/common/FormDialog";
+import { SwitchRow } from "@/components/features/common/SwitchRow";
 import type { FieldErrors } from "@/lib/utils/action-error";
 import type { ClientCreateRequest } from "@/lib/types/api";
 import { EMAIL_ERROR, PHONE_ERROR, isValidEmail, isValidPhone } from "@/lib/utils/contact";
@@ -92,7 +80,6 @@ export function ClientFormDialog({
   const isEdit = mode === "edit";
   const [showErrors, setShowErrors] = React.useState(false);
   const [serverErrors, setServerErrors] = React.useState<FieldErrors>({});
-  const formRef = React.useRef<HTMLFormElement>(null);
   const errors: ClientFormErrors = { ...serverErrors, ...(showErrors ? validateClientForm(data) : {}) };
 
   React.useEffect(() => {
@@ -111,141 +98,93 @@ export function ClientFormDialog({
     e.preventDefault();
     // La fenêtre s'ouvre aussi depuis un éditeur : la validation du client ne doit pas remonter au document.
     e.stopPropagation();
+    const form = e.currentTarget;
     if (Object.keys(validateClientForm(data)).length > 0) {
       setShowErrors(true);
-      focusFirstInvalid(e.currentTarget);
+      focusFirstInvalid(form);
       return;
     }
     void onSubmit(e).then((rejected) => {
       if (!rejected || Object.keys(rejected).length === 0) return;
       setServerErrors(rejected);
-      focusFirstInvalid(formRef.current);
+      focusFirstInvalid(form);
     });
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => (open || !isSubmitting) && onOpenChange(open)}>
-      <DialogContent className="bg-card border-border" side="right">
-        <DialogHeader>
-          <DialogTitle className="text-foreground">{isEdit ? "Modifier le client" : "Nouveau client"}</DialogTitle>
-          <VisuallyHidden>
-            <DialogDescription>{isEdit ? "Modification de la fiche client" : "Création d'une fiche client"}</DialogDescription>
-          </VisuallyHidden>
-        </DialogHeader>
-        <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-4 mt-4">
-          <FieldRow id={`${mode}-name`} label="Nom ou raison sociale" required error={errors.name}>
-            {(aria) => (
-              <Input
-                {...aria}
-                value={data.name}
-                onChange={(e) => set({ name: e.target.value })}
-                maxLength={255}
-                autoComplete="off"
-                disabled={isSubmitting}
-              />
-            )}
-          </FieldRow>
+    <FormDialog
+      open={isOpen}
+      onOpenChange={onOpenChange}
+      // Les initiales se forment pendant la saisie : ce sont celles des listes.
+      media={data.name.trim() ? <InitialsAvatar name={data.name} className="size-12" /> : <IconBubble icon={UserRoundPlus} className="size-12" />}
+      title={isEdit ? "Modifier le client" : "Nouveau client"}
+      description={isEdit ? "Les documents déjà émis gardent leurs mentions." : "Seuls le nom et le téléphone sont obligatoires."}
+      onSubmit={handleSubmit}
+      isPending={isSubmitting}
+      submitLabel={isEdit ? "Enregistrer les modifications" : "Enregistrer le client"}
+    >
+      <FieldRow id={`${mode}-name`} label="Nom ou raison sociale" required error={errors.name}>
+        {(aria) => (
+          <Input {...aria} value={data.name} onChange={(e) => set({ name: e.target.value })} maxLength={255} autoComplete="off" disabled={isSubmitting} />
+        )}
+      </FieldRow>
 
-          <FieldRow id={`${mode}-email`} label="E-mail" optional error={errors.email}>
-            {(aria) => (
-              <Input
-                {...aria}
-                type="email"
-                value={data.email}
-                onChange={(e) => set({ email: e.target.value })}
-                maxLength={255}
-                autoComplete="off"
-                disabled={isSubmitting}
-              />
-            )}
-          </FieldRow>
-
-          <div className="grid grid-cols-2 gap-4 items-start">
-            <FieldRow id={`${mode}-phone`} label="Téléphone" required error={errors.phone}>
-              {(aria) => (
-                <Input
-                  {...aria}
-                  type="tel"
-                  value={data.phone}
-                  onChange={(e) => set({ phone: e.target.value })}
-                  maxLength={25}
-                  autoComplete="off"
-                  disabled={isSubmitting}
-                />
-              )}
-            </FieldRow>
-            <FieldRow id={`${mode}-status`} label="Statut" required>
-              {(aria) => (
-                <Select
-                  value={data.status}
-                  onValueChange={(val) => set({ status: val as "active" | "inactive" })}
-                  disabled={isSubmitting}
-                >
-                  <SelectTrigger {...aria} className="w-full">
-                    <SelectValue placeholder="Statut" />
-                  </SelectTrigger>
-                  <SelectContent className="bg-card border-border">
-                    <SelectItem value="active">Actif</SelectItem>
-                    <SelectItem value="inactive">Inactif</SelectItem>
-                  </SelectContent>
-                </Select>
-              )}
-            </FieldRow>
-          </div>
-          {data.status === "inactive" && (
-            <p className="text-xs text-muted-foreground">
-              Aucune facture ne peut être émise pour un client inactif.
-            </p>
+      <div className="grid items-start gap-4 sm:grid-cols-2">
+        <FieldRow id={`${mode}-phone`} label="Téléphone" required error={errors.phone}>
+          {(aria) => (
+            <Input
+              {...aria}
+              type="tel"
+              value={data.phone}
+              onChange={(e) => set({ phone: e.target.value })}
+              maxLength={25}
+              autoComplete="off"
+              placeholder="077 12 34 56"
+              disabled={isSubmitting}
+            />
           )}
+        </FieldRow>
+        <FieldRow id={`${mode}-email`} label="E-mail" optional error={errors.email}>
+          {(aria) => (
+            <Input {...aria} type="email" value={data.email} onChange={(e) => set({ email: e.target.value })} maxLength={255} autoComplete="off" disabled={isSubmitting} />
+          )}
+        </FieldRow>
+      </div>
 
-          <FieldRow id={`${mode}-address`} label="Adresse" optional>
-            {(aria) => (
-              <Input
-                {...aria}
-                value={data.address}
-                onChange={(e) => set({ address: e.target.value })}
-                placeholder="Quartier, ville"
-                maxLength={1000}
-                autoComplete="off"
-                disabled={isSubmitting}
-              />
-            )}
-          </FieldRow>
+      <FieldRow id={`${mode}-address`} label="Adresse" optional>
+        {(aria) => (
+          <Input
+            {...aria}
+            value={data.address}
+            onChange={(e) => set({ address: e.target.value })}
+            placeholder="Quartier, ville"
+            maxLength={1000}
+            autoComplete="off"
+            disabled={isSubmitting}
+          />
+        )}
+      </FieldRow>
 
-          <div className="grid grid-cols-2 gap-4 items-start">
-            <FieldRow id={`${mode}-nif`} label="NIF" optional>
-              {(aria) => (
-                <Input
-                  {...aria}
-                  value={data.nif}
-                  onChange={(e) => set({ nif: e.target.value })}
-                  maxLength={255}
-                  autoComplete="off"
-                  className="font-mono text-sm"
-                  disabled={isSubmitting}
-                />
-              )}
-            </FieldRow>
-            <FieldRow id={`${mode}-rccm`} label="RCCM" optional>
-              {(aria) => (
-                <Input
-                  {...aria}
-                  value={data.rccm}
-                  onChange={(e) => set({ rccm: e.target.value })}
-                  maxLength={255}
-                  autoComplete="off"
-                  className="font-mono text-sm"
-                  disabled={isSubmitting}
-                />
-              )}
-            </FieldRow>
-          </div>
+      <div className="grid items-start gap-4 sm:grid-cols-2">
+        <FieldRow id={`${mode}-nif`} label="NIF" optional>
+          {(aria) => <Input {...aria} value={data.nif} onChange={(e) => set({ nif: e.target.value })} maxLength={255} autoComplete="off" disabled={isSubmitting} />}
+        </FieldRow>
+        <FieldRow id={`${mode}-rccm`} label="RCCM" optional>
+          {(aria) => <Input {...aria} value={data.rccm} onChange={(e) => set({ rccm: e.target.value })} maxLength={255} autoComplete="off" disabled={isSubmitting} />}
+        </FieldRow>
+      </div>
 
-          <Button type="submit" className="w-full mt-4 cursor-pointer" disabled={isSubmitting}>
-            {isSubmitting ? "Enregistrement…" : isEdit ? "Enregistrer les modifications" : "Enregistrer le client"}
-          </Button>
-        </form>
-      </DialogContent>
-    </Dialog>
+      {isEdit && (
+        <SwitchRow
+          id={`${mode}-status`}
+          label="Client actif"
+          hint="Un client inactif garde son historique, mais aucune facture ne peut être émise à son nom."
+          checked={data.status !== "inactive"}
+          onCheckedChange={(isActive) => set({ status: isActive ? "active" : "inactive" })}
+          disabled={isSubmitting}
+          className="border-t border-border pt-4"
+        />
+      )}
+    </FormDialog>
   );
 }

@@ -15,7 +15,7 @@ export function QuoteDeleteDialog({ quoteId, onOpenChange, onConfirm }: QuoteDel
     <ConfirmDialog
       open={quoteId !== null}
       onOpenChange={onOpenChange}
-      title="Supprimer ce devis ?"
+      title="Supprimer ce devis&nbsp;?"
       description="Le devis sera retiré de la liste. La suppression est notée dans le journal d'audit."
       confirmLabel="Supprimer"
       pendingLabel="Suppression…"

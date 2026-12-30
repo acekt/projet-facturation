@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_COMPANY_LOGO_DATA_URI } from '../../lib/constants/company-logo';
 import { buildPrintHtml } from '../../lib/electron-print';
-import { METHOD_COLORS } from '../../components/dashboard/DashboardRevenueChart';
+import { ACCOUNT_TONE } from '../../lib/utils/dashboard-view';
+import { ledgerAccountOf } from '../../lib/utils/ledger';
 
 describe('DocumentA4 & PDF Single-Page & HD Base64 Logo', () => {
   it('1. DEFAULT_COMPANY_LOGO_DATA_URI is a valid high-definition PNG data URI', () => {
@@ -40,13 +41,12 @@ describe('DocumentA4 & PDF Single-Page & HD Base64 Logo', () => {
     expect(computePadRows(6)).toBe(0);
   });
 
-  it('4. METHOD_COLORS enforces fixed invariant colors per payment method', () => {
-    expect(METHOD_COLORS['Virement']).toBe('#f59e0b');
-    expect(METHOD_COLORS['Virement Bancaire']).toBe('#f59e0b');
-    expect(METHOD_COLORS['Chèque']).toBe('#8b5cf6');
-    expect(METHOD_COLORS['Airtel Money']).toBe('#1d4ed8');
-    expect(METHOD_COLORS['Moov Money']).toBe('#0d9488');
-    expect(METHOD_COLORS['Espèces']).toBe('#e11d48');
+  it('4. chaque mode de règlement garde la couleur de sa famille, dans la trésorerie comme dans les encaissements', () => {
+    const toneOf = (method: string) => ACCOUNT_TONE[ledgerAccountOf(method)];
+    for (const method of ['Virement', 'Virement Bancaire', 'Chèque', 'Carte Bancaire']) expect(toneOf(method)).toBe('royal');
+    for (const method of ['Airtel Money', 'Moov Money']) expect(toneOf(method)).toBe('turquoise');
+    expect(toneOf('Espèces')).toBe('ambre');
+    expect(toneOf('Compensation')).toBe('violet');
   });
 });
 

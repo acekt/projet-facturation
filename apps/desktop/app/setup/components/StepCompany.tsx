@@ -1,55 +1,65 @@
 'use client';
 
 import * as React from 'react';
-import { motion } from 'framer-motion';
+import { ArrowRight } from 'lucide-react';
 import { Button } from '@workspace/ui/components/button';
-import { ChevronRight } from 'lucide-react';
-import { focusFirstInvalid } from '@/components/features/common/FieldRow';
-import { useSetupWizard } from '../hooks/useSetupWizard';
+import { SegmentedControl } from '@/components/features/common/SegmentedControl';
+import { fieldTab, useSetupWizard, type CompanyTab } from '../hooks/useSetupWizard';
+import { StepFrame } from './StepFrame';
 import { StepIdentity } from './StepIdentity';
 import { StepBilling } from './StepBilling';
 import { StepBank } from './StepBank';
 import { StepSecurity } from './StepSecurity';
 
-interface StepCompanyProps {
-  wizard: ReturnType<typeof useSetupWizard>;
-}
+const TABS: ReadonlyArray<{ id: CompanyTab; label: string }> = [
+  { id: 'identity', label: 'Identité' },
+  { id: 'billing', label: 'Facturation' },
+  { id: 'bank', label: 'Banque' },
+  { id: 'security', label: 'Sécurité' },
+];
 
-export function StepCompany({ wizard }: StepCompanyProps) {
-  const { companyTab, handleNextStep, errorCount } = wizard;
-  const formRef = React.useRef<HTMLFormElement>(null);
-
-  React.useEffect(() => {
-    if (errorCount > 0) focusFirstInvalid(formRef.current);
-  }, [errorCount]);
+export function StepCompany({ wizard }: { wizard: ReturnType<typeof useSetupWizard> }) {
+  const { companyTab, setCompanyTab, handleNextStep, errorCount, errors } = wizard;
+  const tabHasError = (tab: CompanyTab) => Object.keys(errors).some((field) => fieldTab(field) === tab);
 
   return (
-    <motion.form
-      ref={formRef}
-      key="step-1"
-      initial={{ opacity: 0, x: -12 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: 12 }}
-      transition={{ duration: 0.2 }}
+    <StepFrame
+      title="Votre entreprise"
+      view={companyTab}
+      errorCount={errorCount}
       onSubmit={handleNextStep}
-      noValidate
-      className="space-y-6"
-    >
-      <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">Votre entreprise</h1>
-
-      <div className="w-full">
-        {companyTab === 'identity' && <StepIdentity wizard={wizard} />}
-        {companyTab === 'billing' && <StepBilling wizard={wizard} />}
-        {companyTab === 'bank' && <StepBank wizard={wizard} />}
-        {companyTab === 'security' && <StepSecurity wizard={wizard} />}
-      </div>
-
-      <div className="sticky bottom-0 bg-background pt-3 pb-5 border-t border-border/40 z-10">
-        <Button type="submit" className="w-full h-11 font-semibold gap-2">
-          <span>Continuer vers l&apos;accès administrateur</span>
-          <ChevronRight className="w-4 h-4" />
+      nav={
+        <SegmentedControl
+          label="Informations de l'entreprise"
+          className="grid grid-cols-4"
+          value={companyTab}
+          onChange={setCompanyTab}
+          options={TABS.map(({ id, label }) => ({
+            value: id,
+            label: (
+              <>
+                {label}
+                {tabHasError(id) && (
+                  <span className="size-2 shrink-0 rounded-full bg-destructive">
+                    <span className="sr-only">Erreur à corriger</span>
+                  </span>
+                )}
+              </>
+            ),
+          }))}
+        />
+      }
+      foot={
+        <Button type="submit" size="lg" className="w-full">
+          Continuer vers l&apos;accès administrateur
+          <ArrowRight className="size-5" />
         </Button>
-      </div>
-    </motion.form>
+      }
+    >
+      {companyTab === 'identity' && <StepIdentity wizard={wizard} />}
+      {companyTab === 'billing' && <StepBilling wizard={wizard} />}
+      {companyTab === 'bank' && <StepBank wizard={wizard} />}
+      {companyTab === 'security' && <StepSecurity wizard={wizard} />}
+    </StepFrame>
   );
 }

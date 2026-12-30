@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import { supabaseSession } from "@/lib/auth/supabaseSession"
 import { runCloudSync } from "@/app/actions/sync.actions"
 import { useStore } from "@/lib/store"
+import { plural } from "@/lib/utils/french"
 
 const INITIAL_DELAY_MS = 8_000;   // 8 secondes après montage complet
 const SYNC_INTERVAL_MS = 300_000; // 5 minutes entre les syncs périodiques
@@ -14,6 +15,18 @@ const COOLDOWN_MS = 60_000;       // 1 minute de cooldown minimal côté client
 let globalIsSyncing = false;
 let globalLastSyncAt = 0;
 let globalLastConflictCount = 0;
+
+type SyncCycle = (silent: boolean, ignoreCooldown?: boolean) => Promise<void>
+let runCycle: SyncCycle | null = null
+
+/** Synchronisation demandée par l'utilisateur : immédiate, avec son résultat en message. */
+export async function requestCloudSync(): Promise<void> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    toast.error("Pas de connexion Internet. La synchronisation reprendra toute seule au retour du réseau.")
+    return
+  }
+  await runCycle?.(false, true)
+}
 
 interface SyncRunnerWindow extends Window {
   __facturierSyncRunnerActive?: boolean;
@@ -67,7 +80,7 @@ export function CloudSyncRunner() {
       lastSyncRef.current = completedAt;
 
       if (!res.success) {
-        if (!silent) toast.error(`Synchronisation : ${res.error}`);
+        if (!silent) toast.error(`Synchronisation\u00a0: ${res.error}`);
         // Audit 24/12 (D13, D14) : licence, annonces et état de synchronisation relus même après un échec
         // (organisation suspendue : la synchronisation est refusée mais l'état de licence a été mis à jour).
         window.dispatchEvent(new Event("facturier:hub-refresh"));
@@ -87,7 +100,7 @@ export function CloudSyncRunner() {
       const conflicts = r.conflicts ?? 0;
       if (conflicts > 0 && conflicts !== globalLastConflictCount) {
         toast.warning(
-          `Synchronisation : ${conflicts} conflit(s) de numérotation à arbitrer. Aucun document n'a été modifié ni supprimé.`,
+          `Synchronisation\u00a0: ${conflicts} conflit${plural(conflicts)} de numérotation à arbitrer. Aucun document n'a été modifié ni supprimé.`,
           { duration: 10000 }
         );
       }
@@ -97,7 +110,7 @@ export function CloudSyncRunner() {
       if (r.pulled > 0 || r.deleted > 0) {
         window.dispatchEvent(new Event("facturier:data-refresh"));
       }
-      if (!silent) toast.success(`Synchronisé : ${r.pushed} envoyé(s), ${r.pulled} reçu(s)`);
+      if (!silent) toast.success(`Synchronisé\u00a0: ${r.pushed} envoyé${plural(r.pushed)}, ${r.pulled} reçu${plural(r.pulled)}`);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e || "");
       // En dev ou lors de recompilations Next.js à chaud, ignorer silencieusement les interruptions réseau éphémères
@@ -116,6 +129,13 @@ export function CloudSyncRunner() {
       isSyncingRef.current = false;
     }
   }, []);
+
+  React.useEffect(() => {
+    runCycle = sync
+    return () => {
+      if (runCycle === sync) runCycle = null
+    }
+  }, [sync])
 
   React.useEffect(() => {
     if (!userId) return;

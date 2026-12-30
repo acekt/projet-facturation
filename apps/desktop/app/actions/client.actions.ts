@@ -8,6 +8,7 @@ import { clientSchema, clientUpdateSchema } from '@/lib/validations';
 import crypto from 'crypto';
 import type { ClientCreateRequest, ClientUpdateRequest, DbClient } from '@/lib/types/api';
 import { Permissions } from '@/lib/permissions';
+import { plural } from '@/lib/utils/french';
 
 type ActionResponse<T> =
   | { success: true; data: T; error?: never; details?: never }
@@ -180,7 +181,7 @@ export async function deleteClient(id: string): Promise<ActionResponse<boolean>>
       const amount = Math.round(unpaid.remaining).toLocaleString('fr-FR').replace(/[\u00a0\u202f]/g, ' ');
       return {
         success: false,
-        error: `Impossible de supprimer ce client : ${unpaid.count} facture(s) impayée(s) en cours (reste à payer : ${amount} FCFA). Soldez d'abord ces factures, ou désactivez le client.`
+        error: `Impossible de supprimer ce client : ${unpaid.count} facture${plural(unpaid.count)} impayée${plural(unpaid.count)} en cours (reste à payer : ${amount} FCFA). Soldez d'abord ${unpaid.count > 1 ? 'ces factures' : 'cette facture'}, ou désactivez le client.`
       };
     }
 

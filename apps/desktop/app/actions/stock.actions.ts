@@ -35,6 +35,21 @@ export async function getStockMovements(serviceId: string) {
   }
 }
 
+/** Derniers mouvements, tous articles confondus (page Stock). Au plus 500 lignes par demande. */
+export async function getRecentStockMovements(limit = 8) {
+  const session = await getSession();
+  if (!session) return { success: false, error: 'Unauthorized' };
+  if (!Permissions.viewTeamDocuments(session.role)) return { success: false, error: "Votre rôle ne permet pas cette action." };
+
+  try {
+    const count = Math.min(500, Math.max(1, Math.trunc(Number(limit)) || 8));
+    const data = StockRepository.getRecentStockMovements(count, session.userId, session.tenantId);
+    return { success: true, data };
+  } catch (error: unknown) {
+    return { success: false, error: getErrorMessage(error, 'Le stock est momentanément indisponible.') };
+  }
+}
+
 export async function getLowStockAlerts() {
   const session = await getSession();
   if (!session) return { success: false, error: 'Unauthorized' };
@@ -75,12 +90,14 @@ export async function recordStockMovement(data: { serviceId: string; type: 'INVE
       session.userId,
       activeTenantId
     );
-    const label = data.type === 'INVENTORY_IN' ? 'Entrée' : 'Sortie';
+    // ADR-0109 : la ligne du journal dit de quel article il s'agit et se range sous « Stock » (elle portait l'objet
+    // « Service », que le filtre « Stock » ne trouvait pas).
+    const isEntry = data.type === 'INVENTORY_IN';
     logAudit(
-      'UPDATE',
-      'service',
+      isEntry ? 'STOCK_IN' : 'STOCK_OUT',
+      'stock_movement',
       data.serviceId,
-      `${label} de stock manuelle : ${Math.round(Number(data.quantity) || 0)} (nouveau stock : ${result.newStock})${data.notes ? ` — ${data.notes}` : ''}`,
+      `${isEntry ? 'Entrée' : 'Sortie'} de stock manuelle : ${Math.round(Number(data.quantity) || 0)} × ${result.itemName} (nouveau stock : ${result.newStock})${data.notes ? `, ${data.notes}` : ''}`,
       session.userId,
       session.name || session.username || null,
       activeTenantId

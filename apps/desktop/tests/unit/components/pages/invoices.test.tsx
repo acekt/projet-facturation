@@ -1,201 +1,135 @@
-import { render, screen } from '@testing-library/react'
-import { vi, describe, it, expect, beforeEach } from 'vitest'
-import { InvoicesPage } from '@/components/pages/invoices'
-import { useStore } from '@/lib/store'
+import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom'
 import React from 'react'
+import { InvoicesPage } from '@/components/pages/invoices'
+import { useStore } from '@/lib/store'
+import { filterCard, installPointerSupport, openFilters, rowTitles } from '../../../helpers/list-page'
 
-vi.mock('@workspace/ui/components/card', () => ({
-  Card: ({ children }: any) => <div data-testid="card">{children}</div>,
-  CardContent: ({ children }: any) => <div data-testid="card-content">{children}</div>,
-}))
-vi.mock('@workspace/ui/components/button', () => ({
-  Button: ({ children, onClick, disabled }: any) => (
-    <button data-testid="button" onClick={onClick} disabled={disabled}>{children}</button>
-  ),
-}))
-vi.mock('@workspace/ui/components/dropdown-menu', () => ({
-  DropdownMenu: ({ children }: any) => <div>{children}</div>,
-  DropdownMenuTrigger: ({ children }: any) => <div>{children}</div>,
-  DropdownMenuContent: ({ children }: any) => <div>{children}</div>,
-  DropdownMenuItem: ({ children, onClick }: any) => <div onClick={onClick}>{children}</div>,
-  DropdownMenuSeparator: () => <hr />,
-}))
-vi.mock('@workspace/ui/components/dialog', () => ({
-  Dialog: ({ children, open }: any) => (open ? <div data-testid="dialog">{children}</div> : null),
-  DialogContent: ({ children }: any) => <div>{children}</div>,
-  DialogHeader: ({ children }: any) => <div>{children}</div>,
-  DialogTitle: ({ children }: any) => <div>{children}</div>,
-  DialogDescription: ({ children }: any) => <div>{children}</div>,
-}))
-vi.mock('@workspace/ui/components/select', () => ({
-  Select: ({ children, value, onValueChange }: any) => (
-    <div data-testid="select-root" data-value={value} onClick={() => onValueChange && onValueChange(value)}>
-      {children}
-    </div>
-  ),
-  SelectTrigger: ({ children, className, 'aria-label': ariaLabel }: any) => (
-    <button data-testid="select-trigger" aria-label={ariaLabel} className={className}>
-      {children}
-    </button>
-  ),
-  SelectValue: ({ placeholder }: any) => <span>{placeholder}</span>,
-  SelectContent: ({ children }: any) => <div data-testid="select-content">{children}</div>,
-  SelectItem: ({ children, value }: any) => <div data-testid={`select-item-${value}`} data-value={value}>{children}</div>,
-}))
-vi.mock('@workspace/ui/components/data-table', () => ({
-  DataTable: ({ children }: any) => <table>{children}</table>,
-  DataTableHead: ({ children }: any) => <thead>{children}</thead>,
-  DataTableBody: ({ children }: any) => <tbody>{children}</tbody>,
-  DataTableRow: ({ children }: any) => <tr>{children}</tr>,
-  DataTableHeaderCell: ({ children }: any) => <th>{children}</th>,
-  DataTableCell: ({ children }: any) => <td>{children}</td>,
-  DateCell: ({ children }: any) => <td>{children}</td>,
-  AmountCell: ({ amount }: any) => <td data-testid="amount-cell">{amount}</td>,
-  ActionsCell: ({ children }: any) => <td data-testid="actions-cell">{children}</td>,
-}))
+vi.mock('@/lib/store', () => ({ useStore: vi.fn() }))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+// L'aperçu répète le numéro et le client de la première facture : il a ses propres tests.
+vi.mock('@/components/pages/invoices/InvoicePreview', () => ({ InvoicePreview: () => null }))
 
-vi.mock('@/lib/store', () => ({
-  useStore: vi.fn(),
-}))
-
-vi.mock('sonner', () => ({
-  toast: {
-    success: vi.fn(),
-    error: vi.fn(),
+const INVOICES = [
+  {
+    id: 'inv-1',
+    number: 'FAC-2026-0001',
+    clientId: 'c1',
+    clientName: 'Client Comptoir (sans email)',
+    clientEmail: null,
+    date: '2026-10-27',
+    dueDate: '2026-11-26',
+    status: 'UNPAID',
+    subtotal: 500000,
+    total: 643875,
+    items: [{ id: 'item-1', description: 'Prestation', quantity: 1, unitPrice: 500000, total: 500000 }],
   },
-}))
+  {
+    id: 'inv-2',
+    number: 'FAC-2026-0002',
+    clientId: 'c2',
+    clientName: 'Total Gabon SA',
+    clientEmail: 'comptabilite@total.ga',
+    date: '2026-10-25',
+    dueDate: '2026-11-25',
+    status: 'PAID',
+    subtotal: 1000000,
+    total: 1287750,
+    items: [{ id: 'item-2', description: 'Consulting', quantity: 2, unitPrice: 500000, total: 1000000 }],
+    payments: [{ id: 'pay-2', invoiceId: 'inv-2', amount: 1287750, date: '2026-10-26', method: 'Virement Bancaire' }],
+  },
+]
 
-vi.mock('@workspace/ui/components/pagination-custom', () => ({
-  Pagination: ({ totalItems, itemLabel }: any) => (
-    <div data-testid="pagination">{`${totalItems} ${itemLabel[totalItems > 1 ? 1 : 0]}`}</div>
-  ),
-}))
+const renderPage = () => render(<InvoicesPage onCreateInvoice={vi.fn()} onEditInvoice={vi.fn()} />)
 
-vi.mock('@workspace/ui/components/empty-state', () => ({
-  EmptyState: ({ title, description }: any) => (
-    <div data-testid="empty-state">
-      <h3>{title}</h3>
-      <p>{description}</p>
-    </div>
-  ),
-}))
-
-vi.mock('@workspace/ui/components/search-bar', () => ({
-  SearchBar: ({ value, onChange, placeholder }: any) => (
-    <input
-      data-testid="search-bar"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
-    />
-  ),
-}))
-
-vi.mock('@workspace/ui/components/page-header', () => ({
-  PageHeader: ({ title, actions }: any) => (
-    <div data-testid="page-header">
-      <h1>{title}</h1>
-      <div>{actions}</div>
-    </div>
-  ),
-}))
-
-describe('InvoicesPage Component', () => {
-  const mockInvoices = [
-    {
-      id: 'inv-1',
-      number: 'FAC-2026-0001',
-      clientId: 'c1',
-      clientName: 'Client Comptoir (sans email)',
-      clientEmail: null,
-      date: '2026-10-27',
-      dueDate: '2026-11-26',
-      status: 'UNPAID',
-      subtotal: 500000,
-      total: 643875,
-      items: [{ id: 'item-1', description: 'Prestation', quantity: 1, unitPrice: 500000, total: 500000 }],
-    },
-    {
-      id: 'inv-2',
-      number: 'FAC-2026-0002',
-      clientId: 'c2',
-      clientName: 'Total Gabon SA',
-      clientEmail: 'comptabilite@total.ga',
-      date: '2026-10-25',
-      dueDate: '2026-11-25',
-      status: 'PAID',
-      subtotal: 1000000,
-      total: 1287750,
-      items: [{ id: 'item-2', description: 'Consulting', quantity: 2, unitPrice: 500000, total: 1000000 }],
-      payments: [{ id: 'pay-2', invoiceId: 'inv-2', amount: 1287750, date: '2026-10-26', method: 'Virement Bancaire' }],
-    },
-  ];
+describe('Page Factures', () => {
+  beforeAll(installPointerSupport)
 
   beforeEach(() => {
-    vi.mocked(useStore).mockImplementation((selector: any) => {
-      const state = {
-        invoices: mockInvoices,
-        setInvoices: vi.fn(),
-        quotes: [],
-        setQuotes: vi.fn(),
-        setPayments: vi.fn(),
-        settings: { tvaRate: 18, cssRate: 1, tpsRate: 9.5 },
-        setCreditNotes: vi.fn(),
-        user: { role: 'admin', id: 'admin-1', name: 'Administrateur' },
-        viewFormat: { invoices: 'table' },
-        setViewFormat: vi.fn(),
-        isDataLoaded: true,
-      };
-      return selector(state);
-    });
-  });
-
-  it('affiche les factures y compris celles sans email client sans crash', () => {
-    render(<InvoicesPage onCreateInvoice={vi.fn()} onEditInvoice={vi.fn()} />);
-
-    expect(screen.getByText('FAC-2026-0001')).toBeInTheDocument();
-    expect(screen.getByText(/Client Comptoir/i)).toBeInTheDocument();
-    expect(screen.getByText('FAC-2026-0002')).toBeInTheDocument();
-    expect(screen.getByText('Total Gabon SA')).toBeInTheDocument();
-  });
-
-  it('affiche les filtres unifiés par liste déroulante pour la sélection des états', () => {
-    // Date figée avant l'échéance de FAC-2026-0001 (2026-11-26) : sans cela, le compteur « En retard » dépend du jour
-    // d'exécution. Seul `Date` est simulé, les minuteries du rendu restent réelles.
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-11-01T12:00:00'));
-    try {
-      render(<InvoicesPage onCreateInvoice={vi.fn()} onEditInvoice={vi.fn()} />);
-
-      const statusTrigger = screen.getByLabelText('Filtrer par statut');
-      expect(statusTrigger).toBeInTheDocument();
-      expect(screen.getByText('Toutes (2)')).toBeInTheDocument();
-      expect(screen.getByText('Brouillons (0)')).toBeInTheDocument();
-      expect(screen.getByText('À encaisser (1)')).toBeInTheDocument();
-      expect(screen.getByText('Soldées (1)')).toBeInTheDocument();
-      expect(screen.getByText('En retard (0)')).toBeInTheDocument();
-      expect(screen.getByText('Annulées (0)')).toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
+    // Date figée avant l'échéance de FAC-2026-0001 (2026-11-26) : sinon « En retard » dépendrait du jour d'exécution.
+    // Seul `Date` est simulé, les minuteries du rendu restent réelles.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-01T12:00:00'))
+    const state = {
+      invoices: INVOICES,
+      quotes: [],
+      creditNotes: [],
+      payments: [],
+      setInvoices: vi.fn(),
+      setQuotes: vi.fn(),
+      setPayments: vi.fn(),
+      setCreditNotes: vi.fn(),
+      settings: { tvaRate: 18, cssRate: 1, tpsRate: 9.5 },
+      user: { role: 'admin', id: 'admin-1', name: 'Administrateur' },
+      viewFormat: { invoices: 'table' },
+      setViewFormat: vi.fn(),
+      isDataLoaded: true,
     }
-  });
+    vi.mocked(useStore).mockImplementation((selector: any) => selector(state))
+  })
 
-  it('propose les années des documents, le tri et le compteur, sans année écrite en dur ni mention Exercice', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2027-01-05T12:00:00'));
-    try {
-      render(<InvoicesPage onCreateInvoice={vi.fn()} onEditInvoice={vi.fn()} />);
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
 
-      expect(screen.getByText('Toutes les années')).toBeInTheDocument();
-      expect(screen.getByText('Année 2027')).toBeInTheDocument();
-      expect(screen.getByText('Année 2026')).toBeInTheDocument();
-      expect(screen.queryByText('Année 2025')).not.toBeInTheDocument();
-      expect(screen.queryByText(/Exercice 202/i)).not.toBeInTheDocument();
-      expect(screen.getByText(/Plus récents d'abord/i)).toBeInTheDocument();
-      expect(screen.getByText('2 factures')).toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-});
+  it('affiche les factures, y compris celles sans e-mail client', () => {
+    renderPage()
+    expect(rowTitles('Factures')).toEqual(['Client Comptoir (sans email)', 'Total Gabon SA'])
+    const [, first, second] = within(screen.getByRole('table', { name: 'Factures' })).getAllByRole('row')
+    expect(first).toHaveTextContent('FAC-2026-0001')
+    expect(second).toHaveTextContent('FAC-2026-0002')
+    expect(screen.getByText('2 factures')).toBeInTheDocument()
+  })
+
+  it('compte les factures par état, sur les cartes et dans la bulle « Filtrer »', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    const count = (label: string) => filterCard('État des factures', label).count
+    expect([count('Toutes'), count('En retard'), count('À venir'), count('Soldées'), count('Brouillons')]).toEqual([2, 0, 1, 1, 0])
+
+    const filters = await openFilters(user)
+    expect(filters.labels('Autres états')).toEqual(['À encaisser 1', 'Partielles 0', 'Annulées 0'])
+  })
+
+  it('une carte filtre la liste, la choisir à nouveau montre tout', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(filterCard('État des factures', 'Soldées').button)
+    expect(filterCard('État des factures', 'Soldées').isActive).toBe(true)
+    expect(rowTitles('Factures')).toEqual(['Total Gabon SA'])
+    expect(screen.getByText('1 facture')).toBeInTheDocument()
+
+    await user.click(filterCard('État des factures', 'Soldées').button)
+    expect(filterCard('État des factures', 'Toutes').isActive).toBe(true)
+    expect(rowTitles('Factures')).toHaveLength(2)
+  })
+
+  it('le lendemain de l’échéance, la facture passe de « À venir » à « En retard »', () => {
+    vi.setSystemTime(new Date('2026-11-27T08:00:00'))
+    renderPage()
+    expect(filterCard('État des factures', 'En retard').count).toBe(1)
+    expect(filterCard('État des factures', 'À venir').count).toBe(0)
+    expect(within(screen.getByRole('table', { name: 'Factures' })).getByText(/1 jour de retard/)).toBeInTheDocument()
+  })
+
+  it('propose les années des documents et l’année en cours, sans année écrite en dur ni mention Exercice', async () => {
+    vi.setSystemTime(new Date('2027-01-05T12:00:00'))
+    const user = userEvent.setup()
+    renderPage()
+    expect(screen.queryByText(/Exercice 202/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Trier la liste' })).toHaveTextContent("Plus récents d'abord")
+
+    const filters = await openFilters(user)
+    expect(filters.labels('Année')).toEqual(['Toutes', '2027', '2026'])
+    await filters.choose('Année', '2027')
+    await filters.close()
+    expect(screen.getByText('Aucune facture')).toBeInTheDocument()
+
+    // Le filtre actif reste écrit au-dessus de la liste, et se retire d'un clic.
+    await user.click(screen.getByRole('button', { name: /Année 2027/ }))
+    expect(rowTitles('Factures')).toHaveLength(2)
+  })
+})

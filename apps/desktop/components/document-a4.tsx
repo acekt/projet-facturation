@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useStore } from "@/lib/store";
+import { useStore, type Settings } from "@/lib/store";
 import type {
   InvoiceResponse,
   QuoteResponse,
@@ -19,6 +19,10 @@ type SupportedDocument = InvoiceResponse | QuoteResponse | CreditNoteResponse;
 export interface DocumentA4Props {
   data: SupportedDocument;
   type: DocumentType;
+  /** Vignette d'une liste : la feuille n'a pas l'identifiant que l'impression et l'export PDF recherchent. */
+  thumbnail?: boolean;
+  /** Réglages pas encore enregistrés, pour l'aperçu des paramètres et de l'installation. Par défaut, ceux de l'entreprise. */
+  settings?: Settings;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -34,8 +38,9 @@ function fmt(n: number): string {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export function DocumentA4({ data, type }: DocumentA4Props) {
-  const s = useStore((x) => x.settings);
+export function DocumentA4({ data, type, thumbnail = false, settings }: DocumentA4Props) {
+  const stored = useStore((x) => x.settings);
+  const s = settings ?? stored;
   const invoices = useStore((x) => x.invoices);
   const clients = useStore((x) => x.clients);
   const creditNotes = useStore((x) => x.creditNotes);
@@ -116,7 +121,7 @@ export function DocumentA4({ data, type }: DocumentA4Props) {
 
       {/* ── Feuille A4 : une page, ou plusieurs si les lignes ne tiennent pas ── */}
       <div
-        id="printable-a4-document"
+        id={thumbnail ? undefined : "printable-a4-document"}
         className={[
           "doc-a4 a4-page",
           "w-[210mm] min-h-[296mm]",

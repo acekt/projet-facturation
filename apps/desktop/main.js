@@ -56,6 +56,7 @@ const {
   createMainWindow,
   getMainWindow,
   notifyAppReady,
+  setWindowControls,
 } = require('./main/window');
 const { validateSender, registerAllIpcHandlers, cleanupTempFiles } = require('./main/ipc');
 const { setupAutoUpdater, registerUpdaterIpc } = require('./main/updater');
@@ -75,6 +76,7 @@ let isServerReady = false;
 registerAllIpcHandlers({
   userDataPath: USER_DATA_PATH,
   getMainWindow,
+  setWindowControls,
   logToFile,
   onAppReady: notifyAppReady,
 });

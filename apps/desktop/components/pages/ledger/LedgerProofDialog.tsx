@@ -1,20 +1,20 @@
 "use client"
 
 import * as React from "react"
-import { Download, Loader2 } from "lucide-react"
+import { Download, Loader2, Paperclip } from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@workspace/ui/components/dialog"
-import { formatCurrency, formatDate } from "@/lib/utils"
-import { cn } from "@/lib/utils"
+import { IconBubble } from "@workspace/ui/components/icon-tile"
+import { DetailsDialog } from "@/components/features/common/DetailsDialog"
+import { cn, formatCurrency, formatDate } from "@/lib/utils"
 import { cleanLedgerText, proofFileName } from "@/lib/utils/ledger"
 import type { LedgerEntry } from "@/lib/repositories/LedgerRepository"
 import { useLedgerProof, type LedgerProof } from "./useLedgerProof"
 
-export function DownloadProofLink({ entry, image }: { entry: LedgerEntry; image: string }) {
+export function DownloadProofLink({ entry, image, size = "sm" }: { entry: LedgerEntry; image: string; size?: React.ComponentProps<typeof Button>["size"] }) {
   return (
-    <Button asChild variant="outline" size="sm" className="gap-2">
+    <Button asChild variant="outline" size={size}>
       <a href={image} download={proofFileName(entry, image)}>
-        <Download className="w-4 h-4" /> Télécharger
+        <Download /> Télécharger
       </a>
     </Button>
   )
@@ -22,15 +22,15 @@ export function DownloadProofLink({ entry, image }: { entry: LedgerEntry; image:
 
 export function ProofPreview({ proof, className, imageClassName }: { proof: LedgerProof; className?: string; imageClassName?: string }) {
   return (
-    <div className={cn("rounded-lg border border-border bg-muted/30 p-2 flex items-center justify-center min-h-[96px] overflow-auto", className)}>
+    <div className={cn("flex min-h-[96px] items-center justify-center overflow-auto rounded-xl bg-surface-sunken p-2", className)}>
       {proof.state === "loading" && (
-        <span role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Loader2 className="w-4 h-4 animate-spin" /> Chargement du justificatif…
+        <span role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" /> Lecture du justificatif…
         </span>
       )}
-      {proof.state === "ready" && <img src={proof.image} alt="Justificatif de l'écriture" className={cn("w-auto object-contain rounded", imageClassName)} />}
+      {proof.state === "ready" && <img src={proof.image} alt="Justificatif de l'écriture" className={cn("w-auto rounded-lg object-contain", imageClassName)} />}
       {(proof.state === "error" || proof.state === "none") && (
-        <span role="alert" className="text-xs text-muted-foreground">Le justificatif n&apos;a pas pu être affiché.</span>
+        <span role="alert" className="text-sm text-muted-foreground">Le justificatif n&apos;a pas pu être affiché.</span>
       )}
     </div>
   )
@@ -40,21 +40,20 @@ export function ProofPreview({ proof, className, imageClassName }: { proof: Ledg
 export function LedgerProofDialog({ entry, onOpenChange }: { entry: LedgerEntry | null; onOpenChange: (open: boolean) => void }) {
   const proof = useLedgerProof(entry)
   return (
-    <Dialog open={entry !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-card border-border sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="text-foreground">Justificatif</DialogTitle>
-          <DialogDescription>
-            {entry ? `${cleanLedgerText(entry.reference) || entry.category}, ${formatCurrency(entry.amount)}, le ${formatDate(entry.date)}` : ""}
-          </DialogDescription>
-        </DialogHeader>
-        <ProofPreview proof={proof} className="max-h-[65vh]" imageClassName="max-h-[60vh]" />
-        {entry && proof.state === "ready" && (
-          <div className="flex justify-end">
-            <DownloadProofLink entry={entry} image={proof.image} />
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
+    <DetailsDialog
+      open={entry !== null}
+      onOpenChange={onOpenChange}
+      media={<IconBubble icon={Paperclip} className="size-12 [&_svg]:size-[22px]" />}
+      title="Justificatif"
+      description={entry ? `${cleanLedgerText(entry.reference) || entry.category}, ${formatCurrency(entry.amount)}, le ${formatDate(entry.date)}` : ""}
+      footer={
+        <>
+          {entry && proof.state === "ready" && <DownloadProofLink entry={entry} image={proof.image} size="default" />}
+          <Button onClick={() => onOpenChange(false)}>Fermer</Button>
+        </>
+      }
+    >
+      <ProofPreview proof={proof} imageClassName="max-h-[56vh]" />
+    </DetailsDialog>
   )
 }

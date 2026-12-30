@@ -10,8 +10,8 @@ import { cn } from "@/lib/utils"
  */
 
 const TONES = {
-  primary: "bg-primary/10 text-primary",
-  orange: "bg-orange-100 text-orange-600 dark:bg-orange-950/40 dark:text-orange-400",
+  primary: "bg-royal-soft text-royal-ink",
+  orange: "bg-ambre-soft text-ambre-ink",
 } as const
 
 export function EntityIcon({ children, tone = "primary", size = "md" }: { children: React.ReactNode; tone?: keyof typeof TONES; size?: "sm" | "md" }) {
@@ -19,7 +19,7 @@ export function EntityIcon({ children, tone = "primary", size = "md" }: { childr
     <div
       className={cn(
         "flex items-center justify-center shrink-0",
-        size === "sm" ? "w-8 h-8 rounded-md [&_svg]:size-4" : "w-10 h-10 rounded-lg [&_svg]:size-5",
+        size === "sm" ? "size-9 rounded-lg [&_svg]:size-[17px]" : "size-[42px] rounded-xl [&_svg]:size-5",
         TONES[tone]
       )}
     >
@@ -44,7 +44,7 @@ export function EntityList({
     ref.current?.scrollTo?.({ top: 0 })
   }, [resetKey])
   return (
-    <div ref={ref} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4">
+    <div ref={ref} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pt-1 pb-5">
       <div className={layout === "block" ? "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" : "space-y-2.5"}>{children}</div>
     </div>
   )
@@ -78,23 +78,23 @@ export function EntityRow({ entityId, index, icon, title, badge, subtitle, value
     <motion.article
       data-entity-id={entityId}
       {...useEntrance(index)}
-      className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card px-4 py-3 shadow-xs hover:border-primary/30 transition-colors"
+      className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card px-4 py-3 transition-colors hover:border-input hover:bg-surface-hover"
     >
       <div className="flex items-center gap-3.5 min-w-0">
         {icon}
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
-            <h3 className="font-semibold text-sm text-foreground truncate max-w-full">{title}</h3>
+            <h3 className="max-w-full truncate text-base font-semibold text-foreground">{title}</h3>
             {badge}
           </div>
-          {subtitle && <div className="text-xs text-muted-foreground mt-0.5 truncate">{subtitle}</div>}
+          {subtitle && <div className="mt-0.5 truncate text-sm text-muted-foreground">{subtitle}</div>}
         </div>
       </div>
       <div className="flex items-center gap-3 shrink-0">
         {value !== undefined && (
           <div className="text-right">
-            {valueLabel && <p className="text-[11px] text-muted-foreground">{valueLabel}</p>}
-            <p className="text-sm font-bold text-foreground tabular-nums whitespace-nowrap">{value}</p>
+            {valueLabel && <p className="text-xs text-muted-foreground">{valueLabel}</p>}
+            <p className="text-base font-bold text-foreground tabular-nums whitespace-nowrap">{value}</p>
           </div>
         )}
         {actions}
@@ -122,7 +122,7 @@ export function EntityCard({ entityId, index, icon, badge, actions, title, title
     <motion.article
       data-entity-id={entityId}
       {...useEntrance(index)}
-      className="flex flex-col rounded-xl border border-border bg-card shadow-xs overflow-hidden hover:border-primary/30 transition-colors min-w-0"
+      className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card transition-[border-color,box-shadow] hover:border-input hover:shadow-sm"
     >
       <div className="p-4 flex-1 min-w-0">
         <div className="flex items-start justify-between gap-2 mb-3">
@@ -132,15 +132,15 @@ export function EntityCard({ entityId, index, icon, badge, actions, title, title
             {actions}
           </div>
         </div>
-        <h3 className="font-semibold text-sm text-foreground truncate" title={titleText}>
+        <h3 className="truncate text-base font-semibold text-foreground" title={titleText}>
           {title}
         </h3>
-        <div className="mt-1 space-y-1.5 text-xs text-muted-foreground">{children}</div>
+        <div className="mt-1 space-y-1.5 text-sm text-muted-foreground">{children}</div>
       </div>
-      <div className="bg-secondary/30 px-4 py-2.5 border-t border-border/50">
+      <div className="border-t border-border bg-surface-sunken px-4 py-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-muted-foreground min-w-0 truncate">{footerLabel}</span>
-          <span className="font-bold text-foreground text-sm tabular-nums shrink-0 whitespace-nowrap">{footerValue}</span>
+          <span className="min-w-0 truncate text-xs text-muted-foreground">{footerLabel}</span>
+          <span className="shrink-0 text-base font-bold whitespace-nowrap text-foreground tabular-nums">{footerValue}</span>
         </div>
         {footerExtra}
       </div>
@@ -151,7 +151,7 @@ export function EntityCard({ entityId, index, icon, badge, actions, title, title
 /** Ligne d'information d'une carte (icône + texte tronqué avec infobulle). */
 export function EntityCardLine({ icon, children, title }: { icon: React.ReactNode; children: React.ReactNode; title?: string }) {
   return (
-    <div className="flex items-center gap-2 min-w-0 [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-muted-foreground/70" title={title}>
+    <div className="flex items-center gap-2 min-w-0 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground" title={title}>
       {icon}
       <span className="truncate">{children}</span>
     </div>

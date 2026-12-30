@@ -25,9 +25,10 @@ function validateSender(frame) {
  * @param {object} options
  * @param {string} options.userDataPath
  * @param {Function} options.getMainWindow
+ * @param {Function} options.setWindowControls
  * @param {Function} options.logToFile
  */
-function registerAllIpcHandlers({ userDataPath, getMainWindow, logToFile, onAppReady }) {
+function registerAllIpcHandlers({ userDataPath, getMainWindow, setWindowControls, logToFile, onAppReady }) {
   const { app, ipcMain, BrowserWindow, dialog, shell, clipboard } = require('electron');
 
   async function ensureSharedDocsDir() {
@@ -78,6 +79,14 @@ function registerAllIpcHandlers({ userDataPath, getMainWindow, logToFile, onAppR
     return { success: true };
   });
 
+  // ── Boutons de la fenêtre accordés à la page (ADR-0109) : `tone` vaut 'light' ou 'dark', tout le reste est ignoré.
+  ipcMain.handle('app:set-window-controls', (event, tone) => {
+    if (!validateSender(event?.senderFrame)) {
+      throw new Error('[IPC:app:set-window-controls] Expéditeur non autorisé.');
+    }
+    return { success: typeof setWindowControls === 'function' && setWindowControls(tone) };
+  });
+
   // ── Version de l'application
   ipcMain.handle('app:get-version', (event) => {
     if (!validateSender(event?.senderFrame)) {
@@ -108,7 +117,7 @@ function registerAllIpcHandlers({ userDataPath, getMainWindow, logToFile, onAppR
     return userDataPath;
   });
 
-  // ── Ouverture sécurisée des liens externes (WhatsApp, mailto)
+  // ── Ouverture sécurisée des liens externes (WhatsApp, mailto, sources des photos citées dans « À propos »)
   ipcMain.handle('app:open-external', async (event, url) => {
     if (!validateSender(event?.senderFrame)) {
       throw new Error('[IPC:app:open-external] Expéditeur non autorisé.');
@@ -121,7 +130,7 @@ function registerAllIpcHandlers({ userDataPath, getMainWindow, logToFile, onAppR
        throw new Error('[IPC:app:open-external] Protocole non autorisé.');
     }
 
-    const isAllowed = /^https:\/\/(wa\.me|api\.whatsapp\.com)\//.test(url) || /^mailto:/.test(url);
+    const isAllowed = /^https:\/\/(wa\.me|api\.whatsapp\.com|commons\.wikimedia\.org|creativecommons\.org)\//.test(url) || /^mailto:/.test(url);
     if (!isAllowed) {
       if (typeof logToFile === 'function') {
         logToFile('WARN', `[IPC:app:open-external] URL externe rejetée : ${url}`);

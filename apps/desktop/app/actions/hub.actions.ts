@@ -2,7 +2,7 @@
 
 import { getActiveAnnouncements, isFlagEnabled, type HubAnnouncement } from '@/lib/api/hub-cache';
 import { getSession } from '@/lib/api/auth';
-import { getLicenseStatus } from '@/lib/api/license';
+import { getCachedPlanQuota, getLicenseStatus } from '@/lib/api/license';
 import { resolveActiveTenantId } from '@/lib/api/tenant';
 
 export async function getDesktopAnnouncementsAction(): Promise<{ success: boolean; data: HubAnnouncement[] }> {
@@ -31,14 +31,38 @@ export async function checkFeatureFlagAction(flagKey: string): Promise<{ success
  */
 export async function getLicenseBannerAction(): Promise<{
   success: boolean;
-  data: { status: string; isReadOnly: boolean; message: string | null } | null;
+  data: {
+    status: string;
+    isReadOnly: boolean;
+    message: string | null;
+    expiresAt: string | null;
+    daysRemaining: number | null;
+    isInGracePeriod: boolean;
+    planName: string | null;
+    maxUsers: number | null;
+    maxDevices: number | null;
+  } | null;
 }> {
   try {
     const session = await getSession();
     if (!session || !session.userId) return { success: false, data: null };
     const tenantId = resolveActiveTenantId(session.userId, session.tenantId);
     const license = getLicenseStatus(tenantId);
-    return { success: true, data: { status: license.status, isReadOnly: license.isReadOnly, message: license.message ?? null } };
+    const quota = getCachedPlanQuota(tenantId);
+    return {
+      success: true,
+      data: {
+        status: license.status,
+        isReadOnly: license.isReadOnly,
+        message: license.message ?? null,
+        expiresAt: license.licenseExpiresAt,
+        daysRemaining: license.daysRemaining,
+        isInGracePeriod: license.isInGracePeriod,
+        planName: quota?.planName ?? null,
+        maxUsers: quota?.maxUsers ?? null,
+        maxDevices: quota?.maxDevices ?? null,
+      },
+    };
   } catch {
     return { success: false, data: null };
   }

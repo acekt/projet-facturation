@@ -13,7 +13,9 @@
  */
 
 import * as React from "react"
-import { AlertTriangle, RefreshCw, ChevronDown, ChevronUp } from "lucide-react"
+import { RefreshCw } from "lucide-react"
+import { Button } from "@workspace/ui/components/button"
+import { Illustration } from "@workspace/ui/components/illustration"
 
 export const CHUNK_RELOAD_STORAGE_KEY = 'facturier:chunk-reload-attempted'
 
@@ -54,7 +56,6 @@ interface ErrorBoundaryState {
   hasError: boolean
   error: Error | null
   errorInfo: React.ErrorInfo | null
-  showDetails: boolean
 }
 
 interface ErrorBoundaryProps {
@@ -70,7 +71,6 @@ export class AppErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorB
       hasError: false,
       error: null,
       errorInfo: null,
-      showDetails: false,
     }
   }
 
@@ -94,13 +94,9 @@ export class AppErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorB
       // ignore
     }
     // Réinitialiser l'état de l'Error Boundary
-    this.setState({ hasError: false, error: null, errorInfo: null, showDetails: false })
+    this.setState({ hasError: false, error: null, errorInfo: null })
     // Forcer un rechargement de la fenêtre si la réinitialisation de l'état ne suffit pas
     window.location.reload()
-  }
-
-  toggleDetails = () => {
-    this.setState(prev => ({ showDetails: !prev.showDetails }))
   }
 
   render() {
@@ -109,65 +105,26 @@ export class AppErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorB
     }
 
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-8">
-        <div className="max-w-lg w-full">
-          {/* Icône d'alerte */}
-          <div className="w-16 h-16 rounded-2xl bg-destructive/10 flex items-center justify-center mx-auto mb-6">
-            <AlertTriangle className="w-8 h-8 text-destructive" />
-          </div>
-
-          {/* Titre */}
-          <h1 className="text-xl font-semibold text-foreground text-center tracking-tight mb-2">
-            Une erreur inattendue s'est produite
-          </h1>
-          <p className="text-sm text-muted-foreground text-center mb-8 leading-relaxed">
-            {this.props.fallbackMessage ||
-              "L'application a rencontré un problème. Vos données sont en sécurité — la base de données n'a pas été affectée."}
-          </p>
-
-          {/* Résumé de l'erreur */}
-          {this.state.error && (
-            <div className="bg-destructive/5 border border-destructive/20 rounded-xl p-4 mb-6">
-              <p className="text-xs font-mono text-destructive break-all">
-                {this.state.error.name}: {this.state.error.message}
-              </p>
-            </div>
-          )}
-
-          {/* Boutons d'action */}
-          <div className="flex gap-3 mb-4">
-            <button
-              onClick={this.handleReload}
-              className="flex-1 flex items-center justify-center gap-2 h-11 rounded-xl bg-primary text-primary-foreground font-bold text-sm hover:bg-primary/90 transition-colors"
-            >
-              <RefreshCw className="w-4 h-4" />
-              Recharger l'application
-            </button>
-          </div>
-
-          {/* Détails techniques (repliés par défaut) */}
-          {this.state.errorInfo && (
-            <div>
-              <button
-                onClick={this.toggleDetails}
-                className="w-full flex items-center justify-between p-3 rounded-xl text-xs text-muted-foreground hover:bg-secondary transition-colors"
-              >
-                <span className="font-bold uppercase tracking-widest">Détails techniques</span>
-                {this.state.showDetails
-                  ? <ChevronUp className="w-4 h-4" />
-                  : <ChevronDown className="w-4 h-4" />
-                }
-              </button>
-              {this.state.showDetails && (
-                <div className="mt-2 bg-secondary rounded-xl p-4 overflow-auto max-h-48">
-                  <pre className="text-[10px] font-mono text-muted-foreground whitespace-pre-wrap break-all">
-                    {this.state.errorInfo.componentStack}
-                  </pre>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-background p-8 text-center">
+        <Illustration name="bouclier" className="h-24 w-auto" />
+        <h1 className="mt-5 text-2xl font-bold tracking-[-0.022em]">L&apos;application s&apos;est arrêtée</h1>
+        <p className="mt-2 max-w-md text-sm text-muted-foreground">
+          {this.props.fallbackMessage ||
+            "Vos données sont en sécurité\u00a0: la base de données n'a pas été touchée. Rechargez l'application pour continuer."}
+        </p>
+        <Button className="mt-6" onClick={this.handleReload}>
+          <RefreshCw aria-hidden="true" />
+          Recharger l&apos;application
+        </Button>
+        {this.state.error && (
+          <details className="mt-6 w-full max-w-lg text-left text-sm">
+            <summary className="mx-auto w-fit rounded-md px-2 py-1 text-muted-foreground">Détail technique</summary>
+            <pre className="mt-2 max-h-48 overflow-auto rounded-xl bg-secondary p-4 font-code text-xs whitespace-pre-wrap break-words">
+              {this.state.error.name}: {this.state.error.message}
+              {this.state.errorInfo?.componentStack}
+            </pre>
+          </details>
+        )}
       </div>
     )
   }

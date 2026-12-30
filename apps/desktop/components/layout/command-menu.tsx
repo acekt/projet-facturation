@@ -8,11 +8,12 @@ import {
   CommandItem,
   CommandList,
 } from "@workspace/ui/components/command"
-import { Briefcase, FileText, Package, Plus, RefreshCcw, Users, type LucideIcon } from "lucide-react"
+import { FilePenLine, Package, ReceiptText, Undo2, Users, Wrench, type LucideIcon } from "lucide-react"
+import { IconBubble, type Tone } from "@workspace/ui/components/icon-tile"
+import { CREATE_ACTIONS } from "@/components/layout/create-actions"
 import { navItems } from "@/components/layout/navigation"
 import { useStore } from "@/lib/store"
 import { dispatchCommandNavigation, type PendingCommandNavigation } from "@/lib/command-navigation"
-import { Permissions } from "@/lib/permissions"
 import { formatDate } from "@/lib/utils"
 import { displayDocumentNumber, stripTechnicalSuffix } from "@/lib/utils/document-number"
 import { matchesPhone, matchesSearch } from "@/lib/utils/text"
@@ -23,26 +24,10 @@ interface CommandMenuProps {
   onNavigate: (page: string) => void
 }
 
-interface QuickAction {
-  label: string
-  page: string
-  action?: PendingCommandNavigation["action"]
-  allowed: (role: string) => boolean
-}
-
-// Mêmes droits que les boutons des pages : l'opérateur peut créer un client, mais pas un article du catalogue.
-const QUICK_ACTIONS: readonly QuickAction[] = [
-  { label: "Nouvelle facture", page: "new-invoice", allowed: Permissions.createInvoice },
-  { label: "Nouveau devis", page: "new-quote", allowed: Permissions.createQuote },
-  { label: "Nouvel avoir", page: "credit-notes", action: "create", allowed: Permissions.createInvoice },
-  { label: "Nouveau client", page: "clients", action: "create", allowed: Permissions.manageClients },
-  { label: "Nouvel article ou prestation", page: "services", action: "create", allowed: Permissions.manageCatalog },
-  { label: "Nouvel utilisateur", page: "new-user", allowed: Permissions.manageUsers },
-]
-
 interface Entry {
   id: string
   icon: LucideIcon
+  tone: Tone
   title: string
   detail?: string
   onSelect: () => void
@@ -70,8 +55,7 @@ export function CommandMenu({ open, onOpenChange, onNavigate }: CommandMenuProps
       shouldFilter={false}
     >
       <CommandInput
-        placeholder="Rechercher un document, un client, un article…"
-        className="border-b border-border"
+        placeholder="Rechercher un document, un client, un article"
         value={search}
         onValueChange={setSearch}
       />
@@ -96,7 +80,7 @@ function CommandResults({ search, onNavigate, onClose }: { search: string; onNav
   }
 
   type SearchableDocument = { id: string; number: string; clientName: string; date: string; deletedAt?: string | null; subject?: string | null }
-  const documents = (list: readonly SearchableDocument[], page: string, icon: LucideIcon): Entry[] =>
+  const documents = (list: readonly SearchableDocument[], page: string, icon: LucideIcon, tone: Tone): Entry[] =>
     list
       .filter((doc) => !doc.deletedAt && matchesSearch(search, doc.number, doc.clientName, doc.subject, doc.date, formatDate(doc.date)))
       .sort(byDateDesc)
@@ -104,8 +88,9 @@ function CommandResults({ search, onNavigate, onClose }: { search: string; onNav
       .map((doc) => ({
         id: `${page}-${doc.id}`,
         icon,
+        tone,
         title: displayDocumentNumber(doc.number),
-        detail: [doc.clientName, formatDate(doc.date)].filter(Boolean).join(" · "),
+        detail: [doc.clientName, formatDate(doc.date)].filter(Boolean).join(", "),
         // Un document sans numéro se retrouve par son client.
         onSelect: () => go(page, stripTechnicalSuffix(doc.number) || doc.clientName),
       }))
@@ -113,9 +98,10 @@ function CommandResults({ search, onNavigate, onClose }: { search: string; onNav
   const groups: Array<{ heading: string; entries: Entry[] }> = [
     {
       heading: "Créer",
-      entries: QUICK_ACTIONS.filter((a) => a.allowed(role) && matchesSearch(search, a.label)).map((a) => ({
-        id: `create-${a.label}`,
-        icon: Plus,
+      entries: CREATE_ACTIONS.filter((a) => a.allowed(role) && matchesSearch(search, a.label)).map((a) => ({
+        id: `create-${a.id}`,
+        icon: a.icon,
+        tone: a.tone,
         title: a.label,
         onSelect: () => go(a.page, undefined, a.action),
       })),
@@ -124,14 +110,14 @@ function CommandResults({ search, onNavigate, onClose }: { search: string; onNav
       heading: "Aller à",
       entries: navItems
         .filter((item) => item.roles.includes(role) && matchesSearch(search, item.label))
-        .map((item) => ({ id: `page-${item.id}`, icon: item.icon as LucideIcon, title: item.label, onSelect: () => go(item.id) })),
+        .map((item) => ({ id: `page-${item.id}`, icon: item.icon, tone: "neutre" as const, title: item.label, onSelect: () => go(item.id) })),
     },
     // Sans recherche, la palette reste courte : les actions et les pages.
     ...(hasSearch
       ? [
-          { heading: "Factures", entries: documents(invoices, "invoices", FileText) },
-          { heading: "Devis", entries: documents(quotes, "quotes", FileText) },
-          { heading: "Avoirs", entries: documents(creditNotes, "credit-notes", RefreshCcw) },
+          { heading: "Factures", entries: documents(invoices, "invoices", ReceiptText, "royal") },
+          { heading: "Devis", entries: documents(quotes, "quotes", FilePenLine, "violet") },
+          { heading: "Avoirs", entries: documents(creditNotes, "credit-notes", Undo2, "turquoise") },
           {
             heading: "Clients",
             entries: clients
@@ -140,6 +126,7 @@ function CommandResults({ search, onNavigate, onClose }: { search: string; onNav
               .map((c) => ({
                 id: `client-${c.id}`,
                 icon: Users,
+                tone: "ambre" as const,
                 title: c.name,
                 detail: c.phone || c.email || undefined,
                 onSelect: () => go("clients", c.name),
@@ -152,7 +139,8 @@ function CommandResults({ search, onNavigate, onClose }: { search: string; onNav
               .slice(0, MAX_PER_GROUP)
               .map((s) => ({
                 id: `service-${s.id}`,
-                icon: s.stockItemName ? Package : Briefcase,
+                icon: s.stockItemName ? Package : Wrench,
+                tone: "ambre" as const,
                 title: s.name,
                 detail: s.category || undefined,
                 onSelect: () => go("services", s.name),
@@ -166,16 +154,16 @@ function CommandResults({ search, onNavigate, onClose }: { search: string; onNav
     <CommandList className="max-h-[420px]">
       {groups.length === 0 && (
         <p role="status" className="py-10 text-center text-sm text-muted-foreground">
-          Aucun résultat pour « {search.trim()} ».
+          Aucun résultat pour «&nbsp;{search.trim()}&nbsp;».
         </p>
       )}
       {groups.map((group) => (
         <CommandGroup key={group.heading} heading={group.heading}>
-          {group.entries.map(({ id, icon: Icon, title, detail, onSelect }) => (
-            <CommandItem key={id} value={id} onSelect={onSelect} className="gap-3 py-2.5 cursor-pointer">
-              <Icon className="w-4 h-4 text-muted-foreground shrink-0" />
-              <span className="text-foreground truncate">{title}</span>
-              {detail && <span className="ml-auto pl-3 text-xs text-muted-foreground truncate max-w-[55%] shrink-0">{detail}</span>}
+          {group.entries.map(({ id, icon, tone, title, detail, onSelect }) => (
+            <CommandItem key={id} value={id} onSelect={onSelect}>
+              <IconBubble icon={icon} tone={tone} className="size-8 [&_svg]:size-4" />
+              <span className="truncate font-semibold text-foreground">{title}</span>
+              {detail && <span className="ml-auto max-w-[55%] shrink-0 truncate pl-3 text-xs text-muted-foreground">{detail}</span>}
             </CommandItem>
           ))}
         </CommandGroup>

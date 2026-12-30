@@ -9,9 +9,11 @@ import { DashboardSkeleton } from "@/components/dashboard/skeleton"
 interface DashboardProps {
   onNavigate: (page: string) => void
   user?: any
+  /** Ouvre le Copilot, avec une question si elle est fournie. Absent pour les rôles qui n'y ont pas accès. */
+  onAskCopilot?: (question?: string) => void
 }
 
-export function Dashboard({ onNavigate, user: propUser }: DashboardProps) {
+export function Dashboard({ onNavigate, user: propUser, onAskCopilot }: DashboardProps) {
   const storeUser = useStore(state => state.user)
   const user = propUser || storeUser
   const isDataLoaded = useStore(state => state.isDataLoaded)
@@ -21,7 +23,7 @@ export function Dashboard({ onNavigate, user: propUser }: DashboardProps) {
   }
 
   if (user.role === 'admin') {
-    return <DashboardAdmin onNavigate={onNavigate} />
+    return <DashboardAdmin onNavigate={onNavigate} onAskCopilot={onAskCopilot} />
   }
 
   return <DashboardUser onNavigate={onNavigate} />

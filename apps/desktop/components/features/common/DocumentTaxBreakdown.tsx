@@ -1,10 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { Receipt } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { formatCurrency } from "@/lib/utils";
 import { documentDiscount, documentNetHT, documentTaxLines } from "@/lib/utils/tax-rate";
+import { DetailsRows, DetailsSection } from "@/components/features/common/DetailsDialog";
 
 interface DocumentTaxBreakdownProps {
   subtotal: number;
@@ -13,37 +13,25 @@ interface DocumentTaxBreakdownProps {
   cssAmount?: number | null;
   tpsAmount?: number | null;
   tvaAmount?: number | null;
-  /** Sert à retrouver la remise d'un avoir, qui ne l'enregistre pas. */
+  /** Sert aussi à retrouver la remise d'un avoir, qui ne l'enregistre pas. */
   total?: number | null;
 }
 
-/** Décomposition fiscale d'une facture, d'un devis ou d'un avoir : même présentation et mêmes taux sur les trois fiches. */
+/** Du hors taxe au total : même présentation et mêmes taux sur les fiches des factures, des devis et des avoirs. */
 export function DocumentTaxBreakdown(props: DocumentTaxBreakdownProps) {
   const settings = useStore((s) => s.settings);
   const discount = documentDiscount(props);
-  const netHT = documentNetHT(props);
   const taxes = documentTaxLines(props, settings ?? {});
-  const hasTva = taxes.some((t) => t.key === "tva");
 
-  const cell = (label: string, value: React.ReactNode, key: string) => (
-    <div key={key}>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="font-semibold text-foreground tabular-nums whitespace-nowrap">{value}</dd>
-    </div>
-  );
+  const rows: Array<[string, React.ReactNode]> = [["Total brut HT", formatCurrency(props.subtotal)]];
+  if (discount > 0) rows.push(["Remise", `−${formatCurrency(discount)}`], ["Net HT", formatCurrency(documentNetHT(props))]);
+  for (const tax of taxes) rows.push([tax.label, formatCurrency(tax.amount)]);
+  if (!taxes.some((tax) => tax.key === "tva")) rows.push(["TVA", "Exonérée"]);
+  if (props.total != null) rows.push(["Total TTC", <strong key="ttc">{formatCurrency(props.total)}</strong>]);
 
   return (
-    <div className="p-3.5 rounded-xl bg-secondary/30 border border-border/50 space-y-2.5">
-      <h4 className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
-        <Receipt className="w-3.5 h-3.5 text-primary" /> Décomposition fiscale
-      </h4>
-      <dl className="flex flex-wrap gap-x-8 gap-y-2.5 text-xs">
-        {cell("Total brut HT", formatCurrency(props.subtotal), "brut")}
-        {discount > 0 && cell("Remise", `-${formatCurrency(discount)}`, "remise")}
-        {cell("Net HT", formatCurrency(netHT), "net")}
-        {taxes.map((t) => cell(t.label, formatCurrency(t.amount), t.key))}
-        {!hasTva && cell("TVA", "Exonérée", "tva-exo")}
-      </dl>
-    </div>
+    <DetailsSection title="Du hors taxe au total">
+      <DetailsRows rows={rows} />
+    </DetailsSection>
   );
 }

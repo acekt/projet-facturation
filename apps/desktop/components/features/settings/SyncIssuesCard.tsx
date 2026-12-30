@@ -1,12 +1,17 @@
-"use client";
+"use client"
 
-import * as React from "react";
-import { AlertTriangle, CheckCircle2, RefreshCw } from "lucide-react";
-import { toast } from "sonner";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@workspace/ui/components/card";
-import { Button } from "@workspace/ui/components/button";
-import { getSyncIssuesAction, retrySyncRecordAction } from "@/app/actions/sync-issues.actions";
-import type { SyncFailureItem, SyncConflictItem } from "@/lib/sync/syncIssues";
+import * as React from "react"
+import { FileWarning, Hash, RefreshCw } from "lucide-react"
+import { toast } from "sonner"
+import { Button } from "@workspace/ui/components/button"
+import { IconBubble } from "@workspace/ui/components/icon-tile"
+import { StatusPill } from "@workspace/ui/components/status-badge"
+import { getSyncIssuesAction, retrySyncRecordAction } from "@/app/actions/sync-issues.actions"
+import { SectionCard } from "@/components/features/common/SectionCard"
+import type { SyncConflictItem, SyncFailureItem } from "@/lib/sync/syncIssues"
+import { cn } from "@/lib/utils"
+import { formatTimestamp } from "@/lib/utils/date-time"
+import { plural } from "@/lib/utils/french"
 
 const TABLE_LABELS: Record<string, string> = {
   settings: "Paramètres",
@@ -21,151 +26,121 @@ const TABLE_LABELS: Record<string, string> = {
   credit_note_items: "Ligne d'avoir",
   audit_logs: "Journal",
   ledger_entries: "Écriture du livre des comptes",
-};
+}
 
 const CONFLICT_LABELS: Record<string, string> = {
-  push_number_collision: "Numéro déjà utilisé dans le Cloud : envoi suspendu",
-  pull_number_collision: "Document du Cloud non importé : numéro déjà utilisé sur ce poste",
+  push_number_collision: "Numéro déjà utilisé dans le Cloud\u00a0: envoi suspendu",
+  pull_number_collision: "Document du Cloud non importé\u00a0: numéro déjà utilisé sur ce poste",
   tombstone_blocked: "Suppression d'un document comptable refusée",
-};
-
-const formatDate = (iso: string) => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("fr-FR");
-};
+}
 
 /**
- * Problèmes de synchronisation de l'organisation (administrateur, 2026-12-06, ADR-0098 complément P3).
- * Échecs d'envoi : « Réessayer » relance l'envoi de la ligne à la prochaine synchronisation, sans la modifier.
- * Conflits de numérotation : affichés seulement ; leur arbitrage (renuméroter un document) n'est pas fait ici.
+ * Lignes refusées par le Cloud et conflits de numérotation (administrateur, ADR-0098 complément P3). La carte n'apparaît que
+ * s'il y a quelque chose à traiter. « Réessayer » relance l'envoi à la prochaine synchronisation, sans modifier la ligne ;
+ * l'arbitrage d'un numéro en double n'est pas fait ici.
  */
-export function SyncIssuesCard() {
-  const [failures, setFailures] = React.useState<SyncFailureItem[] | null>(null);
-  const [conflicts, setConflicts] = React.useState<SyncConflictItem[]>([]);
-  const [error, setError] = React.useState<string | null>(null);
-  const [busyKey, setBusyKey] = React.useState<string | null>(null);
+export function SyncIssuesCard({ onChanged, className }: { onChanged?: () => Promise<void>; className?: string }) {
+  const [issues, setIssues] = React.useState<{ failures: SyncFailureItem[]; conflicts: SyncConflictItem[] }>({ failures: [], conflicts: [] })
+  const [error, setError] = React.useState<string | null>(null)
+  const [busyKey, setBusyKey] = React.useState<string | null>(null)
 
   const load = React.useCallback(async () => {
-    const res = await getSyncIssuesAction();
-    if (!res.success) {
-      setError(res.error || "Lecture impossible");
-      setFailures([]);
-      return;
+    const res = await getSyncIssuesAction().catch(() => null)
+    if (!res?.success) {
+      setError(res?.error || "Les problèmes de synchronisation n'ont pas pu être lus.")
+      return
     }
-    setError(null);
-    setFailures(res.data.failures);
-    setConflicts(res.data.conflicts);
-  }, []);
+    setError(null)
+    setIssues(res.data)
+  }, [])
 
   React.useEffect(() => {
-    void load();
-  }, [load]);
+    void load()
+  }, [load])
 
   const retry = async (item: SyncFailureItem) => {
-    const key = `${item.table}#${item.recordId}`;
-    setBusyKey(key);
+    setBusyKey(`${item.table}#${item.recordId}`)
     try {
-      const res = await retrySyncRecordAction(item.table, item.recordId);
+      const res = await retrySyncRecordAction(item.table, item.recordId)
       if (!res.success) {
-        toast.error(res.error || "Impossible de relancer l'envoi");
-        return;
+        toast.error(res.error || "L'envoi n'a pas pu être relancé.")
+        return
       }
-      toast.success("La ligne sera renvoyée à la prochaine synchronisation.");
-      await load();
+      toast.success("La ligne sera renvoyée à la prochaine synchronisation.")
+      await load()
+      await onChanged?.()
     } finally {
-      setBusyKey(null);
+      setBusyKey(null)
     }
-  };
+  }
 
-  const total = (failures?.length ?? 0) + conflicts.length;
+  const { failures, conflicts } = issues
+  if (!error && failures.length + conflicts.length === 0) return null
 
   return (
-    <Card className="bg-card border-border shadow-sm mb-6">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          {total > 0 ? <AlertTriangle className="w-5 h-5 text-amber-500" /> : <CheckCircle2 className="w-5 h-5 text-primary" />}
-          Problèmes de synchronisation
-        </CardTitle>
-        <CardDescription>
-          Lignes refusées par le Cloud et conflits de numérotation de votre entreprise. Aucune donnée n&apos;est perdue :
-          les lignes refusées restent sur ce poste.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6 text-sm">
-        {failures === null ? (
-          <p className="text-muted-foreground">Chargement…</p>
-        ) : error ? (
-          <p className="text-destructive" role="alert">{error}</p>
-        ) : total === 0 ? (
-          <p className="text-muted-foreground">Aucun problème de synchronisation.</p>
-        ) : null}
+    <SectionCard title="Synchronisation à vérifier" hint="Rien n'est perdu&nbsp;: ces lignes sont enregistrées sur ce poste." className={className}>
+      {error && (
+        <p role="alert" className="pt-2 text-sm font-medium text-destructive">
+          {error}
+        </p>
+      )}
 
-        {failures && failures.length > 0 && (
-          <section aria-label="Échecs d'envoi" className="space-y-2">
-            <h3 className="font-medium">Échecs d&apos;envoi ({failures.length})</h3>
-            <p className="text-xs text-muted-foreground">
-              Une ligne refusée 5 fois n&apos;est plus envoyée tant qu&apos;elle n&apos;est pas modifiée, pendant 24 h au plus.
-              « Réessayer » la renvoie à la prochaine synchronisation.
-            </p>
-            <ul className="divide-y divide-border rounded-md border border-border">
-              {failures.map((f) => {
-                const key = `${f.table}#${f.recordId}`;
-                return (
-                  <li key={key} className="flex items-start justify-between gap-4 p-3">
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="font-medium">
-                        {TABLE_LABELS[f.table] ?? f.table} : {f.label || f.recordId}
-                        {f.quarantined && (
-                          <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-xs text-amber-700 dark:text-amber-400">
-                            En quarantaine
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-xs text-muted-foreground break-words">{f.error}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {f.attempts} tentative(s), dernière le {formatDate(f.lastAttemptAt)}
-                      </p>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={busyKey !== null}
-                      onClick={() => void retry(f)}
-                      aria-label={`Réessayer l'envoi : ${TABLE_LABELS[f.table] ?? f.table} ${f.label || f.recordId}`}
-                    >
-                      <RefreshCw className={`w-4 h-4 mr-1 ${busyKey === key ? "animate-spin" : ""}`} />
-                      Réessayer
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        )}
-
-        {conflicts.length > 0 && (
-          <section aria-label="Conflits de numérotation" className="space-y-2">
-            <h3 className="font-medium">Conflits de numérotation ({conflicts.length})</h3>
-            <p className="text-xs text-muted-foreground">
-              Les documents concernés sont conservés tels quels. L&apos;arbitrage (choisir le document qui garde le numéro)
-              n&apos;est pas encore disponible dans l&apos;application.
-            </p>
-            <ul className="divide-y divide-border rounded-md border border-border">
-              {conflicts.map((c) => (
-                <li key={`${c.table}#${c.recordId}#${c.kind}`} className="p-3 space-y-0.5">
-                  <p className="font-medium">
-                    {TABLE_LABELS[c.table] ?? c.table} {c.number ?? c.recordId}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{CONFLICT_LABELS[c.kind] ?? c.detail ?? c.kind}</p>
-                  <p className="text-xs text-muted-foreground">
-                    Depuis le {formatDate(c.firstSeenAt)} ({c.occurrences} occurrence(s))
-                  </p>
+      {failures.length > 0 && (
+        <section aria-label="Envois refusés" className="pt-3">
+          <h3 className="text-base font-bold">{failures.length > 1 ? `${failures.length} envois refusés` : "Un envoi refusé"}</h3>
+          <p className="text-sm text-pretty text-muted-foreground">
+            Après cinq refus, une ligne n&apos;est plus renvoyée pendant 24 heures, sauf si elle est modifiée ou si vous réessayez.
+          </p>
+          <ul className="divide-y divide-border pt-1">
+            {failures.map((failure) => {
+              const key = `${failure.table}#${failure.recordId}`
+              const name = `${TABLE_LABELS[failure.table] ?? failure.table} ${failure.label || failure.recordId}`
+              return (
+                <li key={key} className="flex items-start gap-3 py-3">
+                  <IconBubble icon={FileWarning} tone="corail" />
+                  <div className="min-w-0 flex-1 text-sm">
+                    <p className="flex flex-wrap items-center gap-2 font-semibold">
+                      {name}
+                      {failure.quarantined && <StatusPill tone="ambre">Envoi suspendu</StatusPill>}
+                    </p>
+                    <p className="break-words text-muted-foreground">{failure.error}</p>
+                    <p className="text-muted-foreground">
+                      {failure.attempts} essai{plural(failure.attempts)}, le dernier le {formatTimestamp(failure.lastAttemptAt)}
+                    </p>
+                  </div>
+                  <Button variant="outline" size="sm" disabled={busyKey !== null} onClick={() => void retry(failure)} aria-label={`Réessayer l'envoi : ${name}`}>
+                    <RefreshCw aria-hidden="true" className={cn(busyKey === key && "animate-spin motion-reduce:animate-none")} />
+                    Réessayer
+                  </Button>
                 </li>
-              ))}
-            </ul>
-          </section>
-        )}
-      </CardContent>
-    </Card>
-  );
+              )
+            })}
+          </ul>
+        </section>
+      )}
+
+      {conflicts.length > 0 && (
+        <section aria-label="Numéros en double" className="pt-3">
+          <h3 className="text-base font-bold">{conflicts.length > 1 ? `${conflicts.length} numéros en double` : "Un numéro en double"}</h3>
+          <p className="text-sm text-pretty text-muted-foreground">Les deux documents sont gardés tels quels. Choisir celui qui garde le numéro n&apos;est pas encore possible dans Facturier.</p>
+          <ul className="divide-y divide-border pt-1">
+            {conflicts.map((conflict) => (
+              <li key={`${conflict.table}#${conflict.recordId}#${conflict.kind}`} className="flex items-start gap-3 py-3">
+                <IconBubble icon={Hash} tone="ambre" />
+                <div className="min-w-0 text-sm">
+                  <p className="font-semibold">
+                    {TABLE_LABELS[conflict.table] ?? conflict.table} {conflict.number ?? conflict.recordId}
+                  </p>
+                  <p className="text-muted-foreground">{CONFLICT_LABELS[conflict.kind] ?? conflict.detail ?? conflict.kind}</p>
+                  <p className="text-muted-foreground">
+                    Depuis le {formatTimestamp(conflict.firstSeenAt)}, vu {conflict.occurrences} fois
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </SectionCard>
+  )
 }

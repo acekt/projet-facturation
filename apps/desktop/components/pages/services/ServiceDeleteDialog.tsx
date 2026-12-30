@@ -18,7 +18,7 @@ export function ServiceDeleteDialog({ service, onOpenChange, onConfirm }: Servic
     <ConfirmDialog
       open={service !== null}
       onOpenChange={onOpenChange}
-      title={`Supprimer le service ${service ? `« ${service.name} »` : ""} ?`}
+      title={`Supprimer le service ${service ? `«\u00a0${service.name}\u00a0»` : ""}\u00a0?`}
       description={
         quantity > 0
           ? `Il reste ${formatStockQuantity(quantity, service?.unit)} en stock : l'article sortira aussi de la gestion de stock. Les documents déjà émis ne changent pas.`

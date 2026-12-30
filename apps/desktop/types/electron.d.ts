@@ -66,6 +66,8 @@ export interface IElectronBridge {
   openExternal?: (url: string) => Promise<{ success: boolean } | void>;
   showItemInFolder?: (fullPath: string) => Promise<{ success: boolean } | void>;
   reportAppReady?: () => Promise<{ success: boolean }>;
+  /** Couleur des boutons de la fenêtre : `light` sur un fond sombre, `dark` sur un fond clair. */
+  setWindowControls?: (tone: 'light' | 'dark') => Promise<{ success: boolean }>;
   platform: 'win32' | 'darwin' | 'linux';
   isElectron: true;
   updater?: IElectronUpdaterBridge;

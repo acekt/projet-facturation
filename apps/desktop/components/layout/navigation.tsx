@@ -1,36 +1,38 @@
 "use client"
 
 import * as React from "react"
-import { motion, AnimatePresence } from "framer-motion"
 import {
-  LayoutDashboard,
-  FileText,
-  Users,
-  Briefcase,
-  RefreshCcw,
-  Settings,
-  ChevronLeft,
-  ChevronRight,
-  Plus,
-  LogOut,
-  ScrollText,
-  KeyRound,
   BookOpen,
+  ChevronDown,
+  FilePenLine,
+  LayoutDashboard,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  ReceiptText,
+  ScrollText,
+  Settings,
+  Undo2,
+  UserCog,
+  Users,
+  Wrench,
+  type LucideIcon,
 } from "lucide-react"
-import { cn } from "@/lib/utils"
-import { isInvoicePendingPayment, isPendingQuote, isCreditNoteRefundDue } from "@/lib/utils/counters"
-import { registerGlobalCommandNavigator } from "@/lib/command-navigation"
-import { LogoutDialog } from "@/components/auth/LogoutDialog"
-import { useStore, type User } from "@/lib/store"
 import { useShallow } from "zustand/react/shallow"
+import { BrandLogo, BrandMark } from "@workspace/ui/components/brand-logo"
 import { Button } from "@workspace/ui/components/button"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@workspace/ui/components/tooltip"
+import { PHOTOS } from "@workspace/ui/components/illustration"
+import { Popover, PopoverContent, PopoverTrigger } from "@workspace/ui/components/popover"
+import { PopoverChoice, PopoverRule } from "@workspace/ui/components/popover-parts"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@workspace/ui/components/tooltip"
+import { CompanyCard } from "@/components/layout/company-card"
+import { CREATE_ACTIONS, type CreateAction } from "@/components/layout/create-actions"
+import { dispatchCommandNavigation, registerGlobalCommandNavigator } from "@/lib/command-navigation"
+import type { LicenseInfo } from "@/lib/hooks/useLicense"
+import { useStore, type User } from "@/lib/store"
+import { cn } from "@/lib/utils"
+import { isCreditNoteRefundDue, isInvoicePendingPayment, isPendingQuote } from "@/lib/utils/counters"
 
 export { TopBar, type TopBarProps } from "./topbar"
 
@@ -39,41 +41,36 @@ export type NavGroup = 'pilotage' | 'sales' | 'repository' | 'admin' | 'bottom'
 export interface NavItemConfig {
   id: string
   label: string
-  icon: React.ComponentType<{ className?: string }>
+  icon: LucideIcon
   roles: string[]
   group: NavGroup
 }
 
-/**
- * Organisation de la navigation latérale selon la Loi de Miller (7±2 chunks) :
- * 1. PILOTAGE & TRÉSORERIE (Vision globale et flux financiers quotidiens)
- * 2. VENTES & DOCUMENTS (Cycle commercial et documents clients)
- * 3. RÉFÉRENTIEL (Données de base, fiches maîtres, catalogues et stocks)
- * 4. ADMINISTRATION & SÉCURITÉ (Gestion des accès et piste d'audit)
- * 5. PIED DE PAGE (Paramètres système et déconnexion sécurisée)
- */
+/** Rubriques du menu, dans l'ordre d'affichage. Un filet sépare les groupes. */
 export const navItems: NavItemConfig[] = [
-  // 1. Pilotage et trésorerie
+  // Pilotage et trésorerie
   { id: "dashboard", label: "Tableau de bord", icon: LayoutDashboard, roles: ['admin', 'user'], group: 'pilotage' },
   { id: "ledger", label: "Livre des comptes", icon: BookOpen, roles: ['admin', 'user'], group: 'pilotage' },
 
-  // 2. Ventes et documents
-  { id: "invoices", label: "Factures", icon: FileText, roles: ['admin', 'user'], group: 'sales' },
-  { id: "quotes", label: "Devis", icon: FileText, roles: ['admin', 'user'], group: 'sales' },
-  { id: "credit-notes", label: "Avoirs", icon: RefreshCcw, roles: ['admin', 'user'], group: 'sales' },
+  // Ventes et documents
+  { id: "invoices", label: "Factures", icon: ReceiptText, roles: ['admin', 'user'], group: 'sales' },
+  { id: "quotes", label: "Devis", icon: FilePenLine, roles: ['admin', 'user'], group: 'sales' },
+  { id: "credit-notes", label: "Avoirs", icon: Undo2, roles: ['admin', 'user'], group: 'sales' },
 
-  // 3. Référentiel
+  // Référentiel
   { id: "clients", label: "Clients", icon: Users, roles: ['admin', 'user'], group: 'repository' },
-  { id: "services", label: "Services", icon: Briefcase, roles: ['admin', 'user'], group: 'repository' },
+  { id: "services", label: "Services", icon: Wrench, roles: ['admin', 'user'], group: 'repository' },
   { id: "stock", label: "Gestion de stock", icon: Package, roles: ['admin', 'user'], group: 'repository' },
 
-  // 4. Administration et sécurité
-  { id: "users", label: "Utilisateurs", icon: KeyRound, roles: ['admin'], group: 'admin' },
+  // Administration et sécurité
+  { id: "users", label: "Utilisateurs", icon: UserCog, roles: ['admin'], group: 'admin' },
   { id: "audit", label: "Journal d'audit", icon: ScrollText, roles: ['admin'], group: 'admin' },
 
-  // 5. Pied de page
   { id: "settings", label: "Paramètres", icon: Settings, roles: ['admin', 'user'], group: 'bottom' },
 ]
+
+/** Blocs du menu : les paramètres rejoignent l'administration. */
+const NAV_BLOCKS: ReadonlyArray<readonly NavGroup[]> = [['pilotage'], ['sales'], ['repository'], ['admin', 'bottom']]
 
 /** Titres des écrans qui n'ont pas leur entrée dans le menu ; `section` : entrée du menu à garder active. */
 const SUB_PAGES: Record<string, { title: string; section?: string }> = {
@@ -98,9 +95,10 @@ interface SidebarProps {
   collapsed: boolean
   onToggle: () => void
   user?: User | null
+  license?: LicenseInfo | null
 }
 
-export function Sidebar({ currentPage, onPageChange, collapsed, onToggle, user: propUser }: SidebarProps) {
+export function Sidebar({ currentPage, onPageChange, collapsed, onToggle, user: propUser, license = null }: SidebarProps) {
   const {
     user: storeUser,
     invoices,
@@ -118,32 +116,25 @@ export function Sidebar({ currentPage, onPageChange, collapsed, onToggle, user: 
       refreshStockData: state.refreshStockData,
     }))
   )
-  const user = propUser || storeUser
-  const [showLogoutDialog, setShowLogoutDialog] = React.useState(false)
+  const role = (propUser || storeUser)?.role || 'user'
 
-  // Badges contextuels réactifs unifiés
   const unpaidCount = React.useMemo(
     () => invoices.filter((i) => isInvoicePendingPayment(i, creditNotes)).length,
     [invoices, creditNotes]
   )
-  const pendingQuotesCount = React.useMemo(() => {
-    // Badges Devis : exclut les devis expirés (EXPIRED), convertis et refusés via isPendingQuote
-    return quotes.filter((q) => isPendingQuote(q)).length;
-  }, [quotes])
+  // Les devis expirés (EXPIRED), convertis et refusés ne comptent pas : voir isPendingQuote.
+  const pendingQuotesCount = React.useMemo(() => quotes.filter((q) => isPendingQuote(q)).length, [quotes])
   // Badge « Avoirs » : seulement les remboursements réellement dus (mission 09, lot 1).
   const openCreditNotesCount = React.useMemo(
     () => creditNotes.filter((cn) => isCreditNoteRefundDue(cn, invoices, creditNotes)).length,
     [creditNotes, invoices]
   )
-
-  const filteredItems = navItems.filter((item) => item.roles.includes(user?.role || 'user'))
-  const pilotageItems = filteredItems.filter((i) => i.group === 'pilotage')
-  const salesItems = filteredItems.filter((i) => i.group === 'sales')
-  const repositoryItems = filteredItems.filter((i) => i.group === 'repository')
-  const adminItems = filteredItems.filter((i) => i.group === 'admin')
-  const bottomItems = filteredItems.filter((i) => i.group === 'bottom')
-
-  const lowStockCount = lowStockAlerts.length;
+  const badges: Record<string, { count: number; meaning: string }> = {
+    invoices: { count: unpaidCount, meaning: "à encaisser" },
+    quotes: { count: pendingQuotesCount, meaning: "en attente de réponse" },
+    "credit-notes": { count: openCreditNotesCount, meaning: "à rembourser" },
+    stock: { count: lowStockAlerts.length, meaning: "à réapprovisionner" },
+  }
 
   React.useEffect(() => {
     registerGlobalCommandNavigator(onPageChange);
@@ -153,235 +144,165 @@ export function Sidebar({ currentPage, onPageChange, collapsed, onToggle, user: 
     void refreshStockData(false);
   }, [refreshStockData]);
 
-  const getItemBadge = (id: string): number | null => {
-    if (id === 'invoices' && unpaidCount > 0) return unpaidCount
-    if (id === 'quotes' && pendingQuotesCount > 0) return pendingQuotesCount
-    if (id === 'credit-notes' && openCreditNotesCount > 0) return openCreditNotesCount
-    if (id === 'stock' && lowStockCount > 0) return lowStockCount
-    return null
-  }
-
   const activeSection = getActiveSection(currentPage)
 
-  const renderItem = (item: NavItemConfig) => {
-    const badge = getItemBadge(item.id)
-    const isActive = activeSection === item.id
-
-    return (
-      <Tooltip key={item.id}>
-        <TooltipTrigger asChild>
-          <motion.button
-            type="button"
-            onClick={() => onPageChange(item.id)}
-            aria-current={isActive ? "page" : undefined}
-            aria-label={collapsed ? `${item.label}${badge !== null ? ` ${badge}` : ""}` : undefined}
+  const renderItem = ({ id, label, icon: Icon }: NavItemConfig) => {
+    const badge = badges[id]?.count ? badges[id] : null
+    const isActive = activeSection === id
+    const button = (
+      <button
+        type="button"
+        onClick={() => onPageChange(id)}
+        aria-current={isActive ? "page" : undefined}
+        aria-label={collapsed ? `${label}${badge ? ` ${badge.count}` : ""}` : undefined}
+        title={badge && !collapsed ? `${badge.count} ${badge.meaning}` : undefined}
+        className={cn("menu-item [@media(max-height:779px)]:min-h-9", collapsed && "justify-center px-0")}
+      >
+        <Icon className="size-[19px] shrink-0" aria-hidden="true" />
+        {!collapsed && <span className="min-w-0 flex-1 truncate">{label}</span>}
+        {badge && (
+          <span
             className={cn(
-              "w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-all relative group cursor-pointer",
-              isActive
-                ? "bg-primary/10 text-primary font-semibold"
-                : "text-muted-foreground hover:text-foreground hover:bg-secondary",
-              collapsed && "justify-center px-2"
+              "min-w-[22px] rounded-full text-center text-[12.5px] leading-none font-bold text-white tabular-nums",
+              collapsed ? "absolute top-0 right-0 min-w-5 bg-[#2e66ff] px-1 py-[3px] text-[11px]" : "px-1.5 py-[5px]",
+              !collapsed && (isActive ? "bg-white/25" : "bg-[rgba(191,205,242,.16)]")
             )}
-            whileHover={{ scale: 1.01 }}
-            whileTap={{ scale: 0.98 }}
           >
-            {isActive && (
-              <motion.div
-                layoutId="activeNav"
-                className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-primary rounded-r-full"
-                transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
-              />
-            )}
-            <item.icon className={cn(
-              "w-5 h-5 relative z-10 transition-colors shrink-0",
-              isActive ? "text-primary" : "text-muted-foreground group-hover:text-foreground"
-            )} />
-            <AnimatePresence>
-              {!collapsed && (
-                <div className="flex-1 flex items-center justify-between overflow-hidden">
-                  <motion.span
-                    initial={{ opacity: 0, x: -6 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -6 }}
-                    className="relative z-10 truncate"
-                  >
-                    {item.label}
-                  </motion.span>
-                  {badge !== null && (
-                    <motion.span
-                      initial={{ scale: 0.8, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      className={cn(
-                        "ml-2 px-1.5 py-0.5 text-[10px] font-bold rounded-full tabular-nums",
-                        item.id === 'invoices' || item.id === 'credit-notes'
-                          ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                          : item.id === 'stock'
-                            ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
-                            : "bg-primary/15 text-primary"
-                      )}
-                    >
-                      {badge}
-                    </motion.span>
-                  )}
-                </div>
-              )}
-            </AnimatePresence>
-          </motion.button>
-        </TooltipTrigger>
-        {collapsed && (
-          <TooltipContent side="right">
-            {item.label} {badge !== null ? `(${badge})` : ''}
-          </TooltipContent>
+            {badge.count}
+          </span>
         )}
-      </Tooltip>
+      </button>
+    )
+    if (!collapsed) return <li key={id}>{button}</li>
+    return (
+      <li key={id}>
+        <Tooltip>
+          <TooltipTrigger asChild>{button}</TooltipTrigger>
+          <TooltipContent side="right">{badge ? `${label}\u00a0: ${badge.count} ${badge.meaning}` : label}</TooltipContent>
+        </Tooltip>
+      </li>
     )
   }
 
+  const toggleLabel = collapsed ? "Agrandir le menu" : "Réduire le menu"
+  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose
+
   return (
-    <TooltipProvider delayDuration={0}>
-      <motion.aside
-        initial={false}
-        animate={{ width: collapsed ? 72 : 260 }}
-        transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
-        className="fixed left-0 top-0 h-screen bg-card border-r border-border flex flex-col z-50 shadow-sm"
-      >
-        {/* 1. Actions Rapides Métier (Loi de Fitts) */}
-        <div className="p-3 space-y-2">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                className={cn(
-                  "w-full bg-primary hover:bg-primary-hover text-white transition-all shadow-sm cursor-pointer",
-                  collapsed ? "justify-center px-2" : "justify-start gap-2"
-                )}
-                onClick={() => onPageChange("new-invoice")}
-                aria-label={collapsed ? "Nouvelle facture" : undefined}
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                {!collapsed && <span className="text-sm font-medium">Nouvelle facture</span>}
-              </Button>
-            </TooltipTrigger>
-            {collapsed && <TooltipContent side="right">Nouvelle facture</TooltipContent>}
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="outline"
-                className={cn(
-                  "w-full border-primary/20 hover:bg-primary/10 text-primary transition-all shadow-sm cursor-pointer",
-                  collapsed ? "justify-center px-2" : "justify-start gap-2"
-                )}
-                onClick={() => onPageChange("new-quote")}
-                aria-label={collapsed ? "Nouveau devis" : undefined}
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                {!collapsed && <span className="text-sm font-medium">Nouveau devis</span>}
-              </Button>
-            </TooltipTrigger>
-            {collapsed && <TooltipContent side="right">Nouveau devis</TooltipContent>}
-          </Tooltip>
-        </div>
+    <aside
+      className={cn(
+        "on-photo relative z-40 flex h-full shrink-0 flex-col overflow-hidden bg-(image:--menu-fond) pt-5 pb-3.5 transition-[width] duration-200 ease-out",
+        collapsed ? "w-[76px] px-3" : "w-[248px] px-3.5"
+      )}
+    >
+      {/* La photo n'occupe que la place laissée sous le menu : dans une fenêtre basse, elle s'efface devant les rubriques. */}
+      <img
+        src={PHOTOS.nuit.src}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="pointer-events-none absolute bottom-0 left-0 h-[clamp(110px,calc(100vh-570px),330px)] w-[248px] max-w-none object-cover opacity-[.62] select-none [mask-image:linear-gradient(180deg,transparent,#000_60%)]"
+        style={{ objectPosition: "26% 78%" }}
+      />
 
-        {/* 2. Navigation groupée en 4 blocs cognitifs (Loi de Miller) */}
-        <div className="flex-1 overflow-y-auto px-3 py-2 space-y-5">
-          {/* Groupe 1 : Pilotage & Trésorerie */}
-          {pilotageItems.length > 0 && (
-            <div className="space-y-1">
-              {!collapsed && (
-                <p className="px-3 text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">
-                  Pilotage et trésorerie
-                </p>
-              )}
-              {pilotageItems.map(renderItem)}
-            </div>
-          )}
+      <div className={cn("relative flex items-center pb-4", collapsed ? "flex-col gap-3" : "justify-between pl-2")}>
+        {collapsed ? <BrandMark className="size-[34px]" /> : <BrandLogo markClassName="size-[33px]" />}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={onToggle}
+              aria-label={toggleLabel}
+              aria-expanded={!collapsed}
+              className="flex size-9 items-center justify-center rounded-[10px] text-sidebar-foreground transition-colors hover:bg-white/8 hover:text-white focus-visible:outline-3 focus-visible:outline-ring"
+            >
+              <ToggleIcon className="size-[18px]" aria-hidden="true" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right">{toggleLabel}</TooltipContent>
+        </Tooltip>
+      </div>
 
-          {/* Groupe 2 : Ventes & Documents */}
-          {salesItems.length > 0 && (
-            <div className="space-y-1">
-              {!collapsed && (
-                <p className="px-3 text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">
-                  Ventes et documents
-                </p>
-              )}
-              {salesItems.map(renderItem)}
-            </div>
-          )}
+      <CreateButton collapsed={collapsed} role={role} onNavigate={onPageChange} />
 
-          {/* Groupe 3 : Référentiel */}
-          {repositoryItems.length > 0 && (
-            <div className="space-y-1">
-              {!collapsed && (
-                <p className="px-3 text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">
-                  Référentiel
-                </p>
-              )}
-              {repositoryItems.map(renderItem)}
-            </div>
-          )}
+      <nav aria-label="Menu principal" className="relative -mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pt-3.5 pb-3 [mask-image:linear-gradient(180deg,transparent,#000_14px,#000_calc(100%-12px),transparent)] [scrollbar-width:none]">
+        {NAV_BLOCKS.map((groups) => {
+          const items = navItems.filter((item) => groups.includes(item.group) && item.roles.includes(role))
+          if (items.length === 0) return null
+          return (
+            <ul
+              key={groups[0]}
+              className="space-y-0.5 [&+ul]:mt-2 [&+ul]:border-t [&+ul]:border-sidebar-border [&+ul]:pt-2"
+            >
+              {items.map(renderItem)}
+            </ul>
+          )
+        })}
+      </nav>
 
-          {/* Groupe 4 : Administration & Sécurité */}
-          {adminItems.length > 0 && (
-            <div className="space-y-1">
-              {!collapsed && (
-                <p className="px-3 text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">
-                  Administration et sécurité
-                </p>
-              )}
-              {adminItems.map(renderItem)}
-            </div>
-          )}
-        </div>
+      <CompanyCard collapsed={collapsed} license={license} onOpenSettings={() => onPageChange("settings")} />
+    </aside>
+  )
+}
 
-        {/* 6. Pied de page (Footer) */}
-        <div className="p-3 border-t border-border space-y-1">
-          {bottomItems.map(renderItem)}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <motion.button
-                type="button"
-                onClick={() => setShowLogoutDialog(true)}
-                aria-label={collapsed ? "Déconnexion" : undefined}
-                className={cn(
-                  "w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-all text-destructive hover:bg-destructive/10 cursor-pointer",
-                  collapsed && "justify-center px-2"
-                )}
-                whileHover={{ scale: 1.01 }}
-                whileTap={{ scale: 0.98 }}
-              >
-                <LogOut className="w-5 h-5 shrink-0 text-destructive" />
-                <AnimatePresence>
-                  {!collapsed && (
-                    <motion.span
-                      initial={{ opacity: 0, x: -6 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0, x: -6 }}
-                      className="relative z-10 text-destructive font-medium"
-                    >
-                      Déconnexion
-                    </motion.span>
-                  )}
-                </AnimatePresence>
-              </motion.button>
-            </TooltipTrigger>
-            {collapsed && <TooltipContent side="right">Déconnexion</TooltipContent>}
-          </Tooltip>
-        </div>
+/** « Nouvelle facture », l'action la plus fréquente, et tout ce qui se crée derrière la flèche. */
+function CreateButton({ collapsed, role, onNavigate }: { collapsed: boolean; role: string; onNavigate: (page: string) => void }) {
+  const [open, setOpen] = React.useState(false)
+  const actions = CREATE_ACTIONS.filter((action) => !action.paletteOnly && action.allowed(role))
+  const documents = actions.filter((action) => action.hint)
+  const others = actions.filter((action) => !action.hint)
 
-        {/* Toggle Button */}
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-label={collapsed ? "Agrandir le menu" : "Réduire le menu"}
-          aria-expanded={!collapsed}
-          title={collapsed ? "Agrandir le menu" : "Réduire le menu"}
-          className="absolute -right-3 top-24 w-6 h-6 rounded-full bg-card border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors shadow-sm z-50 cursor-pointer"
+  const create = (action: CreateAction) => {
+    setOpen(false)
+    if (action.action) dispatchCommandNavigation(onNavigate, action.page, undefined, undefined, action.action)
+    else onNavigate(action.page)
+  }
+  const choice = (action: CreateAction) => (
+    <PopoverChoice key={action.id} icon={action.icon} tone={action.tone} title={action.title} hint={action.hint} onClick={() => create(action)} />
+  )
+
+  const newInvoice = (
+    <Button
+      variant="soleil"
+      aria-label={collapsed ? "Nouvelle facture" : undefined}
+      onClick={() => onNavigate("new-invoice")}
+      className={collapsed ? "w-full rounded-b-sm px-0" : "min-w-0 flex-1 rounded-r-sm px-3"}
+    >
+      <Plus aria-hidden="true" />
+      {!collapsed && <span>Nouvelle facture</span>}
+    </Button>
+  )
+
+  return (
+    <div className={cn("relative flex gap-0.5", collapsed && "flex-col")}>
+      {collapsed ? (
+        <Tooltip>
+          <TooltipTrigger asChild>{newInvoice}</TooltipTrigger>
+          <TooltipContent side="right">Nouvelle facture</TooltipContent>
+        </Tooltip>
+      ) : (
+        newInvoice
+      )}
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            variant="soleil"
+            aria-label="Créer autre chose"
+            className={collapsed ? "h-7 w-full rounded-t-sm px-0" : "w-[42px] shrink-0 rounded-l-sm px-0"}
+          >
+            <ChevronDown aria-hidden="true" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          side={collapsed ? "right" : "bottom"}
+          align={collapsed ? "start" : "end"}
+          aria-label="Créer"
+          className="w-[290px] p-2"
         >
-          {collapsed ? <ChevronRight className="w-3 h-3" /> : <ChevronLeft className="w-3 h-3" />}
-        </button>
-      </motion.aside>
-
-      <LogoutDialog open={showLogoutDialog} onOpenChange={setShowLogoutDialog} />
-    </TooltipProvider>
+          {documents.map(choice)}
+          {others.length > 0 && <PopoverRule className="mx-2.5" />}
+          {others.map(choice)}
+        </PopoverContent>
+      </Popover>
+    </div>
   )
 }

@@ -2,6 +2,7 @@
 
 import { getSession } from '@/lib/api/auth';
 import { logAudit } from '@/lib/api/audit';
+import { peekNextNumber } from '@/lib/api/numbering';
 import { resolveActiveTenantId } from '@/lib/api/tenant';
 import db from '@/lib/db';
 import { SettingsRepository } from '@/lib/repositories/SettingsRepository';
@@ -40,6 +41,20 @@ export async function getSettings(): Promise<ActionResponse<DbSettings>> {
   } catch (error) {
     console.error('[Action getSettings] Error:', error);
     return { success: false, error: 'Failed to fetch settings' };
+  }
+}
+
+/** Prochain numéro de chaque document, sans le réserver : Paramètres montre la suite réelle, pas « FAC-001 ». */
+export async function getNextDocumentNumbers(): Promise<ActionResponse<{ invoice: string; quote: string; creditNote: string }>> {
+  try {
+    const session = await getSession();
+    if (!session || !Permissions.viewCompanySettings(session.role)) return { success: false, error: 'Forbidden' };
+    return {
+      success: true,
+      data: { invoice: peekNextNumber('invoice'), quote: peekNextNumber('quote'), creditNote: peekNextNumber('credit_note') },
+    };
+  } catch (error) {
+    return { success: false, error: getErrorMessage(error, 'Numéros prévisionnels indisponibles') };
   }
 }
 

@@ -1,8 +1,8 @@
 import db from '@/lib/db';
 import { logAudit } from '@/lib/api/audit';
 import crypto from 'crypto';
-import { matchesSearch } from '@/lib/utils/text';
-import { formatDate } from '@/lib/utils';
+import { getLocalTodayIso } from '@/lib/utils';
+import { matchesLedgerSearch, summarizeLedger } from '@/lib/utils/ledger';
 
 export type LedgerEntryType = 'IN' | 'OUT';
 
@@ -50,11 +50,19 @@ export interface LedgerFilters {
   search?: string;
 }
 
-/** Ce qui permet de proposer des filtres qui correspondent aux écritures de l'entreprise (ADR-0106). */
+/** Entrées moins sorties d'un mode de règlement pendant un mois (« AAAA-MM »). */
+export interface LedgerMonthlyNet {
+  paymentMethod: string;
+  month: string;
+  net: number;
+}
+
+/** Ce qui ne dépend pas de la période affichée : bornes, catégories utilisées (ADR-0106), soldes des comptes (ADR-0109). */
 export interface LedgerFacets {
   first: string | null;
   last: string | null;
   categories: string[];
+  monthly: LedgerMonthlyNet[];
 }
 
 /** Conditions communes à la liste et aux totaux : ils ne peuvent plus porter sur des écritures différentes. */
@@ -88,29 +96,6 @@ function buildWhere(filters: LedgerFilters): { sql: string; params: any[] } {
   return { sql, params };
 }
 
-/** Recherche sans tenir compte des accents ni de la casse (SQLite ne sait pas le faire pour « É »). */
-function matchesLedgerSearch(entry: LedgerEntry, search: string): boolean {
-  return matchesSearch(search, entry.description, entry.reference, entry.counterparty, entry.category, entry.paymentMethod, entry.date, formatDate(entry.date));
-}
-
-function summarize(entries: LedgerEntry[]): LedgerSummary {
-  const summary: LedgerSummary = { totalIn: 0, totalOut: 0, netBalance: 0, countIn: 0, countOut: 0, byCategory: {}, byPaymentMethod: {} };
-  for (const entry of entries) {
-    const amount = Number(entry.amount) || 0;
-    if (entry.type === 'IN') {
-      summary.totalIn += amount;
-      summary.countIn += 1;
-    } else {
-      summary.totalOut += amount;
-      summary.countOut += 1;
-    }
-    summary.byCategory[entry.category] = (summary.byCategory[entry.category] || 0) + amount;
-    summary.byPaymentMethod[entry.paymentMethod] = (summary.byPaymentMethod[entry.paymentMethod] || 0) + (entry.type === 'IN' ? amount : -amount);
-  }
-  summary.netBalance = summary.totalIn - summary.totalOut;
-  return summary;
-}
-
 export const LedgerRepository = {
   findAll(filters: LedgerFilters): LedgerEntry[] {
     const where = buildWhere(filters);
@@ -130,7 +115,7 @@ export const LedgerRepository = {
     return search ? rows.filter((entry) => matchesLedgerSearch(entry, search)) : rows;
   },
 
-  /** Dates extrêmes et catégories réellement utilisées. */
+  /** Dates extrêmes, catégories réellement utilisées et mouvements par mois jusqu'à aujourd'hui, d'où viennent les soldes. */
   getFacets(tenantId: string): LedgerFacets {
     const range = db.prepare(
       'SELECT MIN(date) AS first, MAX(date) AS last FROM ledger_entries WHERE tenant_id = ? AND deletedAt IS NULL'
@@ -138,7 +123,14 @@ export const LedgerRepository = {
     const categories = db.prepare(
       "SELECT DISTINCT category FROM ledger_entries WHERE tenant_id = ? AND deletedAt IS NULL AND TRIM(COALESCE(category, '')) <> ''"
     ).all(tenantId) as { category: string }[];
-    return { first: range?.first ?? null, last: range?.last ?? null, categories: categories.map((c) => c.category) };
+    const monthly = db.prepare(`
+      SELECT COALESCE(NULLIF(TRIM(paymentMethod), ''), 'Non précisé') AS paymentMethod, substr(date, 1, 7) AS month,
+        SUM(CASE WHEN type = 'IN' THEN amount ELSE -amount END) AS net
+      FROM ledger_entries
+      WHERE tenant_id = ? AND deletedAt IS NULL AND substr(date, 1, 10) <= ?
+      GROUP BY 1, 2
+    `).all(tenantId, getLocalTodayIso()) as LedgerMonthlyNet[];
+    return { first: range?.first ?? null, last: range?.last ?? null, categories: categories.map((c) => c.category), monthly };
   },
 
   getProofImage(id: string, tenantId?: string): string | null {
@@ -152,7 +144,7 @@ export const LedgerRepository = {
   },
 
   getSummary(filters: LedgerFilters): LedgerSummary {
-    if (filters.search?.trim()) return summarize(LedgerRepository.findAll(filters));
+    if (filters.search?.trim()) return summarizeLedger(LedgerRepository.findAll(filters));
     const where = buildWhere(filters);
     const baseSql = `FROM ledger_entries ${where.sql}`;
     const params = where.params;

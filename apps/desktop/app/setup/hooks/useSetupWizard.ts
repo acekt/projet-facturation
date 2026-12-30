@@ -22,7 +22,6 @@ import {
   isValidIban,
 } from '@/lib/utils/company-identifiers';
 import { EMAIL_ERROR, PHONE_ERROR, isValidEmail, isValidPhone } from '@/lib/utils/contact';
-import { readLogoFile } from '@/lib/utils/logo-file';
 import { PASSWORD_REQUIREMENTS, isPasswordAccepted } from '@/lib/utils/password';
 import { writePaymentDelay, writePaymentMode } from '@/lib/utils/payment-terms';
 import { normalizeText } from '@/lib/utils/text';
@@ -58,6 +57,66 @@ const FIELD_TAB: Record<string, CompanyTab> = {
 export const fieldTab = (field: string): CompanyTab | undefined => FIELD_TAB[field];
 
 const TAB_ORDER: CompanyTab[] = ['identity', 'billing', 'bank', 'security'];
+
+const INVOICE_PREFIX = 'FAC';
+const QUOTE_PREFIX = 'DEV';
+
+/** Ce que l'étape Entreprise a recueilli. */
+interface CompanyFields {
+  companyName: string;
+  legalForm: string;
+  nif: string;
+  rccm: string;
+  address: string;
+  city: string;
+  companyPhone: string;
+  companyEmail: string;
+  logo: string | null;
+  companyCode: string;
+  tvaRate: number;
+  cssRate: number;
+  tpsRate: number;
+  paymentDelay: string;
+  paymentMode: string;
+  mentionsLegales: string;
+  bankName: string;
+  bankAgency: string;
+  accountNumber: string;
+  swiftCode: string;
+  iban: string;
+  sessionTimeout: number;
+}
+
+const optional = (value: string) => value.trim() || null;
+
+/** L'entreprise telle qu'elle sera enregistrée. L'aperçu et l'envoi partent d'ici : ils ne peuvent pas se contredire. */
+export function companyDraft(fields: CompanyFields) {
+  return {
+    companyName: fields.companyName.trim(),
+    legalForm: fields.legalForm.trim(),
+    nif: optional(fields.nif),
+    rccm: optional(fields.rccm),
+    // La ville affichée fait partie de l'adresse, même si l'on n'a pas touché à la liste.
+    address: optional(fields.address) ?? (fields.city ? `${fields.city}, Gabon` : null),
+    companyPhone: optional(fields.companyPhone),
+    companyEmail: optional(fields.companyEmail),
+    logo: fields.logo || null,
+    companyCode: fields.companyCode.trim().toUpperCase() || DEFAULT_COMPANY_CODE,
+    invoicePrefix: INVOICE_PREFIX,
+    quotePrefix: QUOTE_PREFIX,
+    tvaRate: fields.tvaRate,
+    cssRate: fields.cssRate,
+    tpsRate: fields.tpsRate,
+    // Le délai et le mode de règlement choisis à l'installation étaient perdus (ADR-0106).
+    mentionsLegales: writePaymentMode(writePaymentDelay(fields.mentionsLegales.trim(), fields.paymentDelay), fields.paymentMode),
+    bankName: optional(fields.bankName),
+    bankAgency: optional(fields.bankAgency),
+    accountNumber: optional(fields.accountNumber),
+    swiftCode: optional(fields.swiftCode),
+    iban: optional(fields.iban),
+    sessionTimeout: fields.sessionTimeout,
+  };
+}
 
 export function useSetupWizard() {
   const router = useRouter();
@@ -207,17 +266,6 @@ export function useSetupWizard() {
     setAddress(replaceCompanyCity(address, nextCity));
   };
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const input = e.target;
-    const file = input.files?.[0];
-    if (!file) return;
-    const result = await readLogoFile(file);
-    // Sans cette remise à zéro, choisir deux fois le même fichier ne faisait rien.
-    input.value = '';
-    if (result.ok) setLogo(result.dataUrl);
-    else toast.error(result.error);
-  };
-
   const validateCompany = (): SetupErrors => {
     const next: SetupErrors = {};
     if (!companyName.trim()) next.companyName = "Indiquez le nom de votre entreprise.";
@@ -257,10 +305,6 @@ export function useSetupWizard() {
     goToAdmin();
   };
 
-  const cleanCompanyCode = companyCode.trim().toUpperCase() || DEFAULT_COMPANY_CODE;
-  const computedInvoicePrefix = `FAC`;
-  const computedQuotePrefix = `DEV`;
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
@@ -281,29 +325,30 @@ export function useSetupWizard() {
         email: email.trim(),
         password,
         phone: phone.trim() || null,
-        companyName: companyName.trim(),
-        legalForm: legalForm.trim(),
-        nif: nif.trim() || null,
-        rccm: rccm.trim() || null,
-        // La ville affichée fait partie de l'adresse, même si l'on n'a pas touché à la liste.
-        address: address.trim() || (city ? `${city}, Gabon` : null),
-        companyPhone: companyPhone.trim() || null,
-        companyEmail: companyEmail.trim() || null,
-        logo: logo || null,
-        companyCode: cleanCompanyCode,
-        invoicePrefix: computedInvoicePrefix,
-        quotePrefix: computedQuotePrefix,
-        tvaRate,
-        cssRate,
-        tpsRate,
-        // Le délai et le mode de règlement choisis à l'installation étaient perdus (ADR-0106).
-        mentionsLegales: writePaymentMode(writePaymentDelay(mentionsLegales.trim(), paymentDelay), paymentMode),
-        bankName: bankName.trim() || null,
-        bankAgency: bankAgency.trim() || null,
-        accountNumber: accountNumber.trim() || null,
-        swiftCode: swiftCode.trim() || null,
-        iban: iban.trim() || null,
-        sessionTimeout,
+        ...companyDraft({
+          companyName,
+          legalForm,
+          nif,
+          rccm,
+          address,
+          city,
+          companyPhone,
+          companyEmail,
+          logo,
+          companyCode,
+          tvaRate,
+          cssRate,
+          tpsRate,
+          paymentDelay,
+          paymentMode,
+          mentionsLegales,
+          bankName,
+          bankAgency,
+          accountNumber,
+          swiftCode,
+          iban,
+          sessionTimeout,
+        }),
       });
 
       if (res.success) {
@@ -415,12 +460,10 @@ export function useSetupWizard() {
     setPhone,
     handleCompanyNameChange,
     handleSelectLegalForm,
-    handleLogoUpload,
     handleNextStep,
     goToAdmin,
     handleSubmit,
-    cleanCompanyCode,
-    computedInvoicePrefix,
-    computedQuotePrefix,
+    computedInvoicePrefix: INVOICE_PREFIX,
+    computedQuotePrefix: QUOTE_PREFIX,
   };
 }

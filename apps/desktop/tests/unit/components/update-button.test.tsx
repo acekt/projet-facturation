@@ -3,6 +3,10 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+
+const createBackupBeforeUpdateAction = vi.hoisted(() => vi.fn());
+vi.mock('@/app/actions/restore.actions', () => ({ createBackupBeforeUpdateAction }));
+
 import { UpdateButton } from '@/components/layout/update-button';
 import { UpdateRestartPrompt } from '@/components/update-restart-prompt';
 import { registerNavigationGuard, resetNavigationGuard } from '@/lib/navigation-guard';
@@ -24,6 +28,7 @@ const tick = async (seconds: number) => {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  createBackupBeforeUpdateAction.mockReset().mockResolvedValue({ success: true });
   updater = {
     getState: vi.fn(),
     check: vi.fn(),
@@ -60,7 +65,7 @@ describe('Bouton « Mettre à jour »', () => {
 
   it('affiche la progression, puis permet de réessayer après une coupure', async () => {
     await open({ status: 'downloading', version: '1.2.0', percent: 41.6 });
-    expect(screen.getByRole('button', { name: 'Téléchargement 42 %' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Téléchargement 42\s%$/ })).toBeDisabled();
     await update({ status: 'error', version: '1.2.0', error: 'Coupure' });
     expect(screen.getByRole('button', { name: 'Réessayer la mise à jour' })).toBeEnabled();
   });
@@ -75,6 +80,13 @@ describe('Bouton « Mettre à jour »', () => {
     release();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Redémarrer et installer' })); });
     expect(updater.install).toHaveBeenCalledTimes(1);
+  });
+
+  it('sauvegarde les données avant de redémarrer', async () => {
+    await open({ status: 'downloaded', version: '1.2.0', restartWhenReady: false });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Redémarrer et installer' })); });
+    expect(createBackupBeforeUpdateAction).toHaveBeenCalledTimes(1);
+    expect(createBackupBeforeUpdateAction.mock.invocationCallOrder[0]).toBeLessThan(updater.install.mock.invocationCallOrder[0]);
   });
 });
 

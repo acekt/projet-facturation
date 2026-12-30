@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { MoreVertical, Edit2, Trash2, Briefcase, Boxes, Tag, Info, FileText } from "lucide-react";
+import { Boxes, Briefcase, FileText, Info, MoreHorizontal, PackageSearch, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@workspace/ui/components/button";
 import {
   DropdownMenu,
@@ -10,7 +10,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
-import { StatusBadge } from "@workspace/ui/components/status-badge";
 import {
   DataTable,
   DataTableHead,
@@ -21,27 +20,37 @@ import {
   AmountCell,
   ActionsCell,
 } from "@workspace/ui/components/data-table";
-import { formatCurrency } from "@/lib/utils";
+import { LeadCell, moveBetweenRows } from "@workspace/ui/components/list-row";
+import { formatCurrency, formatNumberOnly } from "@/lib/utils";
 import type { Service, User } from "@/lib/store";
-import { formatStockQuantity } from "@/lib/utils/stock-item";
+import { dispatchCommandNavigation } from "@/lib/command-navigation";
+import { formatStockQuantity, getStockItemName } from "@/lib/utils/stock-item";
 import { Permissions } from "@/lib/permissions";
 import { ListEmptyState } from "@/components/features/common/ListPanel";
-import { EntityCard, EntityCardLine, EntityIcon, EntityList, EntityRow } from "@/components/features/common/EntityCard";
+import { EntityCard, EntityCardLine, EntityList, EntityRow } from "@/components/features/common/EntityCard";
+import { StockLevelBadge } from "@/components/features/common/StockLevel";
+import { ServiceIcon, categoryOf, isTrackedService } from "./ServiceIcon";
 
-interface ServiceViewsProps {
+export { ServiceIcon, categoryOf, isTrackedService } from "./ServiceIcon";
+
+/** Actions proposées sur un service, communes à la liste et à l'aperçu. */
+export interface ServiceHandlers {
+  onViewDetails: (service: Service) => void;
+  onEdit: (service: Service) => void;
+  onDelete: (service: Service) => void;
+}
+
+interface ServiceViewsProps extends ServiceHandlers {
   services: Service[];
   viewFormat: "table" | "horizontal" | "block";
   user: User | null;
   isFiltered: boolean;
   onResetFilters: () => void;
-  onViewDetails: (service: Service) => void;
-  onEdit: (service: Service) => void;
-  onDelete: (service: Service) => void;
+  /** Service montré dans l'aperçu voisin. */
+  selectedId?: string;
+  /** Clic sur une ligne : l'aperçu s'il est affiché, sinon la fiche. */
+  onOpen?: (service: Service) => void;
   onOpenCreate: () => void;
-}
-
-export function isTrackedService(service: Pick<Service, "trackStock">): boolean {
-  return Number(service.trackStock) === 1;
 }
 
 /** « 12 unités », ou `null` pour une prestation sans stock. */
@@ -49,8 +58,45 @@ export function getServiceStockLabel(service: Service): string | null {
   return isTrackedService(service) ? formatStockQuantity(Number(service.stockQuantity) || 0, service.unit) : null;
 }
 
-export function ServiceIcon({ service, size }: { service: Service; size?: "sm" | "md" }) {
-  return <EntityIcon size={size}>{isTrackedService(service) ? <Boxes /> : <Briefcase />}</EntityIcon>;
+/** Montre l'article dans la gestion de stock, où s'enregistrent les entrées et les sorties. */
+export const openInStock = (service: Service) => dispatchCommandNavigation(undefined, "stock", getStockItemName(service));
+
+/** Menu « … » d'un service. Chaque action part après la fermeture du menu, sinon la fenêtre ouverte perd le focus. */
+export function ServiceActionsMenu({ service, user, onViewDetails, onEdit, onDelete, look = "ghost" }: ServiceHandlers & { service: Service; user: User | null; look?: "ghost" | "outline" }) {
+  const canManage = Permissions.manageCatalog(user?.role);
+  const after = (action: () => void) => () => setTimeout(action, 0);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant={look} size={look === "ghost" ? "icon-sm" : "icon"} className={look === "ghost" ? "text-muted-foreground" : undefined}>
+          <MoreHorizontal />
+          <span className="sr-only">Actions du service {service.name}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuItem onClick={after(() => onViewDetails(service))}>
+          <Info /> Voir les détails
+        </DropdownMenuItem>
+        {isTrackedService(service) && (
+          <DropdownMenuItem onClick={after(() => openInStock(service))}>
+            <PackageSearch /> Ouvrir dans le stock
+          </DropdownMenuItem>
+        )}
+        {canManage && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={after(() => onEdit(service))}>
+              <Pencil /> Modifier
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onClick={after(() => onDelete(service))}>
+              <Trash2 /> Supprimer
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 export function ServiceViews({
@@ -59,61 +105,31 @@ export function ServiceViews({
   user,
   isFiltered,
   onResetFilters,
-  onViewDetails,
-  onEdit,
-  onDelete,
+  selectedId,
+  onOpen,
   onOpenCreate,
+  ...handlers
 }: ServiceViewsProps) {
-  const canManage = Permissions.manageCatalog(user?.role);
-
-  const actionsFor = (service: Service) => (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground cursor-pointer">
-          <MoreVertical className="w-4 h-4" />
-          <span className="sr-only">Actions du service {service.name}</span>
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56 bg-card border-border shadow-lg p-1.5 rounded-xl">
-        <DropdownMenuItem className="gap-2.5 cursor-pointer font-medium" onClick={() => setTimeout(() => onViewDetails(service), 0)}>
-          <Info className="w-4 h-4 text-primary" /> Voir les détails
-        </DropdownMenuItem>
-        {canManage && (
-          <>
-            <DropdownMenuSeparator className="my-1 bg-border/60" />
-            <DropdownMenuItem className="gap-2.5 cursor-pointer" onClick={() => setTimeout(() => onEdit(service), 0)}>
-              <Edit2 className="w-4 h-4 text-muted-foreground" /> Modifier
-            </DropdownMenuItem>
-            <DropdownMenuSeparator className="my-1 bg-border/60" />
-            <DropdownMenuItem
-              className="gap-2.5 cursor-pointer text-destructive focus:text-destructive"
-              onClick={() => setTimeout(() => onDelete(service), 0)}
-            >
-              <Trash2 className="w-4 h-4 text-destructive" /> Supprimer
-            </DropdownMenuItem>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
+  const open = onOpen ?? handlers.onViewDetails;
+  const actionsOf = (service: Service) => <ServiceActionsMenu service={service} user={user} {...handlers} />;
+  const listKey = services[0]?.id ?? "vide";
 
   if (services.length === 0) {
     return (
       <div className="flex-1 min-h-0 overflow-y-auto">
         <ListEmptyState
           icon={Briefcase}
+          illustration="outils"
           title="Aucun service"
           isFiltered={isFiltered}
           description="Le catalogue est vide. Enregistrez vos prestations et vos articles pour les choisir dans les devis et les factures."
           onReset={onResetFilters}
           createLabel="Nouveau service"
-          onCreate={canManage ? onOpenCreate : undefined}
+          onCreate={Permissions.manageCatalog(user?.role) ? onOpenCreate : undefined}
         />
       </div>
     );
   }
-
-  const listKey = services[0]?.id ?? "vide";
 
   if (viewFormat === "horizontal") {
     return (
@@ -125,13 +141,13 @@ export function ServiceViews({
               key={service.id}
               entityId={service.id}
               index={index}
-              icon={<ServiceIcon service={service} />}
+              icon={<ServiceIcon service={service} className="size-[42px]" />}
               title={service.name}
-              badge={<StatusBadge variant="neutral" label={service.category || "Non classé"} />}
-              subtitle={[stock && `En stock : ${stock}`, service.description].filter(Boolean).join(" · ") || "Aucune description"}
+              badge={isTrackedService(service) ? <StockLevelBadge item={service} /> : undefined}
+              subtitle={[categoryOf(service), stock && `${stock} en stock`, service.description].filter(Boolean).join(", ")}
               valueLabel="Prix unitaire HT"
               value={formatCurrency(service.unitPrice)}
-              actions={actionsFor(service)}
+              actions={actionsOf(service)}
             />
           );
         })}
@@ -149,15 +165,16 @@ export function ServiceViews({
               key={service.id}
               entityId={service.id}
               index={index}
-              icon={<ServiceIcon service={service} />}
-              actions={actionsFor(service)}
+              icon={<ServiceIcon service={service} className="size-[42px]" />}
+              badge={isTrackedService(service) ? <StockLevelBadge item={service} /> : undefined}
+              actions={actionsOf(service)}
               title={service.name}
               titleText={service.name}
               footerLabel="Prix unitaire HT"
               footerValue={formatCurrency(service.unitPrice)}
             >
-              <EntityCardLine icon={<Tag />} title={service.category || undefined}>{service.category || "Non classé"}</EntityCardLine>
-              <EntityCardLine icon={<Boxes />}>{stock ? `En stock : ${stock}` : "Sans suivi de stock"}</EntityCardLine>
+              <p className="truncate" title={categoryOf(service)}>{categoryOf(service)}</p>
+              <EntityCardLine icon={<Boxes />}>{stock ? `${stock} en stock` : "Sans suivi de stock"}</EntityCardLine>
               <EntityCardLine icon={<FileText />} title={service.description || undefined}>{service.description || "Aucune description"}</EntityCardLine>
             </EntityCard>
           );
@@ -167,35 +184,38 @@ export function ServiceViews({
   }
 
   return (
-    <DataTable>
+    <DataTable variant="list" aria-label="Services">
       <DataTableHead>
         <DataTableRow>
           <DataTableHeaderCell>Service</DataTableHeaderCell>
-          <DataTableHeaderCell>Catégorie</DataTableHeaderCell>
-          <DataTableHeaderCell className="hidden 2xl:table-cell">Description</DataTableHeaderCell>
-          <DataTableHeaderCell align="right">En stock</DataTableHeaderCell>
+          <DataTableHeaderCell className="@max-[539px]/tableau:hidden">Stock</DataTableHeaderCell>
           <DataTableHeaderCell align="right">Prix unitaire HT</DataTableHeaderCell>
-          <DataTableHeaderCell align="right" stickyEnd>Actions</DataTableHeaderCell>
+          <DataTableHeaderCell className="w-px @min-[940px]/liste:hidden"><span className="sr-only">Actions</span></DataTableHeaderCell>
         </DataTableRow>
       </DataTableHead>
-      <DataTableBody>
+      <DataTableBody onKeyDown={moveBetweenRows}>
         {services.map((service) => (
-          <DataTableRow key={service.id} data-entity-id={service.id}>
-            <DataTableCell className="w-full max-w-[240px]">
-              <div className="flex items-center gap-3 min-w-0">
-                <ServiceIcon service={service} size="sm" />
-                <span className="truncate font-medium text-foreground" title={service.name}>{service.name}</span>
-              </div>
+          <DataTableRow key={service.id} data-entity-id={service.id} selected={service.id === selectedId}>
+            <LeadCell
+              media={<ServiceIcon service={service} className="size-10" />}
+              title={service.name}
+              titleText={service.name}
+              subtitle={categoryOf(service)}
+              selected={service.id === selectedId}
+              onOpen={() => open(service)}
+            />
+            <DataTableCell className="py-2 whitespace-nowrap @max-[539px]/tableau:hidden">
+              {isTrackedService(service) ? (
+                <span className="flex items-center gap-2.5">
+                  <StockLevelBadge item={service} />
+                  <span className="text-muted-foreground tabular-nums">{getServiceStockLabel(service)}</span>
+                </span>
+              ) : (
+                <span className="font-normal text-muted-foreground">Prestation</span>
+              )}
             </DataTableCell>
-            <DataTableCell className="max-w-[190px]">
-              <StatusBadge variant="neutral" label={service.category || "Non classé"} className="max-w-full truncate" />
-            </DataTableCell>
-            <DataTableCell className="hidden 2xl:table-cell max-w-[280px] text-muted-foreground">
-              <span className="block truncate" title={service.description || undefined}>{service.description || "—"}</span>
-            </DataTableCell>
-            <DataTableCell className="text-right whitespace-nowrap tabular-nums">{getServiceStockLabel(service) ?? "—"}</DataTableCell>
-            <AmountCell amount={service.unitPrice} />
-            <ActionsCell>{actionsFor(service)}</ActionsCell>
+            <AmountCell data-end="">{formatNumberOnly(service.unitPrice)}</AmountCell>
+            <ActionsCell className="@min-[940px]/liste:hidden">{actionsOf(service)}</ActionsCell>
           </DataTableRow>
         ))}
       </DataTableBody>

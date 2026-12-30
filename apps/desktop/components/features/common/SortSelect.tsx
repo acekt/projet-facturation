@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUpDown, Calendar } from "lucide-react";
+import { ArrowDownWideNarrow } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -10,9 +10,8 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select";
 import { cn } from "@/lib/utils";
-import { FILTER_VALUE_CLASS } from "@/components/features/common/ListPanel";
+import { FILTER_VALUE_CLASS, TOOLBAR_SELECT_CLASS } from "@/components/features/common/ListPanel";
 import { compareText } from "@/lib/utils/text";
-import { useActivityYears } from "@/lib/hooks/useActivityYears";
 
 export type UniversalSortOption =
   | "recent"
@@ -81,19 +80,16 @@ export function SortSelect({
     <Select value={value} onValueChange={onValueChange}>
       <SelectTrigger
         aria-label="Trier la liste"
-        className={cn(
-          "w-[185px] h-10 rounded-xl text-xs font-medium bg-card border-border shrink-0",
-          className
-        )}
+        className={cn(TOOLBAR_SELECT_CLASS, "[&>svg]:hidden", className)}
       >
         <div className={FILTER_VALUE_CLASS}>
-          <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-          <SelectValue placeholder="Trier par..." />
+          <ArrowDownWideNarrow className="size-[18px] shrink-0 text-current" />
+          <SelectValue placeholder="Trier" />
         </div>
       </SelectTrigger>
-      <SelectContent className="bg-card border-border">
+      <SelectContent>
         {options.map((opt) => (
-          <SelectItem key={opt} value={opt} className="text-xs">
+          <SelectItem key={opt} value={opt}>
             {labels[opt]}
           </SelectItem>
         ))}
@@ -101,41 +97,3 @@ export function SortSelect({
     </Select>
   );
 }
-
-export interface YearSelectProps {
-  value: string;
-  onValueChange: (value: string) => void;
-  className?: string;
-}
-
-/** Filtre par année : les années viennent des documents de l'entreprise (aucune année écrite en dur). */
-export function YearSelect({ value, onValueChange, className }: YearSelectProps) {
-  const years = useActivityYears();
-  // Une année choisie qui n'a plus aucun document reste dans la liste, sinon le champ s'afficherait vide.
-  const options = value !== "all" && !years.includes(value) ? [value, ...years] : years;
-  return (
-    <Select value={value} onValueChange={onValueChange}>
-      <SelectTrigger
-        aria-label="Filtrer par année"
-        className={cn(
-          "w-[178px] h-10 rounded-xl bg-card border-border text-xs font-medium shrink-0",
-          className
-        )}
-      >
-        <div className={FILTER_VALUE_CLASS}>
-          <Calendar className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-          <SelectValue placeholder="Année" />
-        </div>
-      </SelectTrigger>
-      <SelectContent className="bg-card border-border">
-        <SelectItem value="all" className="text-xs">Toutes les années</SelectItem>
-        {options.map((year) => (
-          <SelectItem key={year} value={year} className="text-xs">
-            {`Année ${year}`}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
-

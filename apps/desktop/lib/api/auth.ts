@@ -108,7 +108,7 @@ export async function getSession(cookieValue?: string, secret?: string): Promise
     if (!session || typeof session.exp !== 'number' || session.exp < Date.now()) {
       return null;
     }
-    // Délai d'inactivité (Paramètres > Sécurité) : une session restée inactive trop longtemps n'est plus valide.
+    // Délai d'inactivité (Paramètres > Protection des données) : une session restée inactive trop longtemps n'est plus valide.
     if (isSessionIdle(sessionActivityKey(session))) {
       return null;
     }

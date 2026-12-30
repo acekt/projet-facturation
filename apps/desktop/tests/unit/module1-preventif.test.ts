@@ -281,7 +281,7 @@ describe('Module 1 Préventif — Indexation SQLite, Étanchéité Multi-Tenant,
       const delRes = await deleteClient(clientId);
       expect(delRes.success).toBe(false);
       expect(delRes.error).toContain('Impossible de supprimer ce client');
-      expect(delRes.error).toContain('1 facture(s) impayée(s)');
+      expect(delRes.error).toContain('1 facture impayée');
       expect(delRes.error).toContain('450');
 
       // Après règlement de la facture (PAID)

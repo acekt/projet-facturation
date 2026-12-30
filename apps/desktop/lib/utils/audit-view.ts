@@ -1,4 +1,4 @@
-/** Journal d'audit : taille de page et clé de cache, partagées par la page et le chargement initial (ADR-0106). */
+/** Journal d'audit : première page lue au démarrage et clé de cache, partagées avec le chargement initial (ADR-0106). */
 export const AUDIT_PAGE_SIZE = 9;
 
 export interface AuditView {
@@ -7,10 +7,12 @@ export interface AuditView {
   action?: string;
   entity?: string;
   order?: "desc" | "asc";
+  /** Lignes par page : autant qu'il en tient dans la fenêtre. */
+  size?: number;
 }
 
-export function auditCacheKey({ page, search = "", action = "ALL", entity = "ALL", order = "desc" }: AuditView): string {
-  return [page, AUDIT_PAGE_SIZE, search.trim(), action, entity, order].join("|");
+export function auditCacheKey({ page, search = "", action = "ALL", entity = "ALL", order = "desc", size = AUDIT_PAGE_SIZE }: AuditView): string {
+  return [page, size, search.trim(), action, entity, order].join("|");
 }
 
 /**

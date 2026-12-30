@@ -25,7 +25,7 @@ export function SegmentedControl<T extends string>({ label, options, value, onCh
     <div
       role="group"
       aria-label={label}
-      className={cn("flex flex-wrap items-center gap-1 bg-secondary/60 p-1 rounded-lg border border-border", className)}
+      className={cn("flex flex-wrap items-center gap-1 rounded-lg bg-neutre-soft p-1", className)}
     >
       {options.map((opt) => {
         const isActive = opt.value === value
@@ -36,18 +36,18 @@ export function SegmentedControl<T extends string>({ label, options, value, onCh
             aria-pressed={isActive}
             onClick={() => onChange(opt.value)}
             className={cn(
-              "relative text-xs h-7 px-3 rounded-md transition-colors cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              isActive ? "text-primary-foreground font-semibold" : "text-muted-foreground hover:text-foreground font-medium"
+              "relative h-9 cursor-pointer rounded-sm px-3 text-sm font-semibold whitespace-nowrap transition-colors select-none focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring",
+              isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground"
             )}
           >
             {isActive && (
               <motion.span
                 layoutId={indicatorId}
-                className="absolute inset-0 bg-primary rounded-md shadow-sm"
+                className="absolute inset-0 rounded-sm bg-segment shadow-[0_1px_2px_rgba(9,24,66,.14)]"
                 transition={{ type: "spring", stiffness: 450, damping: 35 }}
               />
             )}
-            <span className="relative z-10 flex items-center gap-1.5">{opt.label}</span>
+            <span className="relative z-10 flex items-center justify-center gap-1.5">{opt.label}</span>
           </button>
         )
       })}

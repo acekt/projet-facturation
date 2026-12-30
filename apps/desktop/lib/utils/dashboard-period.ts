@@ -74,6 +74,13 @@ export function resolveDashboardPeriod(
   };
 }
 
+/** Le mois en cours et les onze précédents. */
+export function trailingYearBounds(todayIso: string = getLocalTodayIso()): PeriodBounds {
+  const [year, month] = todayIso.split("-").map(Number);
+  const start = new Date(Date.UTC(year, month - 12, 1));
+  return { start: start.toISOString().slice(0, 10), end: todayIso };
+}
+
 /** Filtre SQL d'un intervalle sur `<colonne>`. Les bornes sont validées (AAAA-MM-JJ) : aucune saisie libre. */
 export function periodSql(column: string, bounds: PeriodBounds | null): string {
   if (!bounds) return "1=1";
@@ -102,7 +109,7 @@ export interface DashboardSeriesPoint {
   collected: number;
 }
 
-const MONTHS_SHORT = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"];
+const MONTHS_SHORT = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
 const dayLabel = (iso: string) =>
   new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
 
@@ -165,8 +172,16 @@ export function buildDashboardSeries(
   return points;
 }
 
-/** Montant abrégé des axes de graphique : 1 500 000 → « 1,5 M ». */
-export function formatCompactAmount(value: number): string {
-  if (Math.abs(value) < 1000) return String(value);
-  return new Intl.NumberFormat("fr-FR", { notation: "compact", compactDisplay: "short", maximumFractionDigits: 1 }).format(value);
+/** Retire les mois qui précèdent la première activité : une entreprise récente ne commence pas par une ligne de zéros. */
+export function fromFirstActivity<T extends Pick<DashboardSeriesPoint, "income" | "expense" | "revenue" | "collected">>(points: T[]): T[] {
+  const first = points.findIndex((p) => p.income !== 0 || p.expense !== 0 || p.revenue !== 0 || p.collected !== 0);
+  return first < 0 ? [] : points.slice(first);
 }
+
+/** Montant abrégé des axes de graphique : 1 500 000 → « 1,5 M ». */
+export function formatCompactAmount(value: number, decimals: number = 1): string {
+  if (Math.abs(value) < 1000) return String(value);
+  return new Intl.NumberFormat("fr-FR", { notation: "compact", compactDisplay: "short", maximumFractionDigits: decimals }).format(value);
+}
+
+export { amountAxis } from "@workspace/ui/lib/amount-axis";

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <!-- Sous 48 pixels : document plein, sans texte, sceau plus grand. Le détail de icon.svg y devenait illisible. -->
+  <rect width="32" height="32" rx="7" fill="#1a45cf"/>
+  <path d="M8 4h10.5L25 10.5V26a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6a2 2 0 0 1 1-2z" fill="#fff"/>
+  <path d="M18.5 4v4.5a2 2 0 0 0 2 2H25z" fill="#a9c0ff"/>
+  <path d="M11 13h6M11 18h4" stroke="#1a45cf" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="22.5" cy="22.5" r="7.5" fill="#0fae9e" stroke="#1a45cf" stroke-width="2"/>
+  <path d="M19.3 22.7l2.3 2.3 4.2-4.7" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

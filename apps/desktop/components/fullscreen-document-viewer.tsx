@@ -1,47 +1,30 @@
 "use client"
 
 /**
- * FullScreenDocumentViewer
- * ──────────────────────────────────────────────────────────────────────────
- * Expérience "Lecteur PDF" plein écran, posée sur <body> au même niveau (z-50) que les fenêtres du design system.
- * La dernière ouverte passe donc devant : à z-[100], « Envoyer au client » s'ouvrait derrière l'aperçu.
- *
- * Ce composant est AUTONOME pour l'export PDF :
- *  - Il lit #fsdv-print-container (clone caché en taille native 210×297mm)
- *  - Il construit le HTML complet via buildPrintHtml()
- *  - Il appelle window.electron.exportPDF() → moteur printToPDF natif Electron
- *  - Il affiche un état de chargement (isExporting) et des toasts de résultat
- *
- * Structure :
- *   ┌──────────────────────── Topbar (h-14) ─────────────────────────────────┐
- *   │ ← Fermer      Facture N° FAC-001/GAB/2026     [Imprimer] [↓ PDF]      │
- *   └────────────────────────────────────────────────────────────────────────┘
- *   ┌──────────────────── Zone de lecture (flex-1) ───────────────────────────┐
- *   │              ┌───────────────────┐                                      │
- *   │              │   <DocumentA4 />  │  ← Fit-to-Screen (ResizeObserver)   │
- *   │              └───────────────────┘                                      │
- *   └────────────────────────────────────────────────────────────────────────┘
+ * Document en plein écran, posé sur <body> au même niveau (z-50) que les fenêtres : la dernière ouverte passe devant.
+ * Le PDF et l'impression partent du clone caché `#fsdv-print-container`, à la taille réelle de la feuille : le zoom de
+ * l'aperçu ne les change jamais.
  */
 
 import * as React from "react"
 import { createPortal } from "react-dom"
 import { getErrorMessage } from "@/lib/utils/action-error"
-import { X, Printer, Download, FileText, Loader2, ZoomIn, ZoomOut, Send } from "lucide-react"
+import { ArrowLeft, Download, Loader2, Printer, Send, ZoomIn, ZoomOut } from "lucide-react"
 import { ShareDocumentModal } from "@/components/features/share/ShareDocumentModal"
 import { Button } from "@workspace/ui/components/button"
 import { DocumentA4 } from "@/components/document-a4"
 import { printElement, buildPrintHtml } from "@/lib/electron-print"
+import { useWindowControls } from "@/lib/hooks/useWindowControls"
 import { buildDocumentPdfFilename, type PdfDocumentType } from "@/lib/utils/document-pdf"
-import { displayDocumentNumber } from "@/lib/utils/document-number"
+import { documentTitle } from "@/lib/utils/document-number"
 import { toast } from "sonner"
 import type { DocumentA4Props } from "@/components/document-a4"
 
-// ── Constantes A4 à 96 dpi ─────────────────────────────────────────────────
+// A4 à 96 dpi, et la marge laissée autour de la feuille.
 const A4_W = 794
 const A4_H = 1118
-const MARGIN = 32 // px de marge visuelle autour de la feuille
+const MARGIN = 28
 
-// ── Types ──────────────────────────────────────────────────────────────────
 export interface FullScreenDocumentViewerProps extends DocumentA4Props {
   /** Appelé quand l'utilisateur ferme le viewer */
   onClose: () => void
@@ -54,7 +37,8 @@ export interface FullScreenDocumentViewerProps extends DocumentA4Props {
   defaultFilename?: string
 }
 
-// ── Composant ──────────────────────────────────────────────────────────────
+const zoomButton = "text-white hover:bg-white/16 hover:text-white"
+
 export function FullScreenDocumentViewer({
   onClose,
   title,
@@ -67,7 +51,12 @@ export function FullScreenDocumentViewer({
   const [isExporting, setIsExporting] = React.useState(false)
   const [shareModalOpen, setShareModalOpen] = React.useState(false)
 
+  const rootRef = React.useRef<HTMLDivElement>(null)
   const viewerRef = React.useRef<HTMLDivElement>(null)
+  // Bouton qui a ouvert l'aperçu : il reprend le curseur à la fermeture.
+  const openerRef = React.useRef<Element | null>(null)
+  if (openerRef.current === null) openerRef.current = document.activeElement
+  useWindowControls("light")
   const docNumber = (docProps.data as { number?: string } | null | undefined)?.number
 
   const docStatus = String((docProps.data as { status?: string } | null | undefined)?.status ?? "").toUpperCase()
@@ -82,6 +71,38 @@ export function FullScreenDocumentViewer({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose, shareModalOpen])
 
+  // ── Clavier : le curseur reste dans l'aperçu, puis retrouve sa place ─────
+  React.useEffect(() => {
+    if (shareModalOpen) return
+    const keepInside = (event: FocusEvent) => {
+      const target = event.target as Element
+      // Une fenêtre garde déjà le curseur chez elle : les deux se le renverraient sans fin.
+      if (rootRef.current?.contains(target) || target.closest('[role="dialog"], [role="alertdialog"]')) return
+      // Le menu qui a ouvert l'aperçu rend le curseur à son bouton en se fermant : c'est là qu'il faudra revenir.
+      if (!openerRef.current?.isConnected) openerRef.current = target
+      rootRef.current?.querySelector("button")?.focus()
+    }
+    document.addEventListener("focusin", keepInside)
+    return () => document.removeEventListener("focusin", keepInside)
+  }, [shareModalOpen])
+  React.useEffect(() => {
+    const root = rootRef.current
+    return () => {
+      const opener = openerRef.current
+      // `root` encore en place : React rejoue l'effet en développement, l'aperçu n'est pas fermé.
+      if (!root?.isConnected && opener instanceof HTMLElement && opener.isConnected) opener.focus()
+    }
+  }, [])
+
+  // Tabulation en boucle : passée derrière l'aperçu, elle ouvrait la bulle d'un bouton caché, qui retenait Échap.
+  const loopTab = (event: React.KeyboardEvent) => {
+    if (event.key !== "Tab") return
+    const stops = [...(rootRef.current?.querySelectorAll<HTMLElement>("header button:not(:disabled), [data-lecture]") ?? [])]
+    if (document.activeElement !== (event.shiftKey ? stops[0] : stops.at(-1))) return
+    event.preventDefault()
+    ;(event.shiftKey ? stops.at(-1) : stops[0])?.focus()
+  }
+
   // ── Fit-to-Screen : ResizeObserver sur la zone de lecture ───────────────
   React.useEffect(() => {
     const el = viewerRef.current
@@ -92,7 +113,7 @@ export function FullScreenDocumentViewer({
       const h = el!.clientHeight
       const scaleX = (w - MARGIN * 2) / A4_W
       const scaleY = h > 0 ? (h - MARGIN * 2) / A4_H : scaleX
-      setScale(Math.min(scaleX, scaleY, 1))
+      setScale(Math.max(0.1, Math.min(scaleX, scaleY, 1)))
     }
 
     recalc()
@@ -131,13 +152,13 @@ export function FullScreenDocumentViewer({
     }
 
     if (!window.electron?.exportPDF) {
-      toast.info("Export PDF natif non disponible — ouverture de l'impression navigateur.")
+      toast.info("L'export direct n'est possible que dans l'application. L'impression du navigateur s'ouvre.")
       window.print()
       return
     }
 
     setIsExporting(true)
-    const toastId = toast.loading('Génération du PDF en cours...')
+    const toastId = toast.loading('Génération du PDF…')
 
     try {
       const contentHtml = element.outerHTML
@@ -152,7 +173,7 @@ export function FullScreenDocumentViewer({
           toast.success('PDF enregistré', {
             id: toastId,
             description: result.filePath
-              ? `Fichier : ${result.filePath.split(/[\\/]/).pop()}`
+              ? `Fichier\u00a0: ${result.filePath.split(/[\\/]/).pop()}`
               : undefined,
             duration: 4000,
           })
@@ -177,162 +198,93 @@ export function FullScreenDocumentViewer({
 
   // ── Titre affiché dans la topbar ─────────────────────────────────────────
   const typeLabel = docProps.type === 'facture' ? 'Facture' : docProps.type === 'devis' ? 'Devis' : 'Avoir'
-  const displayTitle = title ?? `${typeLabel} N° ${displayDocumentNumber(docNumber)}`
+  const displayTitle = title ?? documentTitle(typeLabel, docNumber)
+
+  const isBusy = isPrinting || isExporting
 
   return createPortal(
     <div
+      ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-label={displayTitle}
-      className="fixed inset-0 z-50 w-screen h-screen bg-gray-200 flex flex-col"
+      onKeyDown={loopTab}
+      className="on-photo fixed inset-0 z-50 flex flex-col bg-[radial-gradient(75%_70%_at_50%_0%,#2f66ff_0%,#1546d6_46%,#0b2a8c_100%)]"
     >
-
-      {/* ── TOPBAR ─────────────────────────────────────────────────────── */}
-      <div className="h-14 flex-none flex items-center justify-between px-4 bg-white border-b border-gray-200 shadow-sm no-print">
-
-        {/* Gauche : Bouton Fermer */}
-        <Button
-          variant="ghost"
-          size="sm"
-          autoFocus
-          onClick={onClose}
-          className="gap-2 text-slate-600 hover:text-slate-900 hover:bg-gray-100"
-        >
-          <X className="w-4 h-4" />
-          <span className="hidden sm:inline">Fermer l'aperçu</span>
+      {/* La barre déplace la fenêtre, sauf sur ses boutons ; elle s'arrête avant ceux de Windows. */}
+      <header className="no-print flex shrink-0 items-center gap-2.5 py-3.5 pr-(--page-fenetre,var(--page)) pl-(--page) [-webkit-app-region:drag]">
+        <Button variant="glass" autoFocus onClick={onClose} title="Fermer l'aperçu (Échap)">
+          <ArrowLeft aria-hidden="true" />
+          <span className="max-lg:sr-only">Fermer l'aperçu</span>
         </Button>
+        <p className="min-w-0 flex-1 truncate px-1.5 text-base font-bold">{displayTitle}</p>
 
-        {/* Centre : Nom du document + Contrôles Zoom */}
-        <div className="flex items-center gap-6">
-          <div className="hidden md:flex items-center gap-2 text-sm font-semibold text-slate-700 select-none truncate max-w-[200px] lg:max-w-[400px]">
-            <FileText className="w-4 h-4 text-slate-400 shrink-0" />
-            <span className="truncate">{displayTitle}</span>
-          </div>
-
-          <div className="flex items-center rounded border border-slate-200 bg-slate-50 p-0.5">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="w-7 h-7 hover:bg-white text-slate-500 hover:text-slate-900"
-              aria-label="Réduire l'aperçu"
-              title="Réduire"
-              disabled={zoomLevel <= 0.5}
-              onClick={() => setZoomLevel(prev => Math.max(0.5, prev - 0.25))}
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 px-2 hover:bg-white text-xs font-medium text-slate-500 hover:text-slate-900"
-              onClick={() => setZoomLevel(1)}
-              title="Ajuster à l'écran"
-            >
-              {Math.round(zoomLevel * 100)}%
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="w-7 h-7 hover:bg-white text-slate-500 hover:text-slate-900"
-              aria-label="Agrandir l'aperçu"
-              title="Agrandir"
-              disabled={zoomLevel >= 3}
-              onClick={() => setZoomLevel(prev => Math.min(3, prev + 0.25))}
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </Button>
-          </div>
+        <div role="group" aria-label="Taille de l'aperçu" className="glass flex shrink-0 items-center rounded-lg p-1">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={zoomButton}
+            aria-label="Réduire l'aperçu"
+            title="Réduire"
+            disabled={zoomLevel <= 0.5}
+            onClick={() => setZoomLevel(prev => Math.max(0.5, prev - 0.25))}
+          >
+            <ZoomOut />
+          </Button>
+          <Button variant="ghost" size="sm" className={`${zoomButton} w-[62px] px-0 tabular-nums`} onClick={() => setZoomLevel(1)} title="Ajuster à l'écran">
+            {Math.round(zoomLevel * 100)}&nbsp;%
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={zoomButton}
+            aria-label="Agrandir l'aperçu"
+            title="Agrandir"
+            disabled={zoomLevel >= 3}
+            onClick={() => setZoomLevel(prev => Math.min(3, prev + 0.25))}
+          >
+            <ZoomIn />
+          </Button>
         </div>
 
-        {/* Droite : Actions */}
-        <div className="flex items-center gap-2">
-
-          {/* Bouton Partager : ni brouillon ni document annulé, comme dans le menu des listes */}
-          {canShare && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={isPrinting || isExporting}
-              onClick={() => setShareModalOpen(true)}
-              className="gap-2 border-slate-200 text-slate-700 hover:bg-gray-50"
-            >
-              <Send className="w-4 h-4 text-primary" />
-              <span className="hidden sm:inline">Envoyer au client</span>
-            </Button>
-          )}
-
-          {/* Bouton Imprimer */}
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={isPrinting || isExporting}
-            onClick={handlePrint}
-            className="gap-2 border-slate-200 text-slate-700 hover:bg-gray-50"
-          >
-            {isPrinting
-              ? <Loader2 className="w-4 h-4 animate-spin" />
-              : <Printer className="w-4 h-4" />
-            }
-            <span className="hidden sm:inline">
-              {isPrinting ? 'Impression…' : 'Imprimer'}
-            </span>
+        {/* Ni brouillon ni document annulé, comme dans le menu des listes. */}
+        {canShare && (
+          <Button variant="glass" disabled={isBusy} onClick={() => setShareModalOpen(true)} title="Envoyer au client">
+            <Send aria-hidden="true" />
+            <span className="max-lg:sr-only">Envoyer au client</span>
           </Button>
+        )}
+        <Button variant="glass" disabled={isBusy} onClick={handlePrint} title="Imprimer">
+          {isPrinting ? <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <Printer aria-hidden="true" />}
+          <span className="max-lg:sr-only">{isPrinting ? "Impression…" : "Imprimer"}</span>
+        </Button>
+        <Button variant="white" disabled={isBusy} onClick={handleExportPDF} title="Télécharger PDF">
+          {isExporting ? <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <Download aria-hidden="true" />}
+          <span className="max-md:sr-only">{isExporting ? "Génération…" : "Télécharger PDF"}</span>
+        </Button>
+      </header>
 
-          {/* Bouton Télécharger PDF */}
-          <Button
-            size="sm"
-            disabled={isExporting || isPrinting}
-            onClick={handleExportPDF}
-            className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground disabled:opacity-60"
-          >
-            {isExporting
-              ? <Loader2 className="w-4 h-4 animate-spin" />
-              : <Download className="w-4 h-4" />
-            }
-            <span className="hidden sm:inline">
-              {isExporting ? 'Génération…' : 'Télécharger PDF'}
-            </span>
-          </Button>
-
-        </div>
-      </div>
-
-      {/* ── ZONE DE LECTURE ─────────────────────────────── */}
       <div
         ref={viewerRef}
-        className="flex-1 overflow-auto relative p-8 flex flex-col items-center"
+        data-lecture=""
+        role="region"
+        aria-label="Feuille"
+        tabIndex={0}
+        className="relative min-h-0 flex-1 overflow-auto focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ring"
       >
-        {/* Conteneur layout qui prend la vraie taille après scale */}
+        {/* Prend la vraie place de la feuille mise à l'échelle, pour que le défilement tombe juste. */}
         <div
-          style={{
-            width: `${A4_W * scale * zoomLevel}px`,
-            minHeight: `${A4_H * scale * zoomLevel}px`,
-            height: 'auto',
-            flexShrink: 0,
-            position: 'relative',
-            paddingBottom: '48px',
-          }}
+          className="mx-auto"
+          style={{ width: `${A4_W * scale * zoomLevel}px`, minHeight: `${A4_H * scale * zoomLevel}px`, marginBlock: `${MARGIN / 4}px ${MARGIN}px` }}
         >
-          {/* Feuille A4 scalée — affichage visuel (multi-pages fluides) */}
           <div
-            style={{
-              transform: `scale(${scale * zoomLevel})`,
-              transformOrigin: 'top left',
-              width: `${A4_W}px`,
-              minWidth: `${A4_W}px`,
-              minHeight: `${A4_H}px`,
-              height: 'auto',
-            }}
+            className="overflow-hidden rounded-[3px] bg-white shadow-[0_2px_4px_rgba(3,10,40,.25),0_40px_70px_-20px_rgba(3,10,40,.8)]"
+            style={{ transform: `scale(${scale * zoomLevel})`, transformOrigin: "top left", width: `${A4_W}px`, minHeight: `${A4_H}px` }}
           >
             <DocumentA4 {...docProps} />
           </div>
         </div>
 
-        {/*
-          Clone caché en taille native 210×297mm (pas de scale).
-          C'est CE clone que printElement() et handleExportPDF() capturent —
-          il n'est jamais compressé par le viewer.
-        */}
         <div id="fsdv-print-container" className="hidden" aria-hidden="true">
           <DocumentA4 {...docProps} />
         </div>

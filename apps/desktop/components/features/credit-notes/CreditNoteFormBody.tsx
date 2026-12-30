@@ -1,26 +1,28 @@
 "use client"
 
 import * as React from "react"
-import { Plus, Trash2, AlertCircle, Info } from "lucide-react"
+import { ChevronDown, FileText, Info, Plus, TriangleAlert, X } from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
+import { IconBubble, InitialsAvatar } from "@workspace/ui/components/icon-tile"
 import { Input } from "@workspace/ui/components/input"
-import { Label } from "@workspace/ui/components/label"
 import { Textarea } from "@workspace/ui/components/textarea"
-import { Checkbox } from "@workspace/ui/components/checkbox"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select"
-import { cn, formatCurrency } from "@/lib/utils"
-import type { Invoice } from "@/lib/store"
+import { DetailsNote, DetailsSection, FactStrip } from "@/components/features/common/DetailsDialog"
 import { EditableSelect } from "@/components/features/common/EditableSelect"
+import { FieldRow } from "@/components/features/common/FieldRow"
 import { NumberField } from "@/components/features/common/NumberField"
+import { QuantityField } from "@/components/features/common/QuantityField"
+import { QuickChoices } from "@/components/features/common/QuickChoices"
+import { SearchPicker } from "@/components/features/common/SearchPicker"
+import { SwitchRow } from "@/components/features/common/SwitchRow"
+import { TaxesPopover } from "@/components/features/common/TaxesPopover"
+import type { Invoice } from "@/lib/store"
+import { cn, formatCurrency, formatNumberOnly, getLocalTodayIso } from "@/lib/utils"
 import type { OverpaymentChoice } from "@/lib/utils/credit-note-status"
-import { displayDocumentNumber } from "@/lib/utils/document-number"
-import { formatTaxRate } from "@/lib/utils/tax-rate"
+import { formatDayInWords } from "@/lib/utils/date-time"
+import { appliedTaxNames, type TaxFlags } from "@/lib/utils/document-draft"
+import { displayDocumentNumber, documentTitle } from "@/lib/utils/document-number"
+import { listInWords } from "@/lib/utils/french"
+import { matchesSearch } from "@/lib/utils/text"
 
 const DEFAULT_CREDIT_NOTE_REASONS = [
   "Erreur de facturation sur le prix",
@@ -39,11 +41,20 @@ export interface CreditLineDraft {
   serviceId?: string | null
 }
 
+/** Ce qui manque à une ligne commencée, ou `null`. Une ligne vide est ignorée à l'émission. */
+export function creditLineProblem(line: CreditLineDraft): string | null {
+  const hasDescription = Boolean(line.description.trim())
+  if (!hasDescription && !(line.unitPrice > 0)) return null
+  const missing = [!hasDescription && "la désignation", !(line.quantity > 0) && "la quantité", !(line.unitPrice > 0) && "le prix unitaire"]
+  const names = listInWords(missing.filter((name): name is string => Boolean(name)))
+  return names ? `Indiquez ${names}.` : null
+}
+
 interface CreditNoteFormBodyProps {
-  initialInvoice?: Invoice | null
+  /** Avoir ouvert depuis une facture : elle est affichée, sans pouvoir en changer. */
+  isInvoiceFixed: boolean
   activeInvoice: Invoice | null
   eligibleInvoices: Invoice[]
-  selectedInvoiceId: string
   onInvoiceSelect: (id: string) => void
   maxRefundableTtc: number
   /** Déjà payé et reste dû sur la facture, avoirs antérieurs déduits (ADR-0106). */
@@ -57,32 +68,19 @@ interface CreditNoteFormBodyProps {
   onUpdateLine: (index: number, patch: Partial<CreditLineDraft>) => void
   onAddLine: () => void
   onRemoveLine: (index: number) => void
-  onAdjustToRemaining?: () => void
+  onAdjustToRemaining: () => void
+  /** Absent si la facture n'a pas de détail (anciennes factures). */
   onRestoreOriginalLines?: () => void
-  computedTotals: {
-    subtotal: number
-    tpsAmount: number
-    cssAmount: number
-    tvaAmount: number
-    total: number
-  }
-  settings: {
-    tpsRate?: number
-    cssRate?: number
-    tvaRate?: number
-  }
-  applyCss?: boolean
-  onApplyCssChange?: (checked: boolean) => void
-  applyTps?: boolean
-  onApplyTpsChange?: (checked: boolean) => void
-  applyTva?: boolean
-  onApplyTvaChange?: (checked: boolean) => void
-  isExceedingCeiling: boolean
+  computedTotals: { netHT: number; taxBase: number; tpsAmount: number; cssAmount: number; tvaAmount: number; total: number }
+  rates: { tpsRate: number; cssRate: number; tvaRate: number }
+  taxes: TaxFlags
+  onTaxesChange: (taxes: TaxFlags) => void
   /** Remettre les articles en stock ; absent si la facture n'a aucun article suivi. */
-  restock?: boolean
+  restock: boolean
   onRestockChange?: (checked: boolean) => void
-  /** Lignes à compléter, signalées sous le champ concerné. */
-  invalidLineIds?: ReadonlySet<string>
+  /** Vrai après une émission refusée : le motif et les lignes à compléter sont signalés. */
+  showErrors: boolean
+  disabled: boolean
 }
 
 const OVERPAYMENT_CHOICES: readonly { value: OverpaymentChoice; label: string }[] = [
@@ -90,11 +88,17 @@ const OVERPAYMENT_CHOICES: readonly { value: OverpaymentChoice; label: string }[
   { value: "credit", label: "À garder en crédit" },
 ]
 
+const DEDUCTED_TEXT = "Cet avoir réduit ce que le client doit encore. Aucune somme ne sort de la caisse."
+
+const matchesInvoice = (invoice: Invoice, query: string) => matchesSearch(query, displayDocumentNumber(invoice.number), invoice.clientName)
+
+const LINE_GRID = "grid grid-cols-[minmax(0,1fr)_122px_118px_104px_36px] items-center gap-x-3"
+
+/** Contenu de la fenêtre « Nouvel avoir » : la facture, l'effet de l'avoir, son motif, ses lignes (ADR-0109). */
 export function CreditNoteFormBody({
-  initialInvoice,
+  isInvoiceFixed,
   activeInvoice,
   eligibleInvoices,
-  selectedInvoiceId,
   onInvoiceSelect,
   maxRefundableTtc,
   paidAmount,
@@ -110,307 +114,320 @@ export function CreditNoteFormBody({
   onAdjustToRemaining,
   onRestoreOriginalLines,
   computedTotals,
-  settings,
-  applyCss = true,
-  onApplyCssChange,
-  applyTps = false,
-  onApplyTpsChange,
-  applyTva = true,
-  onApplyTvaChange,
-  isExceedingCeiling,
-  restock = true,
+  rates,
+  taxes,
+  onTaxesChange,
+  restock,
   onRestockChange,
-  invalidLineIds,
+  showErrors,
+  disabled,
 }: CreditNoteFormBodyProps) {
-  const overpayment = Math.max(0, computedTotals.total - remainingBeforeCredit)
+  // Au-delà du maximum, l'avoir n'est pas émis : la somme annoncée reste celle qui est possible.
+  const overpayment = Math.max(0, Math.min(computedTotals.total, maxRefundableTtc) - remainingBeforeCredit)
+  const taxNames = appliedTaxNames(taxes)
   return (
-    <div className="space-y-4 py-1">
-      {!initialInvoice ? (
-        <div className="space-y-2">
-          <Label htmlFor="cn-invoice" className="text-muted-foreground">Facture concernée <span className="text-destructive">*</span></Label>
-          <Select value={selectedInvoiceId} onValueChange={onInvoiceSelect}>
-            <SelectTrigger id="cn-invoice" className="bg-secondary/50 border-border truncate max-w-full">
-              <SelectValue placeholder="Sélectionner une facture..." />
-            </SelectTrigger>
-            <SelectContent className="bg-card border-border max-w-[90vw] sm:max-w-[650px]">
-              {eligibleInvoices.map((inv) => (
-                <SelectItem key={inv.id} value={inv.id} className="truncate">
-                  {displayDocumentNumber(inv.number)} — {inv.clientName} ({formatCurrency(inv.total)})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {eligibleInvoices.length === 0 && (
-            <p className="text-xs text-muted-foreground">
-              Aucune facture ne peut recevoir d&apos;avoir : seules les factures émises, non annulées et pas encore entièrement créditées sont proposées.
-            </p>
-          )}
-        </div>
-      ) : (
-        <div className="p-3 rounded-lg bg-secondary/50 border border-border flex items-center justify-between gap-2 text-sm">
-          <div className="truncate min-w-0">
-            <span className="font-mono font-semibold text-foreground">{displayDocumentNumber(initialInvoice.number)}</span>
-            <span className="text-muted-foreground ml-2 truncate">• {initialInvoice.clientName}</span>
-          </div>
-          <span className="font-semibold tabular-nums shrink-0">{formatCurrency(initialInvoice.total)}</span>
-        </div>
-      )}
+    <>
+      <CreditedInvoice isFixed={isInvoiceFixed} invoice={activeInvoice} choices={eligibleInvoices} onSelect={onInvoiceSelect} disabled={disabled} />
 
       {activeInvoice && (
-        <div className="space-y-2.5">
-          <dl className="grid grid-cols-3 gap-3 text-xs px-3 py-2.5 rounded-lg bg-secondary/60 border border-border">
-            <div>
-              <dt className="text-muted-foreground">Déjà payé</dt>
-              <dd className="font-semibold tabular-nums">{formatCurrency(paidAmount)}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Reste à payer</dt>
-              <dd className="font-semibold tabular-nums">{formatCurrency(remainingBeforeCredit)}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Avoir possible jusqu&apos;à</dt>
-              <dd className="font-semibold tabular-nums">{formatCurrency(maxRefundableTtc)}</dd>
-            </div>
-          </dl>
+        <>
+          <FactStrip
+            facts={[
+              { label: "Déjà payé", value: formatCurrency(paidAmount) },
+              { label: "Reste à payer", value: formatCurrency(remainingBeforeCredit) },
+              { label: "Avoir possible jusqu'à", value: formatCurrency(maxRefundableTtc) },
+            ]}
+          />
 
-          {overpayment === 0 ? (
-            <p className="p-3 rounded-lg bg-primary/5 border border-primary/20 text-xs flex items-start gap-2.5">
-              <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-              <span>Cet avoir réduit ce que le client doit encore. Aucune somme ne sort de la caisse.</span>
-            </p>
+          {maxRefundableTtc <= remainingBeforeCredit ? (
+            <DetailsNote icon={Info}>{DEDUCTED_TEXT}</DetailsNote>
           ) : (
-            <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs space-y-2.5">
-              <p className="flex items-start gap-2.5 text-amber-900 dark:text-amber-200">
-                <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                <span>
-                  Le client aura payé <strong className="tabular-nums">{formatCurrency(overpayment)}</strong> en trop. Que voulez-vous en faire ?
-                </span>
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="group" aria-label="Que faire du trop-perçu">
-                {OVERPAYMENT_CHOICES.map((choice) => (
-                  <button
-                    key={choice.value}
-                    type="button"
-                    aria-pressed={overpaymentChoice === choice.value}
-                    onClick={() => onOverpaymentChoiceChange(choice.value)}
-                    className={cn(
-                      "rounded-md border px-3 py-2 text-xs font-medium cursor-pointer transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                      overpaymentChoice === choice.value ? "bg-primary text-primary-foreground border-primary" : "bg-card text-foreground border-border hover:bg-secondary"
-                    )}
-                  >
-                    {choice.label}
-                  </button>
-                ))}
-              </div>
-              <p className="text-muted-foreground">
-                L&apos;argent n&apos;est rendu qu&apos;au moment où un administrateur choisit « Rembourser le client » dans la liste des avoirs.
+            // Même hauteur avec ou sans trop-perçu : les lignes ne se déplacent pas pendant qu'on tape un montant.
+            <div className="space-y-3 rounded-2xl border border-border p-4">
+              {overpayment === 0 ? (
+                <DetailsNote icon={Info}>{DEDUCTED_TEXT}</DetailsNote>
+              ) : (
+                <DetailsNote icon={TriangleAlert} tone="ambre">
+                  Le client aura payé <strong className="tabular-nums">{formatCurrency(overpayment)}</strong> en trop. Que voulez-vous en faire&nbsp;?
+                </DetailsNote>
+              )}
+              <QuickChoices
+                label="Que faire du trop-perçu"
+                options={OVERPAYMENT_CHOICES}
+                value={overpaymentChoice}
+                onChange={onOverpaymentChoiceChange}
+                disabled={disabled || overpayment === 0}
+              />
+              <p className="text-sm text-pretty text-muted-foreground">
+                {overpaymentChoice === "credit"
+                  ? "Cette somme reste au crédit du client. Un administrateur peut encore la lui rembourser depuis la liste des avoirs."
+                  : "L'argent n'est rendu qu'au moment où un administrateur choisit «\u00a0Rembourser le client\u00a0» dans la liste des avoirs."}
               </p>
             </div>
           )}
-        </div>
-      )}
 
-      {activeInvoice && (<>
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <Label htmlFor="cn-reason" className="text-muted-foreground">Motif de l&apos;avoir <span className="text-destructive">*</span></Label>
-          <span className="text-[11px] text-muted-foreground">Choisir un motif ou l&apos;écrire</span>
-        </div>
-        <EditableSelect
-          aria-label="Motifs enregistrés"
-          groupKey="credit_note_reason"
-          value={reason}
-          onChange={onReasonChange}
-          defaultOptions={DEFAULT_CREDIT_NOTE_REASONS}
-          placeholder="Choisir un motif enregistré"
-          addPlaceholder="Nouveau motif d'avoir..."
-        />
-        <Textarea
-          id="cn-reason"
-          value={reason}
-          onChange={(e) => onReasonChange(e.target.value)}
-          placeholder="Préciser le motif : il figure sur l'avoir remis au client"
-          rows={2}
-          maxLength={1000}
-          className="bg-secondary/50 border-border"
-        />
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-medium">Lignes de l&apos;avoir (montants HT)</h3>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {onAdjustToRemaining && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onAdjustToRemaining}
-                className="h-7 text-xs gap-1 text-primary hover:text-primary cursor-pointer"
-                title="Remplace les lignes par une seule, du montant encore possible"
-              >
-                Tout créditer
-              </Button>
+          <FieldRow
+            id="cn-reason"
+            label="Motif"
+            required
+            hint="Il figure sur l'avoir remis au client."
+            error={showErrors && !reason.trim() ? "Indiquez le motif de l'avoir." : null}
+            action={
+              <EditableSelect
+                groupKey="credit_note_reason"
+                value={reason}
+                onChange={onReasonChange}
+                defaultOptions={DEFAULT_CREDIT_NOTE_REASONS}
+                addPlaceholder="Nouveau motif"
+                trigger={
+                  <Button type="button" variant="link" size="sm" disabled={disabled} className="h-auto px-0 has-[>svg]:px-0">
+                    Motifs enregistrés <ChevronDown />
+                  </Button>
+                }
+              />
+            }
+          >
+            {(aria) => (
+              <Textarea {...aria} value={reason} onChange={(e) => onReasonChange(e.target.value)} rows={2} maxLength={1000} className="max-h-36 min-h-[68px]" disabled={disabled} />
             )}
-            {onRestoreOriginalLines && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={onRestoreOriginalLines}
-                className="h-7 text-xs gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
-                title="Reprend les lignes de la facture"
-              >
-                Lignes de la facture
-              </Button>
-            )}
-            <Button type="button" variant="outline" size="sm" onClick={onAddLine} className="h-7 text-xs gap-1">
-              <Plus className="w-3.5 h-3.5" /> Ajouter une ligne
-            </Button>
-          </div>
-        </div>
+          </FieldRow>
 
-        <div className="grid grid-cols-12 gap-2 px-2 text-[11px] text-muted-foreground" aria-hidden="true">
-          <span className="col-span-6">Désignation</span>
-          <span className="col-span-2 text-right">Quantité</span>
-          <span className="col-span-3 text-right">Prix unitaire HT</span>
-        </div>
-        <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-          {lines.map((line, index) => (
-            <div key={line.id} className="grid grid-cols-12 gap-2 items-center bg-secondary/30 p-2 rounded-lg border border-border">
-              <div className="col-span-6">
-                <Input
-                  aria-label={`Désignation, ligne ${index + 1}`}
-                  aria-invalid={invalidLineIds?.has(line.id) && !line.description.trim() ? true : undefined}
-                  value={line.description}
-                  onChange={(e) => onUpdateLine(index, { description: e.target.value })}
-                  placeholder="Désignation"
-                  className="h-8 text-xs bg-card"
-                />
-              </div>
-              <div className="col-span-2">
-                <NumberField
-                  decimals
-                  aria-label={`Quantité, ligne ${index + 1}`}
-                  aria-invalid={invalidLineIds?.has(line.id) && !(line.quantity > 0) ? true : undefined}
-                  value={line.quantity}
-                  onValueChange={(quantity) => onUpdateLine(index, { quantity })}
-                  className="h-8 text-xs bg-card tabular-nums text-right"
-                />
-              </div>
-              <div className="col-span-3">
-                <NumberField
-                  aria-label={`Prix unitaire HT, ligne ${index + 1}`}
-                  aria-invalid={invalidLineIds?.has(line.id) && !(line.unitPrice > 0) ? true : undefined}
-                  value={line.unitPrice}
-                  onValueChange={(unitPrice) => onUpdateLine(index, { unitPrice })}
-                  className="h-8 text-xs bg-card tabular-nums text-right"
-                />
-              </div>
-              <div className="col-span-1 flex justify-end">
+          <DetailsSection
+            title="Lignes de l'avoir"
+            action={
+              <div className="flex flex-wrap justify-end gap-x-5 gap-y-1">
                 <Button
                   type="button"
-                  variant="ghost"
-                  size="icon"
-                  disabled={lines.length <= 1}
-                  onClick={() => onRemoveLine(index)}
-                  aria-label={`Supprimer la ligne ${index + 1}`}
-                  title="Supprimer la ligne"
-                  className="h-7 w-7 text-muted-foreground hover:text-destructive cursor-pointer"
+                  variant="link"
+                  size="sm"
+                  onClick={onAdjustToRemaining}
+                  disabled={disabled}
+                  title="Remplace les lignes par une seule, du montant encore possible"
+                  className="h-auto px-0"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  Tout créditer
                 </Button>
+                {onRestoreOriginalLines && (
+                  <Button type="button" variant="link" size="sm" onClick={onRestoreOriginalLines} disabled={disabled} title="Remet les lignes de la facture" className="h-auto px-0">
+                    Lignes de la facture
+                  </Button>
+                )}
               </div>
+            }
+          >
+            <div aria-hidden="true" className={cn(LINE_GRID, "border-b border-border pb-2 text-xs font-semibold text-muted-foreground")}>
+              <span>Désignation</span>
+              <span>Quantité</span>
+              <span className="pr-3.5 text-right">Prix unitaire</span>
+              <span className="text-right">Montant HT</span>
             </div>
-          ))}
-        </div>
-      </div>
+            <ol className="divide-y divide-border">
+              {lines.map((line, index) => (
+                <CreditLine
+                  key={line.id}
+                  line={line}
+                  number={index + 1}
+                  problem={showErrors ? creditLineProblem(line) : null}
+                  onUpdate={(patch) => onUpdateLine(index, patch)}
+                  onRemove={lines.length > 1 ? () => onRemoveLine(index) : undefined}
+                  disabled={disabled}
+                />
+              ))}
+            </ol>
+            <Button type="button" variant="soft" onClick={onAddLine} disabled={disabled} className="mt-3">
+              <Plus /> Ajouter une ligne
+            </Button>
+          </DetailsSection>
 
-      {onRestockChange && (
-        <label className="flex items-start gap-2.5 rounded-lg border border-border p-3 text-sm cursor-pointer">
-          <Checkbox checked={restock} onCheckedChange={(v) => onRestockChange(v === true)} className="mt-0.5" />
-          <span>
-            Remettre les articles en stock
-            <span className="block text-xs text-muted-foreground">
-              Décochez pour une remise ou une erreur de prix : le client garde la marchandise.
-            </span>
-          </span>
-        </label>
-      )}
-
-      <div className="p-3 rounded-xl bg-secondary/40 border border-border space-y-2 text-sm">
-        <div className="flex justify-between text-xs text-muted-foreground">
-          <span>Sous-total HT</span>
-          <span className="tabular-nums font-medium text-foreground">{formatCurrency(computedTotals.subtotal)}</span>
-        </div>
-
-        <div className={`flex justify-between items-center text-xs ${!applyCss ? "opacity-60" : ""}`}>
-          <label className="flex items-center gap-2 cursor-pointer select-none text-muted-foreground hover:text-foreground">
-            <Checkbox
-              checked={applyCss}
-              onCheckedChange={(v) => onApplyCssChange?.(Boolean(v))}
-              disabled={!onApplyCssChange}
-              className="h-3.5 w-3.5"
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 border-t border-border pt-4">
+            <TaxesPopover
+              idPrefix="cn"
+              title="Taxes de cet avoir"
+              hint="Celles de la facture d'origine, aux mêmes taux."
+              totals={computedTotals}
+              rates={rates}
+              taxes={taxes}
+              onTaxesChange={onTaxesChange}
+              disabled={disabled}
             />
-            <span>CSS ({formatTaxRate(settings.cssRate || 1)})</span>
-          </label>
-          <span className="tabular-nums text-foreground">{applyCss ? formatCurrency(computedTotals.cssAmount) : "0 FCFA"}</span>
-        </div>
-
-        <div className={`flex justify-between items-center text-xs ${!applyTps ? "opacity-60" : ""}`}>
-          <label className="flex items-center gap-2 cursor-pointer select-none text-muted-foreground hover:text-foreground">
-            <Checkbox
-              checked={applyTps}
-              onCheckedChange={(v) => onApplyTpsChange?.(Boolean(v))}
-              disabled={!onApplyTpsChange}
-              className="h-3.5 w-3.5"
-            />
-            <span>TPS ({formatTaxRate(settings.tpsRate || 9.5)})</span>
-          </label>
-          <span className="tabular-nums text-foreground">{applyTps ? formatCurrency(computedTotals.tpsAmount) : "0 FCFA"}</span>
-        </div>
-
-        <div className={`flex justify-between items-center text-xs ${!applyTva ? "opacity-60" : ""}`}>
-          <label className="flex items-center gap-2 cursor-pointer select-none text-muted-foreground hover:text-foreground">
-            <Checkbox
-              checked={applyTva}
-              onCheckedChange={(v) => onApplyTvaChange?.(Boolean(v))}
-              disabled={!onApplyTvaChange}
-              className="h-3.5 w-3.5"
-            />
-            <span>TVA ({formatTaxRate(settings.tvaRate || 18)})</span>
-          </label>
-          <span className="tabular-nums text-foreground">
-            {applyTva ? formatCurrency(computedTotals.tvaAmount) : "0 FCFA"}
-          </span>
-        </div>
-
-        <div className="flex justify-between font-bold text-foreground pt-1.5 border-t border-border/60">
-          <span>Total TTC de l&apos;avoir</span>
-          <span className="tabular-nums text-primary">{formatCurrency(computedTotals.total)}</span>
-        </div>
-        {isExceedingCeiling && (
-          <div className="flex items-center justify-between gap-2 text-xs text-destructive pt-1.5 border-t border-destructive/20">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              <span>L&apos;avoir ne peut pas dépasser {formatCurrency(maxRefundableTtc)}.</span>
-            </div>
-            {onAdjustToRemaining && (
-              <Button
-                type="button"
-                size="sm"
-                variant="destructive"
-                onClick={onAdjustToRemaining}
-                className="h-6 text-[11px] px-2.5 shrink-0 cursor-pointer shadow-xs"
-              >
-                Ramener au maximum
-              </Button>
-            )}
+            <dl className="w-full max-w-[330px] min-w-[260px] flex-1 space-y-1 text-sm">
+              <TotalLine label="Total hors taxes" amount={computedTotals.netHT} />
+              <TotalLine label={taxNames || "Aucune taxe"} amount={computedTotals.cssAmount + computedTotals.tpsAmount + computedTotals.tvaAmount} />
+            </dl>
           </div>
-        )}
-      </div>
-      </>)}
+
+          {onRestockChange && (
+            <div className="rounded-2xl border border-border bg-surface-sunken p-4">
+              <SwitchRow
+                id="cn-restock"
+                label="Remettre les articles en stock"
+                hint="À désactiver pour une remise ou une erreur de prix&nbsp;: le client garde la marchandise."
+                checked={restock}
+                onCheckedChange={onRestockChange}
+                disabled={disabled}
+              />
+            </div>
+          )}
+        </>
+      )}
+    </>
+  )
+}
+
+function TotalLine({ label, amount }: { label: string; amount: number }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 text-muted-foreground">
+      <dt>{label}</dt>
+      <dd className="font-semibold whitespace-nowrap text-foreground tabular-nums">{formatNumberOnly(amount)}</dd>
     </div>
   )
 }
 
+/** Facture concernée : une carte. Quand elle est à choisir, la carte ouvre la recherche. */
+function CreditedInvoice({
+  isFixed,
+  invoice,
+  choices,
+  onSelect,
+  disabled,
+}: {
+  isFixed: boolean
+  invoice: Invoice | null
+  choices: Invoice[]
+  onSelect: (id: string) => void
+  disabled: boolean
+}) {
+  const today = getLocalTodayIso()
+  const issued = (inv: Invoice) => `${documentTitle("Facture", inv.number)} du ${formatDayInWords(inv.date, today, "long")}`
+  if (invoice && isFixed) {
+    return (
+      <div className="flex items-center gap-3.5 rounded-2xl border border-border p-3.5">
+        <InitialsAvatar name={invoice.clientName} className="size-11" />
+        <InvoiceSummary title={invoice.clientName} hint={issued(invoice)} />
+        <span className="shrink-0 text-base font-bold tabular-nums">{formatCurrency(invoice.total)}</span>
+      </div>
+    )
+  }
+  return (
+    <SearchPicker
+      modal
+      label="Rechercher une facture"
+      items={choices}
+      keyOf={(inv) => inv.id}
+      matches={matchesInvoice}
+      onSelect={(inv) => onSelect(inv.id)}
+      empty={(query) =>
+        query
+          ? `Aucune facture trouvée pour «\u00a0${query}\u00a0».`
+          : "Aucune facture ne peut recevoir d'avoir\u00a0: seules les factures émises, non annulées et pas encore entièrement créditées sont proposées."
+      }
+      renderItem={(inv) => (
+        <>
+          <InitialsAvatar name={inv.clientName} className="size-9 rounded-[10px]" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-semibold">{inv.clientName}</span>
+            <span className="block truncate text-xs text-muted-foreground">{issued(inv)}</span>
+          </span>
+          <span className="shrink-0 font-semibold tabular-nums">{formatCurrency(inv.total)}</span>
+        </>
+      )}
+      trigger={
+        <button
+          type="button"
+          id="cn-invoice"
+          disabled={disabled}
+          className={cn(
+            "group flex min-h-[72px] w-full items-center gap-3.5 rounded-2xl border p-3.5 text-left transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring enabled:cursor-pointer enabled:hover:border-primary enabled:hover:bg-surface-hover",
+            invoice ? "border-border" : "border-dashed border-input"
+          )}
+        >
+          {invoice ? <InitialsAvatar name={invoice.clientName} className="size-11" /> : <IconBubble icon={FileText} className="size-11" />}
+          <InvoiceSummary
+            title={invoice ? invoice.clientName : "Choisir la facture concernée"}
+            hint={invoice ? issued(invoice) : "Par numéro ou par nom de client"}
+            action={invoice ? "Changer de facture" : undefined}
+          />
+          {invoice && <span className="shrink-0 text-base font-bold tabular-nums">{formatCurrency(invoice.total)}</span>}
+          <ChevronDown aria-hidden="true" className="size-[18px] shrink-0 text-muted-foreground" />
+        </button>
+      }
+    />
+  )
+}
+
+function InvoiceSummary({ title, hint, action }: { title: string; hint: string; action?: string }) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="block truncate text-base font-bold tracking-[-0.01em]">{title}</span>
+      <span className="flex min-w-0 gap-2.5 text-sm">
+        {action && <span className="shrink-0 font-semibold text-primary underline-offset-4 group-hover:underline">{action}</span>}
+        <span className="min-w-0 truncate text-muted-foreground">{hint}</span>
+      </span>
+    </span>
+  )
+}
+
+function CreditLine({
+  line,
+  number,
+  problem,
+  onUpdate,
+  onRemove,
+  disabled,
+}: {
+  line: CreditLineDraft
+  number: number
+  problem: string | null
+  onUpdate: (patch: Partial<CreditLineDraft>) => void
+  /** Absent pour la dernière ligne : un avoir en garde toujours une. */
+  onRemove?: () => void
+  disabled: boolean
+}) {
+  const problemId = `cn-line-${line.id}-error`
+  const invalid = (isMissing: boolean) => (problem && isMissing ? { "aria-invalid": true as const, "aria-describedby": problemId } : {})
+  return (
+    <li className="py-2.5">
+      <div className={LINE_GRID}>
+        <Input
+          aria-label={`Désignation, ligne ${number}`}
+          value={line.description}
+          onChange={(e) => onUpdate({ description: e.target.value })}
+          placeholder="Désignation"
+          title={line.description}
+          maxLength={1000}
+          autoComplete="off"
+          disabled={disabled}
+          {...invalid(!line.description.trim())}
+        />
+        <QuantityField line={number} value={line.quantity} decimals disabled={disabled} onChange={(quantity) => onUpdate({ quantity })} {...invalid(!(line.quantity > 0))} />
+        <NumberField
+          aria-label={`Prix unitaire HT, ligne ${number}`}
+          value={line.unitPrice}
+          onValueChange={(unitPrice) => onUpdate({ unitPrice })}
+          className="text-right tabular-nums"
+          disabled={disabled}
+          {...invalid(!(line.unitPrice > 0))}
+        />
+        <span className="text-right font-bold whitespace-nowrap tabular-nums">{formatNumberOnly(Math.round(line.quantity * line.unitPrice))}</span>
+        {onRemove && !disabled && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={onRemove}
+            aria-label={`Supprimer la ligne ${number}`}
+            title="Supprimer la ligne"
+            className="text-muted-foreground hover:bg-corail-soft hover:text-corail-ink"
+          >
+            <X />
+          </Button>
+        )}
+      </div>
+      {problem && (
+        <p id={problemId} role="alert" className="pt-1.5 text-sm font-medium text-destructive">
+          {problem}
+        </p>
+      )}
+    </li>
+  )
+}

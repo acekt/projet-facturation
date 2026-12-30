@@ -15,7 +15,7 @@ export function ClientDeleteDialog({ client, onOpenChange, onConfirm }: ClientDe
     <ConfirmDialog
       open={client !== null}
       onOpenChange={onOpenChange}
-      title={`Supprimer le client ${client ? `« ${client.name} »` : ""} ?`}
+      title={`Supprimer le client ${client ? `«\u00a0${client.name}\u00a0»` : ""}\u00a0?`}
       description="Ses factures, devis et avoirs sont conservés. Il ne pourra plus être choisi dans un nouveau document."
       confirmLabel="Supprimer"
       pendingLabel="Suppression…"

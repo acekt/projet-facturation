@@ -5,6 +5,14 @@ const LOGO_TYPES = ["image/png", "image/jpeg", "image/svg+xml"];
 export const LOGO_ACCEPT = LOGO_TYPES.join(",");
 export const LOGO_HINT = "PNG, JPG ou SVG, 1,5 Mo au maximum";
 
+/** Un fichier abîmé portait la bonne extension : il était accepté, puis les factures s'imprimaient avec un logo vide. */
+async function isReadableImage(dataUrl: string): Promise<boolean> {
+  const image = new Image();
+  if (typeof image.decode !== "function") return true;
+  image.src = dataUrl;
+  return image.decode().then(() => true, () => false);
+}
+
 export type LogoFileResult = { ok: true; dataUrl: string } | { ok: false; error: string };
 
 /**
@@ -16,7 +24,10 @@ export function readLogoFile(file: File): Promise<LogoFileResult> {
   if (file.size > MAX_LOGO_BYTES) return Promise.resolve({ ok: false, error: `Ce fichier est trop lourd : ${LOGO_HINT}.` });
   return new Promise((resolve) => {
     const reader = new FileReader();
-    reader.onload = () => resolve({ ok: true, dataUrl: String(reader.result) });
+    reader.onload = async () => {
+      const dataUrl = String(reader.result);
+      resolve((await isReadableImage(dataUrl)) ? { ok: true, dataUrl } : { ok: false, error: "Cette image est illisible. Choisissez un autre fichier." });
+    };
     reader.onerror = () => resolve({ ok: false, error: "Ce fichier n'a pas pu être lu." });
     reader.readAsDataURL(file);
   });

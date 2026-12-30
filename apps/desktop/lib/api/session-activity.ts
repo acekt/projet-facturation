@@ -1,5 +1,5 @@
 /**
- * Délai d'inactivité de session (Paramètres > Sécurité, `settings.sessionTimeout`, en minutes ; 0 = jamais).
+ * Délai d'inactivité de session (Paramètres > Protection des données, `settings.sessionTimeout`, en minutes ; 0 = jamais).
  * Lot 1 de la mission 09 (C1) : le réglage était enregistré mais appliqué nulle part.
  *
  * - Ce module ne dépend PAS de la base : il est utilisé par `getSession`, donc aussi par `proxy.ts`.

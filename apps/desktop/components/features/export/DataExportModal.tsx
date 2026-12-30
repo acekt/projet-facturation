@@ -1,15 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { Download, FileSpreadsheet, FileText } from "lucide-react";
+import { BookOpen, Download, FilePenLine, FileSpreadsheet, FileText, Package, ReceiptText, ScrollText, Undo2, Users, Wrench, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@workspace/ui/components/dialog";
+import { Dialog, DialogContent } from "@workspace/ui/components/dialog";
 import { DatePicker } from "@workspace/ui/components/date-picker";
 import { Button } from "@workspace/ui/components/button";
+import { IconBubble, IconTile } from "@workspace/ui/components/icon-tile";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@workspace/ui/components/select";
 import { getAuditLogs } from "@/app/actions/audit.actions";
 import { getLedgerEntriesAction } from "@/app/actions/ledger.actions";
 import { getStockCatalog } from "@/app/actions/stock.actions";
+import { DialogHead, dialogFootClassName } from "@/components/features/common/DetailsDialog";
 import { FieldRow } from "@/components/features/common/FieldRow";
 import { useActivityYears } from "@/lib/hooks/useActivityYears";
 import { Permissions } from "@/lib/permissions";
@@ -54,15 +56,21 @@ function normalizeScope(scope?: ExportScope): DatasetScope {
   return scope;
 }
 
-const SCOPES: ReadonlyArray<{ value: DatasetScope; label: string }> = [
-  { value: "invoices", label: "Factures" },
-  { value: "quotes", label: "Devis" },
-  { value: "credit-notes", label: "Avoirs" },
-  { value: "clients", label: "Clients" },
-  { value: "services", label: "Services" },
-  { value: "stock", label: "Stock" },
-  { value: "ledger", label: "Livre des comptes" },
-  { value: "audit", label: "Journal d'audit" },
+/** Les icônes du menu latéral. */
+const SCOPES: ReadonlyArray<{ value: DatasetScope; label: string; icon: LucideIcon }> = [
+  { value: "invoices", label: "Factures", icon: ReceiptText },
+  { value: "quotes", label: "Devis", icon: FilePenLine },
+  { value: "credit-notes", label: "Avoirs", icon: Undo2 },
+  { value: "clients", label: "Clients", icon: Users },
+  { value: "services", label: "Services", icon: Wrench },
+  { value: "stock", label: "Stock", icon: Package },
+  { value: "ledger", label: "Livre des comptes", icon: BookOpen },
+  { value: "audit", label: "Journal d'audit", icon: ScrollText },
+];
+
+const FORMATS: ReadonlyArray<{ value: ExportFormat; label: string; hint: string; icon: LucideIcon }> = [
+  { value: "xlsx", label: "Excel (.xlsx)", hint: "Mis en forme, avec les totaux", icon: FileSpreadsheet },
+  { value: "csv", label: "CSV (.csv)", hint: "Pour un autre logiciel", icon: FileText },
 ];
 
 /** Mêmes choix que les filtres des pages. */
@@ -74,7 +82,8 @@ const STATUS_FILTERS: Partial<Record<DatasetScope, { label: string; options: Rea
     options: [
       { value: "all", label: "Tous" },
       { value: "open", label: "À rembourser" },
-      { value: "applied", label: "Déduits ou remboursés" },
+      { value: "credit", label: "Crédits clients" },
+      { value: "applied", label: "Réglés (déduits ou remboursés)" },
       { value: "cancelled", label: "Annulés" },
     ],
   },
@@ -121,15 +130,15 @@ async function fetchRemote(scope: RemoteScope): Promise<RemoteData> {
 
 const choiceClass = (selected: boolean) =>
   cn(
-    "rounded-lg border cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-    selected ? "border-primary bg-primary/10 text-primary font-semibold" : "border-border bg-secondary/30 text-foreground hover:bg-secondary/70"
+    "min-w-0 cursor-pointer rounded-xl border text-left transition-colors focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring",
+    selected ? "border-primary bg-primary-light text-primary" : "border-border text-foreground hover:border-input hover:bg-surface-hover"
   );
 
 export function DataExportModal({ open, onOpenChange, ...preset }: DataExportModalProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* Le contenu est démonté à la fermeture : il repart à chaque fois des filtres de la page et de données fraîches. */}
-      <DialogContent className="sm:max-w-[580px]">
+      <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[640px]">
         <ExportForm {...preset} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
@@ -231,31 +240,30 @@ function ExportForm({
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>Exporter des données</DialogTitle>
-        <DialogDescription>Choisissez les données, la période et le format du fichier.</DialogDescription>
-      </DialogHeader>
+      <DialogHead
+        media={<IconTile icon={Download} className="size-11 rounded-[14px]" />}
+        title="Exporter des données"
+        description="Un fichier Excel ou CSV, avec les lignes que vous choisissez."
+      />
 
-      <div className="space-y-4">
-        <fieldset className="space-y-2 min-w-0">
-          <legend className="text-sm font-medium text-muted-foreground mb-2">Données</legend>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {scopes.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                aria-pressed={scope === item.value}
-                onClick={() => selectScope(item.value)}
-                className={cn(choiceClass(scope === item.value), "px-2 py-2.5 text-xs text-center")}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </fieldset>
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-6 pt-1 pb-6">
+        <ChoiceGroup label="Que voulez-vous exporter&nbsp;?" className="auto-rows-fr grid-cols-2 sm:grid-cols-4">
+          {scopes.map(({ value, label, icon: Icon }) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={scope === value}
+              onClick={() => selectScope(value)}
+              className={cn(choiceClass(scope === value), "flex min-h-[74px] flex-col items-start justify-between gap-2 px-3 py-2.5")}
+            >
+              <Icon aria-hidden="true" className={cn("size-[19px]", scope !== value && "text-muted-foreground")} />
+              <span className="text-sm leading-tight font-semibold">{label}</span>
+            </button>
+          ))}
+        </ChoiceGroup>
 
         {(isDated || statusFilter) && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {isDated && (
               <FieldRow id="export-period" label="Période">
                 {(aria) => (
@@ -300,7 +308,7 @@ function ExportForm({
         )}
 
         {isDated && period === "custom" && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FieldRow id="export-start" label="Du">
               {(aria) => <DatePicker {...aria} label="Du" value={bounds.start ?? ""} onChange={(start) => setBounds((b) => ({ ...b, start }))} />}
             </FieldRow>
@@ -310,36 +318,30 @@ function ExportForm({
           </div>
         )}
 
-        <fieldset className="min-w-0">
-          <legend className="text-sm font-medium text-muted-foreground mb-2">Format</legend>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {(
-              [
-                { value: "xlsx", icon: FileSpreadsheet, label: "Excel (.xlsx)", hint: "Mis en forme, avec les totaux" },
-                { value: "csv", icon: FileText, label: "CSV (.csv)", hint: "Pour un autre logiciel" },
-              ] as const
-            ).map(({ value, icon: Icon, label, hint }) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={format === value}
-                onClick={() => setFormat(value)}
-                className={cn(choiceClass(format === value), "p-3 flex items-center gap-3 text-left")}
-              >
-                <Icon className="size-4 shrink-0" aria-hidden="true" />
-                <span className="min-w-0">
-                  <span className="block text-sm">{label}</span>
-                  <span className="block text-xs font-normal text-muted-foreground">{hint}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        <ChoiceGroup label="Format du fichier" className="grid-cols-1 sm:grid-cols-2">
+          {FORMATS.map(({ value, icon: Icon, label, hint }) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={format === value}
+              onClick={() => setFormat(value)}
+              className={cn(choiceClass(format === value), "flex items-center gap-3 p-3")}
+            >
+              <IconBubble icon={Icon} tone={format === value ? "royal" : "neutre"} className={cn("size-10", format === value && "bg-card")} />
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold">{label}</span>
+                <span className="block text-xs text-muted-foreground">{hint}</span>
+              </span>
+            </button>
+          ))}
+        </ChoiceGroup>
+      </div>
 
-        <div role="status" className="min-h-12 px-3 py-2.5 bg-secondary/50 rounded-lg border border-border flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+      <div className={dialogFootClassName}>
+        <div role="status" className="min-h-10 min-w-0 flex-[1_1_200px] content-center text-sm text-muted-foreground">
           {loadError && needsLoad ? (
-            <>
-              <span className="text-destructive">{loadError}</span>
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-medium text-destructive">{loadError}</span>
               <Button
                 variant="outline"
                 size="sm"
@@ -350,36 +352,44 @@ function ExportForm({
               >
                 Réessayer
               </Button>
-            </>
+            </span>
           ) : needsLoad ? (
-            <span className="text-muted-foreground">Chargement des données…</span>
+            "Chargement des données…"
           ) : boundsError ? (
-            <span className="text-muted-foreground">Complétez les dates pour voir ce qui sera exporté.</span>
+            "Complétez les dates pour voir ce qui sera exporté."
           ) : count === 0 ? (
-            <span className="text-muted-foreground">Aucune ligne ne correspond à ces critères.</span>
+            "Aucune ligne ne correspond à ces critères."
           ) : (
             <>
-              <span className="font-medium text-foreground">{count > 1 ? `${count} lignes à exporter` : "1 ligne à exporter"}</span>
+              <span className="block text-base leading-tight font-bold text-foreground tabular-nums">{count > 1 ? `${count} lignes` : "1 ligne"}</span>
               {dataset?.total && (
-                <span className="text-muted-foreground">
-                  {dataset.total.label} : <span className="font-semibold text-foreground tabular-nums">{formatCurrency(dataset.total.amount)}</span>
+                <span className="block text-pretty tabular-nums">
+                  {dataset.total.label}&nbsp;: <span className="whitespace-nowrap">{formatCurrency(dataset.total.amount)}</span>
                 </span>
               )}
             </>
           )}
         </div>
-      </div>
-
-      <DialogFooter>
         <Button variant="outline" onClick={onClose}>
           Annuler
         </Button>
-        <Button onClick={handleExport} disabled={count === 0} className="gap-2">
-          <Download className="size-4" aria-hidden="true" />
+        <Button onClick={handleExport} disabled={count === 0}>
+          <Download aria-hidden="true" />
           Télécharger
         </Button>
-      </DialogFooter>
+      </div>
     </>
+  );
+}
+
+/** Un groupe de choix exclusifs, avec sa question au-dessus. */
+function ChoiceGroup({ label, className, children }: { label: string; className: string; children: React.ReactNode }) {
+  const labelId = React.useId();
+  return (
+    <div role="group" aria-labelledby={labelId}>
+      <p id={labelId} className="pb-2 text-sm font-semibold text-foreground">{label}</p>
+      <div className={cn("grid gap-2", className)}>{children}</div>
+    </div>
   );
 }
 

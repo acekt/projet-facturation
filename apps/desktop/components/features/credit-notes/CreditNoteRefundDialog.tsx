@@ -1,10 +1,11 @@
 "use client"
 
 import * as React from "react"
-import { Loader2 } from "lucide-react"
-import { Label } from "@workspace/ui/components/label"
+import { Info, Loader2, TriangleAlert } from "lucide-react"
 import { ConfirmDialog } from "@/components/features/common/ConfirmDialog"
+import { DetailsNote, DetailsRows } from "@/components/features/common/DetailsDialog"
 import { EditableSelect } from "@/components/features/common/EditableSelect"
+import { FieldRow } from "@/components/features/common/FieldRow"
 import { getCreditNoteRefundPreview } from "@/app/actions/credit-note.actions"
 import { DEFAULT_PAYMENT_METHODS } from "@/lib/constants/payment-methods"
 import { toUserMessage } from "@/lib/utils/action-error"
@@ -54,7 +55,7 @@ export function CreditNoteRefundDialog({ creditNote, onOpenChange, onConfirm }: 
       open={creditNote !== null}
       onOpenChange={onOpenChange}
       tone="default"
-      title={`Rembourser l'avoir ${displayDocumentNumber(creditNote?.number)} ?`}
+      title={`Rembourser l'avoir ${displayDocumentNumber(creditNote?.number)}\u00a0?`}
       description={`La somme rendue à ${creditNote?.clientName || "ce client"} sera inscrite en sortie dans le livre des comptes. Cette action est définitive.`}
       confirmLabel={isReady ? `Rembourser ${formatCurrency(preview.refundable)}` : "Rembourser"}
       pendingLabel="Remboursement…"
@@ -62,46 +63,41 @@ export function CreditNoteRefundDialog({ creditNote, onOpenChange, onConfirm }: 
       onConfirm={() => (creditNote ? onConfirm(creditNote, paymentMethod.trim()) : true)}
     >
       {preview.state === "loading" && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <Loader2 className="w-4 h-4 animate-spin" /> Calcul du montant à rembourser…
+        <p className="flex items-center gap-2.5 text-sm text-muted-foreground" role="status">
+          <Loader2 aria-hidden="true" className="size-[18px] animate-spin motion-reduce:animate-none" /> Calcul du montant à rembourser…
         </p>
       )}
       {preview.state === "error" && (
-        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-          {preview.message}
-        </p>
+        <div role="alert">
+          <DetailsNote icon={TriangleAlert} tone="corail">{preview.message}</DetailsNote>
+        </div>
       )}
       {isReady && (
         <div className="space-y-4">
-          <dl className="rounded-lg border border-border bg-secondary/40 p-3 text-sm space-y-1.5">
-            <div className="flex items-center justify-between gap-3">
-              <dt className="text-muted-foreground">Montant de l&apos;avoir</dt>
-              <dd className="tabular-nums text-foreground">{formatCurrency(preview.noteTotal)}</dd>
-            </div>
-            <div className="flex items-center justify-between gap-3 font-semibold">
-              <dt>À rembourser</dt>
-              <dd className="tabular-nums">{formatCurrency(preview.refundable)}</dd>
-            </div>
-          </dl>
+          <DetailsRows
+            rows={[
+              ["Montant de l'avoir", <span key="avoir" className="tabular-nums">{formatCurrency(preview.noteTotal)}</span>],
+              ["À rembourser", <span key="rendu" className="text-lg font-bold tabular-nums">{formatCurrency(preview.refundable)}</span>],
+            ]}
+          />
           {preview.refundable < preview.noteTotal && (
-            <p className="text-xs text-muted-foreground">
+            <DetailsNote icon={Info}>
               Le remboursement est limité à ce que le client a payé en trop. Le reste de l&apos;avoir réduit ce qu&apos;il devait encore.
-            </p>
+            </DetailsNote>
           )}
-          <div className="space-y-2">
-            <Label htmlFor="refund-method" className="text-muted-foreground">
-              Mode de règlement <span className="text-destructive">*</span>
-            </Label>
-            <EditableSelect
-              id="refund-method"
-              groupKey="payment_method"
-              value={paymentMethod}
-              onChange={setPaymentMethod}
-              defaultOptions={[...DEFAULT_PAYMENT_METHODS]}
-              placeholder="Choisir le mode de règlement"
-              addPlaceholder="Nouveau mode de règlement..."
-            />
-          </div>
+          <FieldRow id="refund-method" label="Mode de règlement" required>
+            {(aria) => (
+              <EditableSelect
+                {...aria}
+                groupKey="payment_method"
+                value={paymentMethod}
+                onChange={setPaymentMethod}
+                defaultOptions={[...DEFAULT_PAYMENT_METHODS]}
+                placeholder="Choisir le mode de règlement"
+                addPlaceholder="Nouveau mode de règlement"
+              />
+            )}
+          </FieldRow>
         </div>
       )}
     </ConfirmDialog>

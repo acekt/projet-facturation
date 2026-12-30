@@ -140,7 +140,7 @@ export const createInvoicesSlice: StateCreator<InvoicesSlice, [], [], InvoicesSl
 
   removeUser: (id) =>
     set((state) => ({
-      users: state.users.map((u) => (u.id === id ? { ...u, is_active: 0 } : u)),
+      users: state.users.filter((u) => u.id !== id),
     })),
 
   setInvoiceDraft: (draft) =>

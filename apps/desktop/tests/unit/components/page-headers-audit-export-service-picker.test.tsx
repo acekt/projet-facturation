@@ -5,6 +5,9 @@ import { PageHeader } from '@/components/features/common/PageHeader';
 import { SortSelect } from '@/components/features/common/SortSelect';
 import { EditorItemsTable } from '@/components/editor/EditorItemsTable';
 import type { DraftItem, Service } from '@/lib/store';
+import { installPointerSupport } from '../../helpers/list-page';
+
+installPointerSupport();
 
 describe('Page Headers Architecture, SortSelect & Service Picker UX', () => {
   describe('1. Unified PageHeader Component', () => {
@@ -118,7 +121,7 @@ describe('Page Headers Architecture, SortSelect & Service Picker UX', () => {
       );
 
       expect(screen.getByText('Lignes du document')).toBeDefined();
-      expect(screen.getByText('Sélectionner une prestation...')).toBeDefined();
+      expect(screen.getByText('Sélectionner une prestation')).toBeDefined();
       expect(screen.queryByPlaceholderText('Sélectionner ou saisir une prestation...')).toBeNull();
     });
 

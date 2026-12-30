@@ -1,5 +1,6 @@
 import db from '@/lib/db';
 import { DEFAULT_COMPANY_CODE } from '@/lib/constants/company';
+import { isProvisionalInvoiceNumber, PROVISIONAL_INVOICE_PREFIX } from '@/lib/utils/document-number';
 
 interface DbSettings {
   companyCode?: string | null;
@@ -55,8 +56,7 @@ const MAX_SKIPPED_NUMBERS = 10_000;
 const updateSequenceNewYearStmt = db.prepare('UPDATE sequences SET current_value = ?, last_year = ? WHERE name = ?');
 const updateSequenceStmt = db.prepare('UPDATE sequences SET current_value = ? WHERE name = ?');
 
-/** Préfixe des références provisoires des brouillons de facture (mission 09, lot 3). */
-export const PROVISIONAL_INVOICE_PREFIX = 'BRO-';
+export { isProvisionalInvoiceNumber, PROVISIONAL_INVOICE_PREFIX };
 
 /**
  * Référence provisoire d'un brouillon de facture : unique (la colonne `number` est UNIQUE NOT NULL) et sans
@@ -64,10 +64,6 @@ export const PROVISIONAL_INVOICE_PREFIX = 'BRO-';
  */
 export function provisionalInvoiceNumber(invoiceId: string): string {
   return `${PROVISIONAL_INVOICE_PREFIX}${invoiceId.replace(/-/g, '').slice(0, 10).toUpperCase()}`;
-}
-
-export function isProvisionalInvoiceNumber(number: string | null | undefined): boolean {
-  return typeof number === 'string' && number.startsWith(PROVISIONAL_INVOICE_PREFIX);
 }
 
 /**

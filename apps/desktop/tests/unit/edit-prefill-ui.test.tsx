@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import React from 'react';
 import { render, screen, cleanup, waitFor, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import { useStore } from '@/lib/store';
 import { QuoteEditor } from '@/components/pages/quote-editor';
@@ -9,6 +10,7 @@ import { ClientsPage } from '@/components/pages/clients';
 import { ServicesPage } from '@/components/pages/services';
 import { ServiceFormDialog } from '@/components/pages/services/ServiceFormDialog';
 import { UserEditor } from '@/components/pages/user-editor';
+import { installPointerSupport, openRowMenu } from '../helpers/list-page';
 
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
@@ -24,11 +26,7 @@ Object.defineProperty(window, 'matchMedia', {
   })),
 });
 
-global.ResizeObserver = class ResizeObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-};
+installPointerSupport();
 
 vi.mock('sonner', () => ({
   toast: {
@@ -301,15 +299,9 @@ describe('Pré-remplissage immédiat et conservation en mode édition (Documents
   it('ClientsPage pré-remplit toutes les informations du client sélectionné à l’ouverture du formulaire Modifier', async () => {
     render(<ClientsPage />);
 
-    const triggers = screen.getAllByRole('button').filter((btn) => btn.textContent?.includes('Actions') || btn.getAttribute('aria-haspopup') === 'menu');
-    // Ouvre le menu d'action du premier client puis clique sur Modifier
-    const moreButtons = document.querySelectorAll('table tbody tr button');
-    expect(moreButtons.length).toBeGreaterThan(0);
-    fireEvent.pointerDown(moreButtons[0]);
-    fireEvent.click(moreButtons[0]);
-
-    const editMenuItem = await screen.findByText('Modifier');
-    fireEvent.click(editMenuItem);
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'Actions du client Gabon Telecom SA');
+    await menu.choose('Modifier');
 
     expect(await screen.findByDisplayValue('Gabon Telecom SA')).toBeInTheDocument();
     expect(screen.getByDisplayValue('facturation@gabontelecom.ga')).toBeInTheDocument();
@@ -322,13 +314,9 @@ describe('Pré-remplissage immédiat et conservation en mode édition (Documents
   it('ServicesPage pré-remplit toutes les informations du service (y compris prix 0 et champs stock) lors de la modification', async () => {
     render(<ServicesPage />);
 
-    const moreButtons = document.querySelectorAll('table tbody tr button');
-    expect(moreButtons.length).toBe(2);
-    fireEvent.pointerDown(moreButtons[0]);
-    fireEvent.click(moreButtons[0]);
-
-    const editFirst = await screen.findByText('Modifier');
-    fireEvent.click(editFirst);
+    const user = userEvent.setup();
+    const firstMenu = await openRowMenu(user, 'Actions du service Déploiement Fibre');
+    await firstMenu.choose('Modifier');
 
     const firstDialog = await screen.findByRole('dialog');
     expect(within(firstDialog).getByDisplayValue('Déploiement Fibre')).toBeInTheDocument();
@@ -345,11 +333,8 @@ describe('Pré-remplissage immédiat et conservation en mode édition (Documents
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
-    const refreshedButtons = document.querySelectorAll('table tbody tr button');
-    fireEvent.pointerDown(refreshedButtons[1]);
-    fireEvent.click(refreshedButtons[1]);
-    const editSecond = await screen.findByText('Modifier');
-    fireEvent.click(editSecond);
+    const secondMenu = await openRowMenu(user, 'Actions du service Maintenance Offerte');
+    await secondMenu.choose('Modifier');
 
     const secondDialog = await screen.findByRole('dialog');
     expect(within(secondDialog).getByDisplayValue('Maintenance Offerte')).toBeInTheDocument();
@@ -405,13 +390,13 @@ describe('Pré-remplissage immédiat et conservation en mode édition (Documents
     );
 
     const dialog = screen.getByRole('dialog');
-    expect(dialog.className).toContain('overflow-x-hidden');
+    expect(dialog.querySelector('.overflow-x-hidden.overflow-y-auto')).toBeTruthy();
 
     const unitTrigger = dialog.querySelector('#stock-unit') as HTMLButtonElement;
     expect(unitTrigger).toBeTruthy();
     fireEvent.click(unitTrigger);
 
-    const addUnitInput = screen.getByPlaceholderText('Nouvelle unité...');
+    const addUnitInput = screen.getByPlaceholderText('Nouvelle unité');
     // Avant : une liste `absolute` à l'intérieur de la fenêtre, coupée par son défilement (ADR-0106).
     expect(dialog.contains(addUnitInput)).toBe(false);
     expect(addUnitInput.closest('[data-radix-popper-content-wrapper]')).toBeTruthy();

@@ -1,20 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { ArrowDownRight, ArrowUpRight, Lock, Trash2 } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from "@workspace/ui/components/dialog";
+import { ArrowDownLeft, ArrowUpRight, Lock, ReceiptText, Trash2 } from "lucide-react";
 import { Button } from "@workspace/ui/components/button";
-import { StatusBadge } from "@workspace/ui/components/status-badge";
-import { cn, formatCurrency, formatDate } from "@/lib/utils";
+import { IconBubble } from "@workspace/ui/components/icon-tile";
+import { StatusPill } from "@workspace/ui/components/status-badge";
+import { DetailsDialog, DetailsNote, DetailsRows, DetailsSection, FactStrip } from "@/components/features/common/DetailsDialog";
+import { useStore } from "@/lib/store";
+import { dispatchCommandNavigation } from "@/lib/command-navigation";
+import { formatCurrency, formatDate } from "@/lib/utils";
 import { formatTimestamp } from "@/lib/utils/date-time";
-import { cleanLedgerText, isLinkedLedgerEntry } from "@/lib/utils/ledger";
+import { displayDocumentNumber } from "@/lib/utils/document-number";
+import { cleanLedgerText, isLinkedLedgerEntry, ledgerEntryTitle } from "@/lib/utils/ledger";
 import type { LedgerEntry } from "@/lib/repositories/LedgerRepository";
 import { DownloadProofLink, ProofPreview } from "./LedgerProofDialog";
 import { useLedgerProof } from "./useLedgerProof";
@@ -27,90 +24,80 @@ interface LedgerEntryDetailsDialogProps {
   onDeleteRequest?: (entry: LedgerEntry) => void;
 }
 
+/** Fiche d'une écriture. Celle d'un document ne se corrige pas ici : on y propose d'ouvrir la facture. */
 export function LedgerEntryDetailsDialog({ isOpen, onOpenChange, entry, onDeleteRequest }: LedgerEntryDetailsDialogProps) {
   const proof = useLedgerProof(isOpen ? entry : null);
+  const invoice = useStore((state) => (entry?.linkedInvoiceId ? state.invoices.find((item) => item.id === entry.linkedInvoiceId) : undefined));
   if (!entry) return null;
 
   const isIncome = entry.type === "IN";
-  const Icon = isIncome ? ArrowDownRight : ArrowUpRight;
   const isLinked = isLinkedLedgerEntry(entry);
-  const rows: Array<[label: string, value: React.ReactNode]> = [
-    ["Date", formatDate(entry.date) || "—"],
-    ["Catégorie", entry.category || "—"],
-    [isIncome ? "Payé par" : "Dépense faite par", entry.counterparty || "—"],
-    ["Mode de règlement", entry.paymentMethod || "—"],
-    ["Référence", <span key="ref" className="font-mono text-xs">{cleanLedgerText(entry.reference) || "—"}</span>],
-    ["Saisie par", `${entry.createdByName || "Utilisateur inconnu"}${entry.createdAt ? `, le ${formatTimestamp(entry.createdAt)}` : ""}`],
-  ];
+  const { title } = ledgerEntryTitle(entry);
+  const close = () => onOpenChange(false);
 
   return (
-    <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-card border-border sm:max-w-lg max-h-[88vh] flex flex-col overflow-hidden">
-        <DialogHeader>
-          <DialogTitle className="text-foreground">{isIncome ? "Recette" : "Dépense"}</DialogTitle>
-          <DialogDescription>{cleanLedgerText(entry.description) || "Sans libellé"}</DialogDescription>
-        </DialogHeader>
-
-        <div className="-mx-6 px-6 flex-1 min-h-0 overflow-y-auto space-y-4 text-sm">
-          <div className="p-4 rounded-xl bg-secondary/40 border border-border/60 flex items-center justify-between gap-3">
-            <span
-              className={cn(
-                "flex items-center gap-2 text-2xl font-bold tabular-nums",
-                isIncome ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"
-              )}
-            >
-              <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
-              {isIncome ? "+" : "−"}{formatCurrency(entry.amount)}
-            </span>
-            <StatusBadge variant={isIncome ? "success" : "danger"} label={isIncome ? "Entrée" : "Sortie"} />
-          </div>
-
-          <dl className="divide-y divide-border/60">
-            {rows.map(([label, value]) => (
-              <div key={label} className="flex items-baseline justify-between gap-4 py-2">
-                <dt className="text-muted-foreground shrink-0">{label}</dt>
-                <dd className="font-medium text-foreground text-right break-words min-w-0">{value}</dd>
-              </div>
-            ))}
-          </dl>
-
-          {proof.state !== "none" && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">Justificatif</span>
-                {proof.state === "ready" && <DownloadProofLink entry={entry} image={proof.image} />}
-              </div>
-              <ProofPreview proof={proof} className="max-h-60" imageClassName="max-h-56" />
-            </div>
-          )}
-
-          {isLinked && (
-            <p className="flex items-start gap-2.5 p-3 rounded-lg bg-primary/5 border border-primary/20 text-xs text-foreground">
-              <Lock className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
-              Cette écriture vient d&apos;une facture, d&apos;un règlement ou d&apos;un avoir. Pour la corriger, modifiez le document
-              concerné : elle ne se supprime pas ici.
-            </p>
-          )}
-        </div>
-
-        <DialogFooter className={cn("pt-4 border-t border-border", !isLinked && onDeleteRequest && "sm:justify-between")}>
+    <DetailsDialog
+      open={isOpen}
+      onOpenChange={onOpenChange}
+      className="sm:max-w-xl"
+      media={<IconBubble icon={isIncome ? ArrowDownLeft : ArrowUpRight} tone={isIncome ? "turquoise" : "neutre"} className="size-12 [&_svg]:size-[22px]" />}
+      title={title}
+      description={entry.category || "Sans catégorie"}
+      status={<StatusPill tone={isIncome ? "turquoise" : "neutre"}>{isIncome ? "Recette" : "Dépense"}</StatusPill>}
+      footer={
+        <>
           {!isLinked && onDeleteRequest && (
             <Button
               variant="ghost"
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive gap-2 cursor-pointer"
+              className="mr-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
               onClick={() => {
-                onOpenChange(false);
+                close();
                 onDeleteRequest(entry);
               }}
             >
-              <Trash2 className="w-4 h-4" /> Supprimer
+              <Trash2 /> Supprimer
             </Button>
           )}
-          <Button variant="outline" onClick={() => onOpenChange(false)} className="cursor-pointer">
-            Fermer
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <Button variant="outline" onClick={close}>Fermer</Button>
+          {invoice && (
+            <Button
+              onClick={() => {
+                close();
+                dispatchCommandNavigation(undefined, "invoices", displayDocumentNumber(invoice.number));
+              }}
+            >
+              <ReceiptText /> Ouvrir la facture
+            </Button>
+          )}
+        </>
+      }
+    >
+      <FactStrip
+        facts={[
+          { label: "Montant", value: `${isIncome ? "+" : "−"} ${formatCurrency(entry.amount)}`, tone: isIncome ? "turquoise" : undefined },
+          { label: "Date", value: formatDate(entry.date) || "—" },
+          { label: "Règlement", value: entry.paymentMethod || "—" },
+        ]}
+      />
+      <DetailsRows
+        rows={[
+          ["Libellé", cleanLedgerText(entry.description) || "Sans libellé"],
+          [isIncome ? "Payé par" : "Dépense faite par", entry.counterparty || "Non renseigné"],
+          ["Référence", cleanLedgerText(entry.reference) || "Non renseignée"],
+          ["Saisie par", `${entry.createdByName || "Utilisateur inconnu"}${entry.createdAt ? `, le ${formatTimestamp(entry.createdAt)}` : ""}`],
+        ]}
+      />
+      {proof.state !== "none" && (
+        <DetailsSection title="Justificatif" action={proof.state === "ready" && <DownloadProofLink entry={entry} image={proof.image} />}>
+          <ProofPreview proof={proof} className="max-h-64" imageClassName="max-h-60" />
+        </DetailsSection>
+      )}
+      {isLinked && (
+        <DetailsNote icon={Lock}>
+          Cette écriture vient d&apos;une facture, d&apos;un règlement ou d&apos;un avoir. Pour la corriger, modifiez le document concerné&nbsp;:
+          elle ne se supprime pas ici.
+        </DetailsNote>
+      )}
+    </DetailsDialog>
   );
 }

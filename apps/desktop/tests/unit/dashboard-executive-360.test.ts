@@ -6,6 +6,7 @@ import db from '@/lib/db';
 import { MetricsRepository } from '@/lib/repositories/MetricsRepository';
 import { getDashboardMetrics } from '@/app/actions/dashboard.actions';
 import { DashboardAdmin } from '@/components/dashboard/admin';
+import { HeroLightProvider } from '@workspace/ui/components/photo-hero';
 import { AnimatedNumber } from '@/lib/hooks/useAnimatedNumber';
 import { useStore } from '@/lib/store';
 
@@ -341,18 +342,19 @@ describe('Stabilité des Hooks React (DashboardAdmin loading -> loaded & Animate
     vi.mocked(getDashboardMetrics).mockImplementationOnce(() => pendingFetch);
     vi.mocked(getDashboardMetrics).mockResolvedValue({ success: true, data: loadedMetrics as any });
 
-    const { rerender } = render(React.createElement(DashboardAdmin, { onNavigate: vi.fn() }));
+    const page = () => React.createElement(HeroLightProvider, null, React.createElement(DashboardAdmin, { onNavigate: vi.fn() }));
+    const { rerender } = render(page());
 
     await act(async () => {
       resolveFetch({ success: true, data: loadedMetrics });
       useStore.setState({ isDataLoaded: true });
     });
 
-    rerender(React.createElement(DashboardAdmin, { onNavigate: vi.fn() }));
+    rerender(page());
 
     await waitFor(
       () => {
-        expect(screen.getByText('Tableau de bord')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1, name: /^Bon(jour|soir)/ })).toBeInTheDocument();
         expect(screen.getByText(/4 factures soldées/i)).toBeInTheDocument();
         expect(screen.getAllByText('1 500 000').length).toBeGreaterThanOrEqual(1);
         expect(screen.getByText('850 000 FCFA TTC')).toBeInTheDocument();
@@ -361,7 +363,8 @@ describe('Stabilité des Hooks React (DashboardAdmin loading -> loaded & Animate
     );
 
     // Bascule de période (déclenche re-rendu et mise à jour des modes de paiement)
-    fireEvent.click(screen.getByRole('button', { name: 'Trimestre' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Période : 30 derniers jours' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^13 dernières semaines/ }));
     await waitFor(() => {
       expect(getDashboardMetrics).toHaveBeenCalledWith('quarter');
     });

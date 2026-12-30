@@ -1,34 +1,36 @@
 "use client"
 
 import * as React from "react"
-import { ArrowUpDown, DownloadCloud, Plus } from "lucide-react"
+import { ArrowDownWideNarrow, ClockAlert, Download, HandCoins, Plus, UserCheck, UserX, Users } from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
+import { FilterCards, type FilterCardOption } from "@workspace/ui/components/filter-cards"
 import { useStore, type Client } from "@/lib/store"
 import { useShallow } from "zustand/react/shallow"
 import { toast } from "sonner"
-import { formatCurrency } from "@/lib/utils"
+import { formatNumberOnly, getLocalTodayIso } from "@/lib/utils"
 import { DataExportModal } from "@/components/features/export/DataExportModal"
 import { createClient, updateClient as updateClientAction, deleteClient } from "@/app/actions/client.actions"
 import { PageHeader } from "@/components/features/common/PageHeader"
+import { PageLoading } from "@/components/features/common/PageLoading"
 import { FilterSelect, ListPanel, ListToolbar } from "@/components/features/common/ListPanel"
 import { ClientFormDialog, EMPTY_CLIENT_FORM, toClientPayload, type ClientFormData } from "./clients/ClientFormDialog"
 import { ClientDeleteDialog } from "./clients/ClientDeleteDialog"
-import { ClientDetailsDialog } from "./clients/ClientDetailsDialog"
-import { ClientViews, isInactiveClient } from "./clients/ClientViews"
+import { ClientPreview } from "./clients/ClientPreview"
+import { ClientSheet } from "./clients/ClientSheet"
+import { ClientViews } from "./clients/ClientViews"
 import { CreationSuccessModal } from "@/components/features/common/CreationSuccessModal"
-import { useCommandFilter } from "@/lib/command-navigation"
-import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
-import { useRevealCreated } from "@/hooks/use-reveal-created"
+import { useDocumentFilters } from "@/lib/hooks/useDocumentFilters"
+import { useListPage } from "@/lib/hooks/useListPage"
 import { Permissions } from "@/lib/permissions"
-import { buildClientBalances } from "@/lib/utils/client-balance"
+import { EMPTY_CLIENT_BALANCE, buildClientBalances } from "@/lib/utils/client-balance"
+import { buildClientFile, clientsHeadline, isInactiveClient } from "@/lib/utils/client-file"
 import { compareText, matchesPhone, matchesSearch } from "@/lib/utils/text"
 import { describeActionError, fieldErrorsOf, type FieldErrors } from "@/lib/utils/action-error"
 
-type ClientSortOption = "alpha_asc" | "alpha_desc" | "recent" | "oldest"
-
 const SORT_OPTIONS = [
-  { value: "alpha_asc", label: "Alphabétique (A-Z)" },
-  { value: "alpha_desc", label: "Alphabétique (Z-A)" },
+  { value: "alpha_asc", label: "De A à Z" },
+  { value: "alpha_desc", label: "De Z à A" },
+  { value: "due_desc", label: "Reste à payer" },
   { value: "recent", label: "Plus récents d'abord" },
   { value: "oldest", label: "Plus anciens d'abord" },
 ]
@@ -40,6 +42,7 @@ export function ClientsPage() {
     removeClient,
     updateClient,
     invoices,
+    quotes,
     creditNotes,
     user,
     viewFormat,
@@ -51,6 +54,7 @@ export function ClientsPage() {
       removeClient: state.removeClient,
       updateClient: state.updateClient,
       invoices: state.invoices,
+      quotes: state.quotes,
       creditNotes: state.creditNotes,
       user: state.user,
       viewFormat: state.viewFormat,
@@ -59,13 +63,6 @@ export function ClientsPage() {
   )
 
   const canCreate = Permissions.manageClients(user?.role)
-  const [searchQuery, setSearchQuery] = React.useState("")
-  const debouncedSearch = useDebouncedValue(searchQuery, 200)
-  const [statusFilter, setStatusFilter] = React.useState<"all" | "active" | "inactive">("all")
-  const [sortBy, setSortBy] = React.useState<ClientSortOption>("alpha_asc")
-  const [currentPage, setCurrentPage] = React.useState(1)
-  const itemsPerPage = 9
-
   const [isAddDialogOpen, setIsAddDialogOpen] = React.useState(false)
   const [isEditDialogOpen, setIsEditDialogOpen] = React.useState(false)
   const [editingClient, setEditingClient] = React.useState<Client | null>(null)
@@ -79,65 +76,92 @@ export function ClientsPage() {
   const [newClient, setNewClient] = React.useState<ClientFormData>(EMPTY_CLIENT_FORM)
   const [editFormData, setEditFormData] = React.useState<ClientFormData>(EMPTY_CLIENT_FORM)
 
-  const resetFilters = React.useCallback(() => {
-    setSearchQuery("")
-    setStatusFilter("all")
-    setCurrentPage(1)
-  }, [])
   const openCreate = () => {
     setNewClient(EMPTY_CLIENT_FORM)
     setIsAddDialogOpen(true)
   }
-  useCommandFilter("clients", {
-    setSearchQuery,
-    resetFilters,
+  const filters = useDocumentFilters("clients", {
     onCreate: () => canCreate && openCreate(),
+    onRequest: () => setSelectedClientId(null),
+    defaultSort: "alpha_asc",
   })
-  const isFiltered = searchQuery.trim() !== "" || statusFilter !== "all"
+  const { searchQuery, debouncedSearch, statusFilter, setStatusFilter, sortBy } = filters
+  const view = viewFormat.clients || "table"
+  const todayIso = getLocalTodayIso()
 
   const balances = React.useMemo(() => buildClientBalances(invoices, creditNotes), [invoices, creditNotes])
   // La fiche suit la liste : après une modification ou une synchronisation, elle montre les valeurs à jour.
-  const selectedClient = selectedClientId ? clients.find((c) => c.id === selectedClientId) ?? null : null
+  const selectedClient = selectedClientId ? clients.find((c) => c.id === selectedClientId && !c.deletedAt) ?? null : null
+  const documents = React.useMemo(() => ({ invoices, quotes, creditNotes }), [invoices, quotes, creditNotes])
 
-  const clientCounts = React.useMemo(() => {
-    let active = 0
-    let inactive = 0
-    for (const c of clients) {
-      if (c.deletedAt) continue
-      if (isInactiveClient(c)) inactive++
-      else active++
-    }
-    return { total: active + inactive, active, inactive }
-  }, [clients])
+  const matchesStatus = React.useCallback(
+    (client: Client, filter: string) => {
+      const balance = balances.get(client.id) ?? EMPTY_CLIENT_BALANCE
+      if (filter === "due") return balance.remaining > 0
+      if (filter === "overdue") return balance.overdue > 0
+      if (filter === "active") return !isInactiveClient(client)
+      if (filter === "inactive") return isInactiveClient(client)
+      return true
+    },
+    [balances]
+  )
+
+  const { cards, headline } = React.useMemo(() => {
+    const live = clients.filter((client) => !client.deletedAt)
+    const of = (filter: string) => live.filter((client) => matchesStatus(client, filter))
+    const sum = (list: Client[], key: "remaining" | "overdue") => list.reduce((total, client) => total + (balances.get(client.id)?.[key] ?? 0), 0)
+    const due = of("due")
+    const overdue = of("overdue")
+    const amount = sum(due, "remaining")
+    const options: FilterCardOption[] = [
+      { value: "all", label: "Tous", count: live.length, hint: "au total", icon: Users, tone: "nuit" },
+      { value: "due", label: "À recevoir", count: due.length, hint: amount > 0 ? formatNumberOnly(amount) : "rien d'attendu", icon: HandCoins, tone: "royal" },
+      { value: "overdue", label: "En retard", count: overdue.length, hint: overdue.length > 0 ? formatNumberOnly(sum(overdue, "overdue")) : "aucun retard", icon: ClockAlert, tone: "corail" },
+      { value: "active", label: "Actifs", count: of("active").length, hint: "à facturer", icon: UserCheck, tone: "turquoise" },
+      { value: "inactive", label: "Inactifs", count: of("inactive").length, hint: "plus facturés", icon: UserX, tone: "neutre" },
+    ]
+    return { cards: options, headline: clientsHeadline({ total: live.length, due: due.length, overdue: overdue.length, amount }) }
+  }, [clients, balances, matchesStatus])
+  const activeStatus = cards.some((card) => card.value === statusFilter) ? statusFilter : "all"
 
   const filteredClients = React.useMemo(() => {
-    const filtered = clients.filter((client) => {
-      if (client.deletedAt) return false
-      if (statusFilter !== "all" && (statusFilter === "inactive") !== isInactiveClient(client)) return false
-      return (
-        matchesSearch(debouncedSearch, client.name, client.email, client.phone, client.nif, client.rccm, client.address) ||
-        matchesPhone(debouncedSearch, client.phone)
-      )
-    })
+    const filtered = clients.filter(
+      (client) =>
+        !client.deletedAt &&
+        matchesStatus(client, activeStatus) &&
+        (matchesSearch(debouncedSearch, client.name, client.email, client.phone, client.nif, client.rccm, client.address) ||
+          matchesPhone(debouncedSearch, client.phone))
+    )
     return filtered.sort((a, b) => {
-      if (sortBy === "alpha_asc") return compareText(a.name, b.name)
       if (sortBy === "alpha_desc") return compareText(b.name, a.name)
+      if (sortBy === "due_desc") return (balances.get(b.id)?.remaining ?? 0) - (balances.get(a.id)?.remaining ?? 0) || compareText(a.name, b.name)
+      if (sortBy === "alpha_asc") return compareText(a.name, b.name)
       const tA = new Date(a.createdAt || 0).getTime()
       const tB = new Date(b.createdAt || 0).getTime()
       return sortBy === "oldest" ? tA - tB : tB - tA
     })
-  }, [clients, debouncedSearch, statusFilter, sortBy])
+  }, [clients, balances, debouncedSearch, activeStatus, matchesStatus, sortBy])
 
-  const totalPages = Math.ceil(filteredClients.length / itemsPerPage) || 1
-  const safePage = Math.min(currentPage, totalPages)
-  const paginatedClients = filteredClients.slice((safePage - 1) * itemsPerPage, safePage * itemsPerPage)
+  // M08-024 : après création, `reveal` affiche la page qui contient le nouveau client et le choisit.
+  const { bodyRef, visible, chosen, choose, reveal, previewRef, isPreviewShown, pagination } = useListPage(
+    filteredClients,
+    view,
+    filters.resetKey,
+    debouncedSearch === searchQuery
+  )
+  const shown = selectedClient ?? (view === "table" ? chosen : undefined)
+  const file = React.useMemo(() => (shown ? buildClientFile(shown, documents, todayIso) : null), [shown, documents, todayIso])
 
-  React.useEffect(() => {
-    setCurrentPage(1)
-  }, [searchQuery])
-
-  // M08-024 : après création, afficher la page qui contient le nouveau client.
-  const revealCreated = useRevealCreated(filteredClients, itemsPerPage, setCurrentPage, debouncedSearch === searchQuery)
+  const openSheet = (client: Client) => {
+    choose(client.id)
+    setSelectedClientId(client.id)
+  }
+  /** Retour à la liste, sur la ligne du client quitté. */
+  const closeSheet = () => {
+    const id = selectedClientId
+    setSelectedClientId(null)
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-entity-id="${id}"] [data-slot="row-open"]`)?.focus())
+  }
 
   const handleOpenEdit = (client: Client) => {
     setEditingClient(client)
@@ -181,9 +205,9 @@ export function ClientsPage() {
       }
       addClient(response.data)
       // M08-024 : lever ce qui masquerait le nouveau client, puis afficher sa page.
-      if (searchQuery.trim() !== "") setSearchQuery("")
-      if (statusFilter !== "all" && (statusFilter === "inactive") !== isInactiveClient(response.data)) setStatusFilter("all")
-      revealCreated(response.data.id)
+      if (searchQuery.trim() !== "") filters.setSearchQuery("")
+      if (!matchesStatus(response.data, activeStatus)) setStatusFilter("all")
+      reveal(response.data.id)
       setIsAddDialogOpen(false)
       setNewClient(EMPTY_CLIENT_FORM)
       setCreatedClient(response.data)
@@ -205,7 +229,7 @@ export function ClientsPage() {
       }
       updateClient(editingClient.id, response.data)
       setIsEditDialogOpen(false)
-      toast.success(`Client « ${response.data.name} » mis à jour.`)
+      toast.success(`Client «\u00a0${response.data.name}\u00a0» mis à jour.`)
       return true
     })
     return rejected
@@ -223,7 +247,7 @@ export function ClientsPage() {
         return false
       }
       removeClient(id)
-      toast.success(name ? `Client « ${name} » supprimé.` : "Client supprimé.")
+      toast.success(name ? `Client «\u00a0${name}\u00a0» supprimé.` : "Client supprimé.")
       return true
     })
   }
@@ -241,102 +265,99 @@ export function ClientsPage() {
       updateClient(client.id, response.data)
       toast.success(
         nextStatus === "inactive"
-          ? `Client « ${client.name} » désactivé : il ne peut plus être facturé.`
-          : `Client « ${client.name} » réactivé.`
+          ? `Client «\u00a0${client.name}\u00a0» désactivé\u00a0: il ne peut plus être facturé.`
+          : `Client «\u00a0${client.name}\u00a0» réactivé.`
       )
       return true
     })
   }
 
-  if (!isDataLoaded) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20 min-h-[400px]" role="status">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mb-4"></div>
-        <p className="text-muted-foreground font-medium">Chargement des clients…</p>
-      </div>
-    )
-  }
+  if (!isDataLoaded) return <PageLoading label="Chargement des clients…" />
+
+  const handlers = { onEdit: handleOpenEdit, onToggleStatus: handleToggleStatus, onDelete: setClientToDelete }
 
   return (
-    <div className="flex flex-col h-full overflow-hidden gap-4">
-      <div className="shrink-0 bg-background z-10">
-        <PageHeader
-          title="Clients"
-          description="Gérez votre base de clients et leurs coordonnées"
-          actions={
-            <>
-              <Button variant="outline" onClick={() => setIsExportModalOpen(true)} className="gap-2 hidden sm:flex cursor-pointer">
-                <DownloadCloud className="w-4 h-4" /> Export Excel
-              </Button>
-              {canCreate && (
-                <Button className="gap-2 cursor-pointer" onClick={openCreate}>
-                  <Plus className="w-4 h-4" />
-                  Nouveau client
-                </Button>
-              )}
-            </>
-          }
-        />
-      </div>
-
-      <ListPanel
-        toolbar={
-          <ListToolbar
-            searchPlaceholder="Rechercher (nom, téléphone, e-mail, NIF, RCCM, adresse)..."
-            searchValue={searchQuery}
-            onSearchChange={setSearchQuery}
-            viewFormatKey="clients"
-            isFiltered={isFiltered}
-            onReset={resetFilters}
-          >
-            <FilterSelect
-              label="Filtrer par statut"
-              value={statusFilter}
-              onValueChange={(value) => {
-                setStatusFilter(value as "all" | "active" | "inactive")
-                setCurrentPage(1)
-              }}
-              options={[
-                { value: "all", label: "Tous", count: clientCounts.total },
-                { value: "active", label: "Actifs", count: clientCounts.active },
-                { value: "inactive", label: "Inactifs", count: clientCounts.inactive },
-              ]}
-            />
-            <FilterSelect
-              label="Trier les clients"
-              icon={ArrowUpDown}
-              className="w-[185px]"
-              value={sortBy}
-              onValueChange={(value) => {
-                setSortBy(value as ClientSortOption)
-                setCurrentPage(1)
-              }}
-              options={SORT_OPTIONS}
-            />
-          </ListToolbar>
-        }
-        pagination={{
-          currentPage: safePage,
-          totalPages,
-          onPageChange: setCurrentPage,
-          totalItems: filteredClients.length,
-          itemLabel: ["client", "clients"],
-        }}
-      >
-        <ClientViews
-          clients={paginatedClients}
-          viewFormat={viewFormat.clients || "table"}
-          balances={balances}
+    <>
+      {selectedClient && file ? (
+        <ClientSheet
+          client={selectedClient}
+          balance={balances.get(selectedClient.id) ?? EMPTY_CLIENT_BALANCE}
+          file={file}
+          creditNotes={creditNotes}
           user={user}
-          isFiltered={isFiltered}
-          onResetFilters={resetFilters}
-          onViewDetails={(client) => setSelectedClientId(client.id)}
-          onEdit={handleOpenEdit}
-          onToggleStatus={handleToggleStatus}
-          onDelete={setClientToDelete}
-          onOpenAdd={openCreate}
+          todayIso={todayIso}
+          onBack={closeSheet}
+          {...handlers}
         />
-      </ListPanel>
+      ) : (
+        <div className="flex h-full min-h-0 flex-col gap-4">
+          <PageHeader
+            className="shrink-0"
+            title="Clients"
+            illustration="boutique"
+            description={headline}
+            actions={
+              <>
+                <Button variant="outline" onClick={() => setIsExportModalOpen(true)}>
+                  <Download /> Exporter
+                </Button>
+                {canCreate && (
+                  <Button onClick={openCreate}>
+                    <Plus /> Nouveau client
+                  </Button>
+                )}
+              </>
+            }
+          />
+
+          <FilterCards label="État des clients" options={cards} value={activeStatus} onValueChange={setStatusFilter} />
+
+          <ListPanel
+            bodyRef={bodyRef}
+            toolbar={
+              <ListToolbar
+                searchPlaceholder="Nom, téléphone, e-mail ou NIF"
+                searchValue={searchQuery}
+                onSearchChange={filters.setSearchQuery}
+                viewFormatKey="clients"
+                isFiltered={filters.isFiltered}
+                onReset={filters.resetFilters}
+              >
+                <FilterSelect label="Trier les clients" icon={ArrowDownWideNarrow} value={sortBy} onValueChange={filters.setSortBy} options={SORT_OPTIONS} />
+              </ListToolbar>
+            }
+            pagination={{ ...pagination, itemLabel: ["client", "clients"] }}
+            aside={
+              view === "table" && chosen && file ? (
+                <ClientPreview
+                  ref={previewRef}
+                  client={chosen}
+                  balance={balances.get(chosen.id) ?? EMPTY_CLIENT_BALANCE}
+                  file={file}
+                  user={user}
+                  todayIso={todayIso}
+                  onViewDetails={openSheet}
+                  {...handlers}
+                />
+              ) : undefined
+            }
+          >
+            <ClientViews
+              clients={visible}
+              viewFormat={view}
+              balances={balances}
+              user={user}
+              isFiltered={filters.isFiltered}
+              onResetFilters={filters.resetFilters}
+              selectedId={isPreviewShown ? chosen?.id : undefined}
+              onOpen={(client) => (isPreviewShown ? choose(client.id) : openSheet(client))}
+              onViewDetails={openSheet}
+              onOpenAdd={openCreate}
+              {...handlers}
+            />
+          </ListPanel>
+        </div>
+      )}
 
       <ClientFormDialog
         mode="add"
@@ -356,15 +377,6 @@ export function ClientsPage() {
         onChange={setEditFormData}
         onSubmit={handleEditClient}
         isSubmitting={isSubmitting}
-      />
-
-      <ClientDetailsDialog
-        isOpen={selectedClient !== null}
-        onOpenChange={(open) => !open && setSelectedClientId(null)}
-        client={selectedClient}
-        balance={selectedClient ? balances.get(selectedClient.id) : undefined}
-        user={user}
-        onEdit={handleOpenEdit}
       />
 
       <ClientDeleteDialog
@@ -392,6 +404,6 @@ export function ClientsPage() {
         onOpenChange={setIsExportModalOpen}
         defaultScope="clients"
       />
-    </div>
+    </>
   )
 }

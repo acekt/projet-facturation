@@ -350,6 +350,14 @@ export interface IDashboardMetrics {
   growth: string;
   /** Croissance en % face à la période précédente comparable ; null si elle est vide ou sans objet. */
   growthPercent?: number | null;
+  /** Encaissé et dépensé sur la période précédente comparable ; null quand la comparaison est sans objet. */
+  previousRevenue?: number | null;
+  previousExpenses?: number | null;
+  /**
+   * Trésorerie d'aujourd'hui, toutes écritures confondues. `byMethod` (solde par mode de règlement) est absent quand
+   * il ne retombe pas sur le total.
+   */
+  cashPosition?: { total: number; byMethod?: Record<string, number> };
   pendingRevenue: number;
   overdueRevenue: number;
   paidCount: number;
@@ -379,9 +387,15 @@ export interface IDashboardMetrics {
     action: string;
     client: string;
     time: string;
+    /** Horodatage brut, code de l'action et type d'objet concerné. */
+    at?: string;
+    kind?: string;
+    entity?: string | null;
   }>;
   ledgerSummary?: LedgerSummaryMetrics;
   cashflowSeries?: CashflowPoint[];
+  /** Douze derniers mois, fournis quand la période affichée se lit jour par jour. */
+  trendSeries?: CashflowPoint[];
   forecastMetrics?: ForecastMetrics;
   stockMetrics?: StockDashboardMetrics;
   quotesPipelineAmount?: QuotesPipelineMetrics;

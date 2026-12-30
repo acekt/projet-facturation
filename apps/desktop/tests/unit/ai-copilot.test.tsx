@@ -284,11 +284,11 @@ describe('Facturier Copilot IA — Online-Only Cloud AI + RAG SQLite', () => {
       />
     );
 
-    expect(screen.getByText('🔴 Hors-ligne • Connexion Internet requise')).toBeInTheDocument();
-    expect(screen.getByText('Connexion Internet requise pour Facturier Copilot')).toBeInTheDocument();
+    expect(screen.getByText('Hors ligne : une connexion Internet est requise.')).toBeInTheDocument();
+    expect(screen.getByText("Le Copilot a besoin d'Internet")).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Vérifier la connexion' })).toBeInTheDocument();
 
-    const input = screen.getByPlaceholderText('Connexion Internet requise…');
+    const input = screen.getByPlaceholderText('Connexion Internet requise');
     expect(input).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Envoyer au Copilot' })).toBeDisabled();
 
@@ -308,7 +308,7 @@ describe('Facturier Copilot IA — Online-Only Cloud AI + RAG SQLite', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText('Assistant Financier Connecté • Données en direct')).toBeInTheDocument();
+      expect(screen.getByText(/Il lit vos factures, votre stock et votre trésorerie/)).toBeInTheDocument();
     });
     expect(screen.queryByTestId('copilot-offline-banner')).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Posez une question/)).not.toBeDisabled();
@@ -337,7 +337,6 @@ describe('Facturier Copilot IA — Online-Only Cloud AI + RAG SQLite', () => {
     const onToggleMock = vi.fn();
     render(
       <TopBar
-        collapsed={false}
         onCommandOpen={vi.fn()}
         onCopilotToggle={onToggleMock}
         copilotOpen={false}
@@ -359,16 +358,16 @@ describe('Facturier Copilot IA — Online-Only Cloud AI + RAG SQLite', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Assistant Financier Connecté • Données en direct')).toBeInTheDocument();
+      expect(screen.getByText(/Il lit vos factures, votre stock et votre trésorerie/)).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByText('📊 Bilan trésorerie & CA'));
+    fireEvent.click(screen.getByText('Bilan de la trésorerie et des ventes'));
 
     await waitFor(() => {
       expect(screen.getByText(/Votre trésorerie nette globale atteint/)).toBeInTheDocument();
     });
     expect(
-      screen.getByText(/✓ Source : Livre des comptes & Trésorerie en direct/)
+      screen.getByText(/Source : Livre des comptes & Trésorerie en direct/)
     ).toBeInTheDocument();
 
     const entreeValue = screen.getByText('Entrées (Mois)').nextElementSibling as HTMLElement;
@@ -387,11 +386,11 @@ describe('Facturier Copilot IA — Online-Only Cloud AI + RAG SQLite', () => {
     if (res.success) {
       expect(res.data.companyName).toBe('Global Maintenance SARL');
       expect(res.data.suggestions.length).toBe(6);
-      expect(res.data.suggestions[0]).toBe('📊 Bilan trésorerie & CA');
+      expect(res.data.suggestions[0]).toBe('Bilan de la trésorerie et des ventes');
       expect(res.data.suggestions.some((s) => s.includes('Factures en retard'))).toBe(true);
-      expect(res.data.suggestions.some((s) => s.includes('stocks critiques'))).toBe(true);
+      expect(res.data.suggestions.some((s) => s.includes('Stocks critiques'))).toBe(true);
       expect(res.data.suggestions.some((s) => s.includes('Airtel Gabon'))).toBe(true);
-      expect(res.data.suggestions[5]).toBe('⚖️ Calcul des taxes & gestion des avoirs');
+      expect(res.data.suggestions[5]).toBe('Calcul des taxes et avoirs');
     }
   });
 
@@ -565,22 +564,20 @@ describe('Facturier Copilot IA — Online-Only Cloud AI + RAG SQLite', () => {
       <FacturierCopilotDrawer open={true} onOpenChange={vi.fn()} contextTab="dashboard" onNavigate={vi.fn()} />
     );
     await waitFor(() => {
-      expect(screen.getByText('Assistant Financier Connecté • Données en direct')).toBeInTheDocument();
+      expect(screen.getByText(/Il lit vos factures, votre stock et votre trésorerie/)).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByText('📊 Bilan trésorerie & CA'));
+    fireEvent.click(screen.getByText('Bilan de la trésorerie et des ventes'));
 
     await waitFor(() => {
       expect(screen.getByTestId('copilot-service-banner')).toBeInTheDocument();
     });
     expect(screen.queryByTestId('copilot-offline-banner')).not.toBeInTheDocument();
-    expect(screen.getByText(/Service IA momentanément indisponible/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Réessayer la dernière question/i })).toBeEnabled();
+    expect(screen.getByText('Le service est momentanément surchargé.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reposer la dernière question/i })).toBeEnabled();
     expect(screen.getByPlaceholderText(/Posez une question/)).toBeEnabled();
-    const suggestionBtn = screen
-      .getAllByText('📊 Bilan trésorerie & CA')
-      .map((el) => el.closest('button'))
-      .find((b): b is HTMLButtonElement => b !== null);
-    expect(suggestionBtn).toBeEnabled();
+    // Les suggestions sont celles d'une nouvelle conversation : repartir de zéro les rend, cliquables.
+    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle conversation' }));
+    expect(screen.getByRole('button', { name: 'Bilan de la trésorerie et des ventes' })).toBeEnabled();
   });
 });

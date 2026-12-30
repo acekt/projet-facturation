@@ -1,9 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { FileText } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@workspace/ui/components/table";
 import { formatCurrency } from "@/lib/utils";
+import { DetailsSection } from "@/components/features/common/DetailsDialog";
 
 interface DocumentLine {
   id?: string | null;
@@ -19,34 +19,31 @@ interface DocumentLine {
  */
 export function DocumentLinesTable({ items }: { items: readonly DocumentLine[] }) {
   return (
-    <div className="space-y-2">
-      <h4 className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
-        <FileText className="w-3.5 h-3.5 text-primary" aria-hidden="true" /> Lignes du document ({items.length})
-      </h4>
-      <div className="rounded-lg border border-border overflow-hidden">
-        <Table className="text-xs">
-          <TableHeader className="bg-muted">
+    <DetailsSection title={items.length > 1 ? `${items.length} lignes` : "Lignes du document"}>
+      <div className="overflow-hidden rounded-xl border border-border">
+        <Table>
+          <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="px-3 py-2 h-8">Désignation</TableHead>
-              <TableHead className="px-3 py-2 h-8 text-right w-16">Quantité</TableHead>
-              <TableHead className="px-3 py-2 h-8 text-right w-28">Prix unitaire HT</TableHead>
-              <TableHead className="px-3 py-2 h-8 text-right w-28">Total HT</TableHead>
+              <TableHead>Désignation</TableHead>
+              <TableHead className="text-right">Quantité</TableHead>
+              <TableHead className="text-right max-sm:hidden">Prix unitaire HT</TableHead>
+              <TableHead className="text-right">Total HT</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {items.map((item, index) => (
               <TableRow key={item.id || index}>
-                <TableCell className="px-3 py-2 font-medium whitespace-pre-line break-words">{item.description || "—"}</TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{Number(item.quantity).toLocaleString("fr-FR")}</TableCell>
-                <TableCell className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{formatCurrency(item.unitPrice)}</TableCell>
-                <TableCell className="px-3 py-2 text-right font-semibold tabular-nums whitespace-nowrap">
+                <TableCell className="font-medium break-words whitespace-pre-line">{item.description || "—"}</TableCell>
+                <TableCell className="text-right whitespace-nowrap tabular-nums">{Number(item.quantity).toLocaleString("fr-FR")}</TableCell>
+                <TableCell className="text-right whitespace-nowrap tabular-nums max-sm:hidden">{formatCurrency(item.unitPrice)}</TableCell>
+                <TableCell className="text-right font-semibold whitespace-nowrap tabular-nums">
                   {formatCurrency(item.total ?? item.quantity * item.unitPrice)}
                 </TableCell>
               </TableRow>
             ))}
             {items.length === 0 && (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={4} className="px-3 py-4 text-center text-muted-foreground">
+                <TableCell colSpan={4} className="py-5 text-center text-muted-foreground">
                   Aucune ligne sur ce document
                 </TableCell>
               </TableRow>
@@ -54,6 +51,6 @@ export function DocumentLinesTable({ items }: { items: readonly DocumentLine[] }
           </TableBody>
         </Table>
       </div>
-    </div>
+    </DetailsSection>
   );
 }

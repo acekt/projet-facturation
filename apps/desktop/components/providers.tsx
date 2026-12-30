@@ -3,9 +3,9 @@
 import * as React from "react"
 import { ThemeProvider } from "next-themes"
 import { ErrorBoundary } from "react-error-boundary"
-import { AlertTriangle, Check, X, Info } from "lucide-react"
 import { Button } from "@workspace/ui/components/button"
-import { Toaster } from "sonner"
+import { Illustration } from "@workspace/ui/components/illustration"
+import { Toaster } from "@workspace/ui/components/sonner"
 import { CloudSyncRunner } from "@/components/cloud-sync-runner"
 import { UpdateRestartPrompt } from "@/components/update-restart-prompt"
 import {
@@ -35,16 +35,19 @@ export function FallbackError({ error, resetErrorBoundary }: { error: any; reset
   }
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-background p-4 text-center">
-      <AlertTriangle className="w-16 h-16 text-destructive mb-4" />
-      <h1 className="text-2xl font-bold text-slate-900 mb-2">Une erreur inattendue est survenue</h1>
-      <p className="text-slate-500 mb-6 max-w-md">
-        Le composant applicatif a rencontré un problème. Veuillez rafraîchir la page ou retourner à l'accueil.
+    <div className="flex min-h-screen flex-col items-center justify-center bg-background p-6 text-center">
+      <Illustration name="bouclier" className="h-24 w-auto" />
+      <h1 className="mt-5 text-2xl font-bold tracking-[-0.022em]">Cet écran n'a pas pu s'afficher</h1>
+      <p className="mt-2 max-w-md text-sm text-muted-foreground">
+        Vos données sont intactes&nbsp;: elles sont enregistrées sur ce poste. Réessayez, l'écran se rouvrira.
       </p>
-      <div className="bg-slate-100 p-4 rounded-md mb-6 w-full max-w-lg text-left overflow-auto text-sm text-slate-800">
-        <code>{error?.message || String(error || "Erreur inconnue")}</code>
-      </div>
-      <Button onClick={handleRetry}>Réessayer</Button>
+      <Button className="mt-6" onClick={handleRetry}>Réessayer</Button>
+      <details className="mt-6 w-full max-w-lg text-left text-sm">
+        <summary className="mx-auto w-fit rounded-md px-2 py-1 text-muted-foreground">Détail technique</summary>
+        <code className="mt-2 block max-h-40 overflow-auto rounded-xl bg-secondary p-4 font-code text-xs break-words">
+          {error?.message || String(error || "Erreur inconnue")}
+        </code>
+      </details>
     </div>
   )
 }
@@ -115,35 +118,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <UpdateRestartPrompt />
         {children}
       </ErrorBoundary>
-      <Toaster
-        position="bottom-right"
-        offset={20}
-        duration={4000}
-        closeButton
-        richColors
-        icons={{
-          success: (
-            <div className="w-6 h-6 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0">
-              <Check className="w-3.5 h-3.5 stroke-[3]" />
-            </div>
-          ),
-          error: (
-            <div className="w-6 h-6 rounded-full bg-[#dc2626] text-white flex items-center justify-center shrink-0">
-              <X className="w-3.5 h-3.5 stroke-[3]" />
-            </div>
-          ),
-          warning: (
-            <div className="w-6 h-6 rounded-full bg-[#d97706] text-white flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-3.5 h-3.5 stroke-[2.5]" />
-            </div>
-          ),
-          info: (
-            <div className="w-6 h-6 rounded-full bg-[#2563eb] text-white flex items-center justify-center shrink-0">
-              <Info className="w-3.5 h-3.5 stroke-[2.5]" />
-            </div>
-          ),
-        }}
-      />
+      <Toaster />
     </ThemeProvider>
   )
 }

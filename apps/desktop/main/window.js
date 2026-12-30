@@ -4,6 +4,32 @@ const path = require('path');
 const fs = require('fs');
 const { BrowserWindow, dialog, nativeImage, app, nativeTheme } = require('electron');
 
+/** Fond de fenêtre avant le premier rendu : celui des pages, pour éviter un éclair d'une autre couleur (ADR-0109). */
+const WINDOW_BACKGROUND = { light: '#f3f6fc', dark: '#0a1228' };
+/** Boutons réduire, agrandir et fermer, dessinés par Windows par-dessus la page : `light` sur la photo et le thème sombre. */
+const CONTROL_COLORS = { light: '#ffffff', dark: '#0b1533' };
+const CONTROLS_HEIGHT = 40;
+
+function controlsOverlay(tone) {
+  return { color: '#00000000', symbolColor: CONTROL_COLORS[tone], height: CONTROLS_HEIGHT };
+}
+
+/**
+ * Accorde les boutons de la fenêtre à la page affichée derrière eux.
+ * @param {unknown} tone 'light' ou 'dark' ; toute autre valeur est ignorée.
+ * @returns {boolean} vrai si la couleur a été appliquée
+ */
+function setWindowControls(tone) {
+  if (process.platform !== 'win32' || !Object.prototype.hasOwnProperty.call(CONTROL_COLORS, tone)) return false;
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  try {
+    mainWindow.setTitleBarOverlay(controlsOverlay(tone));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 let mainWindow = null;
 let splashWindow = null;
 let appReadyHandler = null;
@@ -87,7 +113,6 @@ function createSplashWindow({ resourcesPath, baseDir, logToFile }) {
   if (splashWindow && !splashWindow.isDestroyed()) return;
 
   const appIcon = resolveAppIcon(resourcesPath, baseDir, logToFile);
-  const isDark = nativeTheme && nativeTheme.shouldUseDarkColors;
   const splashOpts = {
     width: 400,
     height: 300,
@@ -96,7 +121,7 @@ function createSplashWindow({ resourcesPath, baseDir, logToFile }) {
     transparent: false,
     resizable: false,
     show: false,
-    backgroundColor: isDark ? '#09090b' : '#fafafa',
+    backgroundColor: '#081642',
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -183,7 +208,11 @@ function createMainWindow({
     minWidth: 900,
     minHeight: 600,
     title: 'Facturier — Gestion & Facturation',
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    // ADR-0109 : pas de barre de titre sous Windows, la page occupe toute la fenêtre. La bande `.zone-fenetre`
+    // (app/globals.css) sert à la déplacer.
+    ...(process.platform === 'win32'
+      ? { titleBarStyle: 'hidden', titleBarOverlay: controlsOverlay(isDark ? 'light' : 'dark') }
+      : {}),
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -192,7 +221,7 @@ function createMainWindow({
       webSecurity: !isDev,
     },
     show: false,
-    backgroundColor: isDark ? '#09090b' : '#fafafa',
+    backgroundColor: isDark ? WINDOW_BACKGROUND.dark : WINDOW_BACKGROUND.light,
   };
   if (appIcon) {
     winOpts.icon = appIcon;
@@ -252,25 +281,23 @@ function createMainWindow({
       logToFile('ERROR', `[UI] Échec de mainWindow.loadURL: ${err.message}`);
       const errorHtml = `<!DOCTYPE html>
 <html lang="fr">
-<head><meta charset="UTF-8"><title>Démarrage en cours...</title></head>
-<body style="background:#fafafa;color:#0a0a0a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;gap:16px;">
-  <svg width="48" height="48" fill="none" viewBox="0 0 24 24" stroke="#003399" stroke-width="1.5">
-    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
-  </svg>
-  <h1 style="margin:0;font-size:1.25rem;color:#0a0a0a;font-weight:700">Initialisation du service Facturier</h1>
-  <p style="margin:0;color:#71717a;max-width:480px;text-align:center;line-height:1.6;font-size:0.9rem">
-    Le moteur local s'initialise (SQLite, cache...). Veuillez patienter quelques instants.
-  </p>
-  <p style="margin:0;font-family:monospace;font-size:0.75rem;background:#f4f4f5;padding:8px 16px;border-radius:6px;color:#71717a;max-width:480px;word-break:break-all">
-    ${err.message}
-  </p>
-  <button onclick="window.location.href='${appUrl}'" style="margin-top:8px;padding:10px 24px;background:#003399;border:none;
-    border-radius:8px;color:white;cursor:pointer;font-weight:600;font-size:0.9rem;letter-spacing:0.02em;
-    transition:background 0.2s" onmouseover="this.style.background='#002277'" onmouseout="this.style.background='#003399'">
-    Réessayer
-  </button>
-  <p style="margin:0;font-size:0.7rem;color:#a1a1aa">Journal de débogage : ${logPath}</p>
+<head><meta charset="UTF-8"><title>Facturier</title><style>
+  :root{color-scheme:light dark;--fond:#f3f6fc;--encre:#0b1533;--gris:#536080;--creux:#e7eeff;--bouton:#1450f5}
+  @media (prefers-color-scheme:dark){:root{--fond:#0a1228;--encre:#eef3ff;--gris:#a6b3d3;--creux:#1a2650;--bouton:#2f62f2}}
+  body{margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;
+    background:var(--fond);color:var(--encre);font:400 15px/1.5 'Segoe UI',system-ui,sans-serif;-webkit-app-region:drag}
+  h1{margin:0;font-size:22px;letter-spacing:-.02em} p{margin:0;max-width:480px;text-align:center;color:var(--gris)}
+  code{max-width:480px;padding:8px 14px;border-radius:10px;background:var(--creux);font:13px/1.4 Consolas,monospace;word-break:break-all}
+  button{-webkit-app-region:no-drag;margin-top:8px;height:44px;padding:0 22px;border:0;border-radius:12px;background:var(--bouton);
+    color:#fff;font:600 15px 'Segoe UI',system-ui,sans-serif;cursor:pointer}
+  button:focus-visible{outline:3px solid var(--bouton);outline-offset:2px} small{color:var(--gris);font-size:12px}
+</style></head>
+<body>
+  <h1>Facturier démarre encore</h1>
+  <p>Le service de l'ordinateur n'a pas répondu à temps. Vos données sont intactes. Attendez quelques instants, puis réessayez.</p>
+  <code>${err.message}</code>
+  <button onclick="window.location.href='${appUrl}'">Réessayer</button>
+  <small>Journal : ${logPath}</small>
 </body></html>`;
       mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(errorHtml)}`);
     });
@@ -289,7 +316,7 @@ function createMainWindow({
         isContentLoaded = true;
         // On s'assure d'avoir un fond neutre si la compilation Next.js est en cours
         if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.setBackgroundColor(isDark ? '#09090b' : '#f8fafc');
+          mainWindow.setBackgroundColor(isDark ? WINDOW_BACKGROUND.dark : WINDOW_BACKGROUND.light);
         }
         tryRevealMainWindow();
       }
@@ -433,6 +460,7 @@ module.exports = {
   focusExistingWindow,
   createMainWindow,
   getMainWindow,
+  setWindowControls,
   resolveAppIcon,
   notifyAppReady,
 };

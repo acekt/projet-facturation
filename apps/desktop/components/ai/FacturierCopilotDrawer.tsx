@@ -1,28 +1,12 @@
 "use client";
 
 import * as React from "react";
-import {
-  Sparkles,
-  Send,
-  Trash2,
-  ArrowUpRight,
-  Loader2,
-  Bot,
-  User as UserIcon,
-  WifiOff,
-  RefreshCw,
-  X,
-} from "lucide-react";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-  SheetClose,
-} from "@workspace/ui/components/sheet";
+import { ArrowUp, ArrowUpRight, Check, CloudOff, Loader2, RefreshCw, SquarePen, WifiOff, X } from "lucide-react";
+import { Sheet, SheetContent, SheetTitle, SheetDescription, SheetClose } from "@workspace/ui/components/sheet";
+import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
-import { Input } from "@workspace/ui/components/input";
+import { IconBubble } from "@workspace/ui/components/icon-tile";
+import { Illustration } from "@workspace/ui/components/illustration";
 import { cn } from "@/lib/utils";
 import { dispatchCommandNavigation } from "@/lib/command-navigation";
 import {
@@ -41,6 +25,8 @@ export interface FacturierCopilotDrawerProps {
   onOpenChange: (open: boolean) => void;
   contextTab?: string;
   onNavigate?: (page: string) => void;
+  /** Question posée ailleurs (tableau de bord), envoyée une seule fois : `id` change à chaque demande. */
+  question?: { id: number; text: string } | null;
 }
 
 interface ChatMessage {
@@ -57,12 +43,12 @@ interface CopilotWindow extends Window {
 }
 
 export const DEFAULT_COPILOT_PROMPTS: string[] = [
-  "📊 Bilan trésorerie & CA",
-  "⚠️ Factures en retard à relancer",
-  "📦 Audit des stocks critiques",
-  "✨ Préparer un nouveau devis client",
-  "🏆 Top clients & performance équipe",
-  "⚖️ Calcul des taxes & gestion des avoirs",
+  "Bilan de la trésorerie et des ventes",
+  "Factures en retard à relancer",
+  "Stocks critiques",
+  "Préparer un nouveau devis",
+  "Meilleurs clients et équipe",
+  "Calcul des taxes et avoirs",
 ];
 
 export const QUICK_COPILOT_PROMPTS = DEFAULT_COPILOT_PROMPTS;
@@ -81,7 +67,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-[11px]"
+          className="rounded-md bg-secondary px-1.5 py-0.5 font-code text-xs text-foreground"
         >
           {part.slice(1, -1)}
         </code>
@@ -94,15 +80,15 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
 function FormattedMarkdown({ content }: { content: string }) {
   const lines = content.split("\n");
   return (
-    <div className="space-y-1.5 text-[13px] leading-relaxed text-foreground/90">
+    <div className="space-y-1.5 text-base text-foreground select-text">
       {lines.map((line, idx) => {
         const trimmed = line.trim();
         if (!trimmed) return <div key={idx} className="h-1" />;
 
         if (trimmed.startsWith("- ") || trimmed.startsWith("• ")) {
           return (
-            <div key={idx} className="flex items-start gap-2 pl-1">
-              <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-primary/70 shrink-0" />
+            <div key={idx} className="flex items-start gap-2.5">
+              <span className="mt-[9px] size-1.5 shrink-0 rounded-full bg-royal" />
               <span className="flex-1">{renderInlineMarkdown(trimmed.slice(2))}</span>
             </div>
           );
@@ -111,8 +97,8 @@ function FormattedMarkdown({ content }: { content: string }) {
         const numberedMatch = trimmed.match(/^(\d+\.)\s+(.*)$/);
         if (numberedMatch) {
           return (
-            <div key={idx} className="flex items-start gap-2 pl-1">
-              <span className="font-mono text-xs font-bold text-primary shrink-0 mt-0.5">
+            <div key={idx} className="flex items-start gap-2.5">
+              <span className="shrink-0 font-bold text-primary tabular-nums">
                 {numberedMatch[1]}
               </span>
               <span className="flex-1">{renderInlineMarkdown(numberedMatch[2])}</span>
@@ -127,19 +113,17 @@ function FormattedMarkdown({ content }: { content: string }) {
 }
 
 const KPI_TONE_CLASSES: Record<NonNullable<CopilotKpiCard["tone"]>, string> = {
-  emerald:
-    "bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-800/50 text-emerald-700 dark:text-emerald-300",
-  rose: "bg-rose-50/80 dark:bg-rose-950/30 border-rose-200/80 dark:border-rose-800/50 text-rose-700 dark:text-rose-300",
-  amber:
-    "bg-amber-50/80 dark:bg-amber-950/30 border-amber-200/80 dark:border-amber-800/50 text-amber-700 dark:text-amber-300",
-  blue: "bg-blue-50/80 dark:bg-blue-950/30 border-blue-200/80 dark:border-blue-800/50 text-blue-700 dark:text-blue-300",
+  emerald: "bg-turquoise-soft text-turquoise-ink",
+  rose: "bg-corail-soft text-corail-ink",
+  amber: "bg-ambre-soft text-ambre-ink",
+  blue: "bg-royal-soft text-royal-ink",
 };
 
 function buildWelcomeMessage(companyName = "votre entreprise"): ChatMessage {
   return {
     id: "copilot-welcome",
     role: "assistant",
-    content: `Bonjour ! Je suis **Facturier Copilot**, votre assistant de pilotage financier et commercial connecté en temps réel aux comptes de **${companyName}**.\n- Suivez votre trésorerie, vos créances clients et l'état de vos stocks.\n- Préparez un devis ou une facture en 1 clic, ou obtenez une synthèse sur vos taxes et vos avoirs.`,
+    content: `Bonjour\u00a0! Posez-moi une question sur les comptes de **${companyName}** : trésorerie, factures à encaisser, stock, taxes ou avoirs.\nJe peux aussi préparer un devis ou une facture\u00a0: vous relisez, puis vous validez.`,
   };
 }
 
@@ -150,6 +134,7 @@ export function FacturierCopilotDrawer({
   onOpenChange,
   contextTab,
   onNavigate,
+  question,
 }: FacturierCopilotDrawerProps) {
   const [companyName, setCompanyName] = React.useState<string>("votre entreprise");
   const [suggestions, setSuggestions] = React.useState<string[]>(DEFAULT_COPILOT_PROMPTS);
@@ -166,10 +151,8 @@ export function FacturierCopilotDrawer({
   const lastPromptRef = React.useRef<string>("");
 
   const [hasApiKey, setHasApiKey] = React.useState<boolean | null>(null);
-  const [keyStatusLabel, setKeyStatusLabel] = React.useState<string | null>(null);
 
   const messagesEndRef = React.useRef<HTMLDivElement>(null);
-  const inputRef = React.useRef<HTMLInputElement>(null);
 
   const isOfflineLocked = !isOnline || serverOfflineError;
 
@@ -182,14 +165,7 @@ export function FacturierCopilotDrawer({
 
     try {
       const status = await getCopilotStatusAction();
-      if (status.success) {
-        setHasApiKey(status.data.hasApiKey);
-        if (status.data.hasApiKey && status.data.maskedKey) {
-          setKeyStatusLabel(
-            `${status.data.provider === "openai" ? "OpenAI" : "Gemini"} (${status.data.maskedKey})`
-          );
-        }
-      }
+      if (status.success) setHasApiKey(status.data.hasApiKey);
     } catch {
       // Non bloquant
     }
@@ -369,6 +345,18 @@ export function FacturierCopilotDrawer({
     }
   };
 
+  // Question venue du tableau de bord. Hors ligne, elle attend dans le champ au lieu d'être perdue.
+  const receiveQuestion = React.useEffectEvent((text: string) => {
+    if (isLoading || isOfflineLocked) setInputValue(text);
+    else void sendPrompt(text);
+  });
+  const receivedQuestionRef = React.useRef(0);
+  React.useEffect(() => {
+    if (!open || !question || question.id === receivedQuestionRef.current) return;
+    receivedQuestionRef.current = question.id;
+    receiveQuestion(question.text);
+  }, [open, question]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     void sendPrompt(inputValue);
@@ -393,165 +381,83 @@ export function FacturierCopilotDrawer({
     onOpenChange(false);
   };
 
+  const isNewConversation = messages.length === 1;
+  const status = isOfflineLocked
+    ? "Hors ligne\u00a0: une connexion Internet est requise."
+    : serviceUnavailable
+      ? "Le service est momentanément surchargé."
+      : hasApiKey === false
+        ? // ADR-0102 : sans clé côté serveur, ne pas annoncer un assistant prêt.
+          "Le Copilot n'est pas activé sur cet ordinateur."
+        : "Il lit vos factures, votre stock et votre trésorerie. Il prépare, vous décidez.";
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
         showCloseButton={false}
-        className="w-full sm:max-w-[440px] lg:max-w-[440px] p-0 flex flex-col gap-0 overflow-hidden bg-background"
+        className="inset-y-auto top-[max(14px,calc(var(--boutons-fenetre,0px)+6px))] right-3.5 bottom-3.5 h-auto w-[calc(100vw-28px)] rounded-[28px] bg-background sm:max-w-[560px] lg:max-w-[560px]"
       >
-        {/* En-tête du Copilot Cloud IA */}
-        <SheetHeader className="px-4 py-3.5 border-b border-border bg-card/95 backdrop-blur-sm">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-3 min-w-0">
-              <div
-                className={cn(
-                  "w-10 h-10 rounded-xl text-white flex items-center justify-center shadow-md shrink-0",
-                  isOfflineLocked
-                    ? "bg-gradient-to-br from-rose-500 to-amber-600 shadow-rose-500/20"
-                    : "bg-gradient-to-br from-blue-600 to-indigo-600 shadow-blue-600/20"
-                )}
-              >
-                {isOfflineLocked ? <WifiOff className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
-              </div>
-              <div className="min-w-0">
-                <SheetTitle className="text-base font-bold text-foreground truncate flex items-center gap-1.5">
-                  <span>Facturier Copilot</span>
-                  <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                    IA
-                  </span>
-                </SheetTitle>
-                <SheetDescription
-                  className={cn(
-                    "flex items-center gap-1.5 text-[11px] font-medium mt-0.5",
-                    isOfflineLocked
-                      ? "text-rose-600 dark:text-rose-400"
-                      : "text-emerald-600 dark:text-emerald-400"
-                  )}
-                >
-                  {isOfflineLocked ? (
-                    <span className="truncate">🔴 Hors-ligne • Connexion Internet requise</span>
-                  ) : serviceUnavailable ? (
-                    <span className="truncate text-amber-600 dark:text-amber-400">
-                      🟠 Connecté • Service IA momentanément indisponible
-                    </span>
-                  ) : hasApiKey === false ? (
-                    // ADR-0102 : sans clé IA côté serveur, ne pas annoncer un assistant « connecté ».
-                    <span className="truncate text-amber-600 dark:text-amber-400" title="Clé API absente du serveur">
-                      🟠 Service IA non configuré
-                    </span>
-                  ) : (
-                    <>
-                      <span className="relative flex h-2 w-2 shrink-0">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                      </span>
-                      <span className="truncate">Assistant Financier Connecté • Données en direct</span>
-                    </>
-                  )}
-                </SheetDescription>
-              </div>
+        <header className="on-photo relative shrink-0 rounded-t-[28px] bg-[radial-gradient(90%_130%_at_12%_0%,#3e7bff_0%,rgba(62,123,255,0)_60%),linear-gradient(165deg,#1746d8_0%,#0c2a86_60%,#081b57_100%)] px-6 pt-6 pb-7 min-[480px]:pl-[176px]">
+          <Illustration name="robot" className="absolute -top-1 -left-5 z-10 hidden h-[184px] w-[165px] drop-shadow-[0_18px_18px_rgba(3,10,40,.4)] min-[480px]:block" />
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <SheetTitle className="text-2xl text-white">Copilot</SheetTitle>
+              <SheetDescription className="pt-1.5 text-base text-pretty text-[#e1eaff]" aria-live="polite">
+                {status}
+              </SheetDescription>
             </div>
-
-            <div className="flex items-center gap-1 shrink-0">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={handleClear}
-                aria-label="Nouvelle conversation (Effacer l'historique)"
-                title="Nouvelle conversation (Effacer l'historique)"
-                className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground gap-1.5 shrink-0 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Effacer</span>
-              </Button>
+            <div className="flex shrink-0 gap-2">
+              {!isNewConversation && (
+                <Button type="button" variant="glass" size="icon" onClick={handleClear} aria-label="Nouvelle conversation" title="Nouvelle conversation">
+                  <SquarePen aria-hidden="true" />
+                </Button>
+              )}
               <SheetClose asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Fermer"
-                  className="h-8 w-8 text-muted-foreground hover:text-foreground cursor-pointer rounded-lg"
-                >
-                  <X className="w-4 h-4" />
+                <Button type="button" variant="glass" size="icon" aria-label="Fermer" title="Fermer">
+                  <X aria-hidden="true" />
                 </Button>
               </SheetClose>
             </div>
           </div>
-        </SheetHeader>
+        </header>
 
-        {/* Barre de Suggestions Rapides (Quick Prompts en 1 clic) */}
-        <div className="px-4 py-2 border-b border-border/60 bg-muted/20 shrink-0">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
-            Suggestions rapides (1 clic)
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {suggestions.map((suggestion) => (
-              <button
-                key={suggestion}
-                type="button"
-                disabled={isLoading || isOfflineLocked}
-                onClick={() => void sendPrompt(suggestion)}
-                className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-medium bg-card border border-border/80 hover:border-primary/50 hover:bg-primary/5 hover:text-primary transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed text-left"
-              >
-                {suggestion}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Fil de discussion avec Blocage Hors-Ligne, Config Clé API & Generative UI */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="flex-1 space-y-3.5 overflow-y-auto px-6 pt-9 pb-5">
           {isOfflineLocked && (
-            <div
-              data-testid="copilot-offline-banner"
-              className="rounded-2xl border border-rose-200 dark:border-rose-800/60 bg-rose-50/70 dark:bg-rose-950/30 p-4 space-y-3"
-            >
+            <div data-testid="copilot-offline-banner" className="panel space-y-3.5 p-4">
               <div className="flex items-start gap-3">
-                <div className="w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
-                  <WifiOff className="w-4 h-4" />
-                </div>
-                <div className="space-y-1 min-w-0">
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Connexion Internet requise pour Facturier Copilot
-                  </h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    L&apos;agent intelligent Facturier Copilot nécessite une connexion Internet active pour solliciter le modèle de raisonnement Cloud. Vos opérations de facturation, devis, avoirs et trésorerie restent 100 % disponibles hors-ligne.
+                <IconBubble icon={WifiOff} tone="corail" />
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold">Le Copilot a besoin d&apos;Internet</h3>
+                  <p className="pt-0.5 text-sm text-muted-foreground">
+                    Il réfléchit sur un service en ligne. Vos factures, devis, avoirs et comptes restent disponibles hors connexion.
                   </p>
                 </div>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void refreshConnectionAndKeyStatus()}
-                className="w-full h-8 text-xs gap-1.5 border-rose-200 dark:border-rose-800 bg-card hover:bg-rose-100/50 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Vérifier la connexion</span>
+              <Button type="button" variant="outline" onClick={() => void refreshConnectionAndKeyStatus()} className="w-full">
+                <RefreshCw aria-hidden="true" />
+                Vérifier la connexion
               </Button>
             </div>
           )}
 
           {!isOfflineLocked && serviceUnavailable && (
-            <div
-              data-testid="copilot-service-banner"
-              className="rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 p-4 space-y-3"
-            >
-              <p className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
-                Votre connexion Internet est active, mais le service d&apos;intelligence artificielle est temporairement surchargé. Une nouvelle tentative automatique a déjà été effectuée.
-              </p>
+            <div data-testid="copilot-service-banner" className="panel space-y-3.5 p-4">
+              <div className="flex items-start gap-3">
+                <IconBubble icon={CloudOff} tone="ambre" />
+                <p className="min-w-0 text-sm text-muted-foreground">
+                  Votre connexion fonctionne, mais le service d&apos;intelligence artificielle est surchargé. Une nouvelle tentative automatique a déjà été faite.
+                </p>
+              </div>
               <Button
                 type="button"
-                size="sm"
                 variant="outline"
                 disabled={isLoading || !lastPromptRef.current}
                 onClick={() => void sendPrompt(lastPromptRef.current)}
-                className="w-full h-8 text-xs gap-1.5 cursor-pointer"
+                className="w-full"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Réessayer la dernière question</span>
+                <RefreshCw aria-hidden="true" />
+                Reposer la dernière question
               </Button>
             </div>
           )}
@@ -559,127 +465,90 @@ export function FacturierCopilotDrawer({
           {messages.map((msg) => {
             if (msg.role === "user") {
               return (
-                <div key={msg.id} className="flex items-start justify-end gap-2">
-                  <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-primary text-primary-foreground px-3.5 py-2.5 text-[13px] shadow-sm">
+                <div key={msg.id} className="flex justify-end">
+                  <p className="max-w-[85%] rounded-2xl rounded-br-md bg-linear-to-b from-[#2e66ff] to-[#1450f5] px-4 py-2.5 text-base break-words whitespace-pre-wrap text-white shadow-[0_12px_22px_-14px_rgba(20,80,245,.9)] select-text">
                     {msg.content}
-                  </div>
-                  <div className="w-7 h-7 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0 mt-0.5">
-                    <UserIcon className="w-3.5 h-3.5" />
-                  </div>
+                  </p>
                 </div>
               );
             }
 
             const res = msg.response;
             return (
-              <div key={msg.id} className="flex items-start gap-2.5">
-                <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
-                  <Bot className="w-3.5 h-3.5" />
-                </div>
-                <div className="flex-1 min-w-0 space-y-2">
-                  {res?.executedTool && (
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/60 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                      <span>✓ {res.executedTool}</span>
-                    </div>
-                  )}
+              <div key={msg.id} className={cn("panel space-y-3.5 rounded-bl-md p-4", msg.error && "bg-corail-soft shadow-none")}>
+                <FormattedMarkdown content={msg.content} />
 
-                  <div
-                    className={cn(
-                      "rounded-2xl rounded-tl-sm border p-3.5 shadow-xs space-y-3",
-                      msg.error
-                        ? "bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 text-rose-800 dark:text-rose-200"
-                        : "bg-card border-border"
-                    )}
-                  >
-                    <FormattedMarkdown content={msg.content} />
-
-                    {res?.kpiCards && res.kpiCards.length > 0 && (
-                      <div className="grid grid-cols-2 gap-2 pt-1">
-                        {res.kpiCards.map((kpi, idx) => (
-                          <div
-                            key={`${msg.id}-kpi-${idx}`}
-                            className={cn(
-                              "rounded-xl border px-2.5 py-2 min-w-0",
-                              KPI_TONE_CLASSES[kpi.tone || "blue"]
-                            )}
-                          >
-                            <div className="text-[10px] font-medium opacity-80 leading-tight">
-                              {kpi.label}
-                            </div>
-                            <div className="text-xs sm:text-[13px] font-bold tabular-nums break-words leading-snug mt-0.5">
-                              {kpi.value}
-                            </div>
-                          </div>
-                        ))}
+                {res?.kpiCards && res.kpiCards.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {res.kpiCards.map((kpi, idx) => (
+                      <div key={`${msg.id}-kpi-${idx}`} className={cn("min-w-0 rounded-xl px-3.5 py-2.5", KPI_TONE_CLASSES[kpi.tone || "blue"])}>
+                        <div className="text-xs font-medium">{kpi.label}</div>
+                        <div className="text-lg leading-snug font-bold break-words tabular-nums">{kpi.value}</div>
                       </div>
-                    )}
-
-                    {res?.actionButtons && res.actionButtons.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-1 border-t border-border/60">
-                        {res.actionButtons.map((btn, idx) => (
-                          <Button
-                            key={`${msg.id}-act-${idx}`}
-                            type="button"
-                            size="sm"
-                            variant={idx === 0 ? "default" : "outline"}
-                            onClick={() => handleActionClick(btn)}
-                            className="h-8 text-xs gap-1.5 cursor-pointer"
-                          >
-                            <span>{btn.label}</span>
-                            <ArrowUpRight className="w-3.5 h-3.5" />
-                          </Button>
-                        ))}
-                      </div>
-                    )}
+                    ))}
                   </div>
-                </div>
+                )}
+
+                {res?.actionButtons && res.actionButtons.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {res.actionButtons.map((btn, idx) => (
+                      <Button key={`${msg.id}-act-${idx}`} type="button" variant={idx === 0 ? "default" : "outline"} onClick={() => handleActionClick(btn)}>
+                        {btn.label}
+                        <ArrowUpRight aria-hidden="true" />
+                      </Button>
+                    ))}
+                  </div>
+                )}
+
+                {res?.executedTool && (
+                  <Badge variant="success" className="max-w-full">
+                    <Check aria-hidden="true" />
+                    <span className="truncate">{res.executedTool}</span>
+                  </Badge>
+                )}
               </div>
             );
           })}
 
-          {isLoading && (
-            <div className="flex items-center gap-2.5 text-xs text-muted-foreground pl-1">
-              <div className="w-7 h-7 rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center shrink-0">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              </div>
-              <span className="animate-pulse font-medium">
-                Analyse et synthèse des données en cours...
-              </span>
+          {isNewConversation && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {suggestions.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  disabled={isLoading || isOfflineLocked}
+                  onClick={() => void sendPrompt(suggestion)}
+                  className="min-h-11 cursor-pointer rounded-full bg-primary-light px-4 py-2 text-left text-sm font-semibold text-primary transition-shadow hover:shadow-[inset_0_0_0_1.5px_var(--primary)] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50"
+                >
+                  {suggestion}
+                </button>
+              ))}
             </div>
+          )}
+
+          {isLoading && (
+            <p role="status" className="flex items-center gap-2.5 text-sm font-medium text-muted-foreground">
+              <Loader2 className="size-[18px] animate-spin text-primary" aria-hidden="true" />
+              Lecture de vos comptes…
+            </p>
           )}
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Zone de saisie en bas */}
-        <form
-          onSubmit={handleSubmit}
-          className="p-3.5 border-t border-border bg-card flex items-center gap-2 shrink-0"
-        >
-          <Input
-            ref={inputRef}
-            value={inputValue}
-            onChange={(e) => setInputValue(e.target.value)}
-            placeholder={
-              isOfflineLocked
-                ? "Connexion Internet requise…"
-                : "Posez une question ou préparez un document…"
-            }
-            disabled={isLoading || isOfflineLocked}
-            className="flex-1 h-10 text-xs bg-background"
-          />
-          <Button
-            type="submit"
-            size="icon"
-            disabled={isLoading || isOfflineLocked || !inputValue.trim()}
-            aria-label="Envoyer au Copilot"
-            className="h-10 w-10 shrink-0 cursor-pointer"
-          >
-            {isLoading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Send className="w-4 h-4" />
-            )}
-          </Button>
+        <form onSubmit={handleSubmit} className="shrink-0 border-t border-border px-6 pt-3.5 pb-[22px]">
+          <div className="flex items-center rounded-2xl border border-input bg-card p-1 focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/15 has-[input:disabled]:opacity-60">
+            <input
+              aria-label="Question au Copilot"
+              value={inputValue}
+              onChange={(e) => setInputValue(e.target.value)}
+              placeholder={isOfflineLocked ? "Connexion Internet requise" : "Posez une question ou préparez un document"}
+              disabled={isLoading || isOfflineLocked}
+              className="h-12 min-w-0 flex-1 bg-transparent px-3.5 text-base text-foreground outline-none placeholder:text-muted-foreground"
+            />
+            <Button type="submit" size="icon-lg" disabled={isLoading || isOfflineLocked || !inputValue.trim()} aria-label="Envoyer au Copilot" className="rounded-xl">
+              {isLoading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}
+            </Button>
+          </div>
         </form>
       </SheetContent>
     </Sheet>

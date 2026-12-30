@@ -1,122 +1,107 @@
 "use client";
 
 import * as React from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@workspace/ui/components/dialog";
-import { VisuallyHidden } from "@workspace/ui/components/visually-hidden";
+import { PackageSearch, Pencil } from "lucide-react";
 import { Button } from "@workspace/ui/components/button";
-import { StatusBadge } from "@workspace/ui/components/status-badge";
-import { Edit2 } from "lucide-react";
-import { formatCurrency } from "@/lib/utils";
-import { formatStockQuantity } from "@/lib/utils/stock-item";
+import { DetailsDialog, DetailsNote, DetailsRows, DetailsSection, FactStrip } from "@/components/features/common/DetailsDialog";
+import { StockGauge, StockLevelBadge } from "@/components/features/common/StockLevel";
 import type { Service, User } from "@/lib/store";
+import { formatCurrency, formatNumberOnly } from "@/lib/utils";
+import { formatDayInWords } from "@/lib/utils/date-time";
+import { plural } from "@/lib/utils/french";
 import { Permissions } from "@/lib/permissions";
-import { ServiceIcon, isTrackedService } from "./ServiceViews";
+import type { ServiceUsage } from "@/lib/utils/service-usage";
+import { getStockItemName, getStockThreshold, getStockValue } from "@/lib/utils/stock-item";
+import { ServiceIcon, categoryOf, isTrackedService } from "./ServiceIcon";
+import { stockNote } from "./ServicePreview";
+import { getServiceStockLabel, openInStock } from "./ServiceViews";
 
 interface ServiceDetailsDialogProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   service: Service | null;
+  usage?: ServiceUsage;
   user: User | null;
+  todayIso: string;
   onEdit: (service: Service) => void;
 }
 
-export function ServiceDetailsDialog({
-  isOpen,
-  onOpenChange,
-  service,
-  user,
-  onEdit,
-}: ServiceDetailsDialogProps) {
+export function ServiceDetailsDialog({ isOpen, onOpenChange, service, usage, user, todayIso, onEdit }: ServiceDetailsDialogProps) {
   if (!service) return null;
-
-  const quantity = Number(service.stockQuantity) || 0;
-  const threshold = Number(service.minStockAlert ?? 5);
+  const tracked = isTrackedService(service);
+  const note = tracked ? stockNote(service) : null;
+  const close = (then: () => void) => () => {
+    onOpenChange(false);
+    then();
+  };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-card border-border sm:max-w-lg max-h-[88vh] flex flex-col overflow-hidden">
-        <DialogHeader className="p-0">
-          <div className="flex items-start gap-3 min-w-0 pr-6">
-            <ServiceIcon service={service} />
-            <div className="min-w-0 flex-1">
-              <DialogTitle className="break-words leading-snug text-base font-bold text-foreground">{service.name}</DialogTitle>
-              <div className="mt-1.5">
-                <StatusBadge variant="neutral" label={service.category || "Non classé"} />
-              </div>
-            </div>
-          </div>
-          <VisuallyHidden>
-            <DialogDescription>Détails du service</DialogDescription>
-          </VisuallyHidden>
-        </DialogHeader>
-
-        <div className="-mx-6 px-6 flex-1 min-h-0 overflow-y-auto space-y-4 text-sm">
-          <div className="p-4 rounded-xl bg-secondary/40 border border-border/60">
-            <div className="text-xs font-semibold text-muted-foreground">Prix unitaire HT</div>
-            <div className="text-xl font-bold tabular-nums text-foreground mt-0.5">{formatCurrency(service.unitPrice)}</div>
-          </div>
-
-          {isTrackedService(service) && (
-            <div className="p-3.5 rounded-lg bg-secondary/20 border border-border/50 space-y-2.5">
-              <div className="flex items-center justify-between gap-3">
-                <div className="text-xs font-semibold text-muted-foreground">Stock</div>
-                {quantity <= 0 ? (
-                  <StatusBadge variant="danger" label="En rupture" />
-                ) : quantity <= threshold ? (
-                  <StatusBadge variant="warning" label="Stock faible" />
-                ) : (
-                  <StatusBadge variant="success" label="En stock" />
-                )}
-              </div>
-              <dl className="grid grid-cols-3 gap-3 text-xs">
-                <div className="min-w-0">
-                  <dt className="text-muted-foreground">Article</dt>
-                  <dd className="font-medium text-foreground mt-0.5 break-words">{service.stockItemName || service.name}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Quantité</dt>
-                  <dd className="font-medium text-foreground mt-0.5 tabular-nums">{formatStockQuantity(quantity, service.unit)}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Seuil d&apos;alerte</dt>
-                  <dd className="font-medium text-foreground mt-0.5 tabular-nums">{threshold}</dd>
-                </div>
-              </dl>
-            </div>
-          )}
-
-          <div className="space-y-2">
-            <div className="text-xs font-semibold text-muted-foreground">Description</div>
-            <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words">
-              {service.description?.trim() || <span className="text-muted-foreground">Aucune description</span>}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 pt-4 border-t border-border">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+    <DetailsDialog
+      open={isOpen}
+      onOpenChange={onOpenChange}
+      media={<ServiceIcon service={service} className="size-12 rounded-2xl" />}
+      title={service.name}
+      description={categoryOf(service)}
+      status={tracked ? <StockLevelBadge item={service} /> : undefined}
+      footer={
+        <>
+          <Button variant="outline" className="mr-auto" onClick={() => onOpenChange(false)}>
             Fermer
           </Button>
-          {Permissions.manageCatalog(user?.role) && (
-            <Button
-              variant="default"
-              className="gap-1.5"
-              onClick={() => {
-                onOpenChange(false);
-                onEdit(service);
-              }}
-            >
-              <Edit2 className="w-4 h-4" /> Modifier
+          {tracked && (
+            <Button variant="outline" onClick={close(() => openInStock(service))}>
+              <PackageSearch /> Ouvrir dans le stock
             </Button>
           )}
+          {Permissions.manageCatalog(user?.role) && (
+            <Button onClick={close(() => onEdit(service))}>
+              <Pencil /> Modifier
+            </Button>
+          )}
+        </>
+      }
+    >
+      <FactStrip
+        facts={[
+          { label: "Prix unitaire HT", value: formatCurrency(service.unitPrice) },
+          ...(tracked
+            ? [
+                { label: "En stock", value: getServiceStockLabel(service) },
+                { label: "Valeur au prix de vente", value: formatCurrency(getStockValue(service)) },
+              ]
+            : [{ label: "Factures émises", value: formatNumberOnly(usage?.invoiceCount ?? 0) }]),
+        ]}
+      />
+
+      {note && (
+        <div className="space-y-3.5">
+          <p className="flex items-baseline justify-between gap-3 text-sm text-muted-foreground tabular-nums">
+            <span>{getServiceStockLabel(service)} en stock</span>
+            <span>Seuil {formatNumberOnly(getStockThreshold(service))}</span>
+          </p>
+          <StockGauge item={service} />
+          <DetailsNote icon={note.icon} tone={note.tone}>{note.text}</DetailsNote>
         </div>
-      </DialogContent>
-    </Dialog>
+      )}
+
+      <DetailsSection title="Description">
+        <p className="text-sm break-words whitespace-pre-wrap text-foreground">
+          {service.description?.trim() || <span className="text-muted-foreground">Aucune description.</span>}
+        </p>
+      </DetailsSection>
+
+      <DetailsSection title="Utilisation">
+        <DetailsRows
+          rows={[
+            ...(tracked ? ([["Nom dans la gestion de stock", getStockItemName(service)]] as const) : []),
+            ["Unité", service.unit?.trim() || "Unité"],
+            [
+              "Facturation",
+              usage ? `${formatNumberOnly(usage.invoiceCount)} facture${plural(usage.invoiceCount)}, dernière le ${formatDayInWords(usage.lastOn, todayIso, "long", "—")}` : "Pas encore facturé",
+            ],
+          ]}
+        />
+      </DetailsSection>
+    </DetailsDialog>
   );
 }

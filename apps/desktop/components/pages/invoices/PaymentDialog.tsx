@@ -2,28 +2,19 @@
 
 import * as React from "react";
 import { RefreshCw } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@workspace/ui/components/dialog";
 import { Button } from "@workspace/ui/components/button";
-import { Input } from "@workspace/ui/components/input";
-import { Label } from "@workspace/ui/components/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select";
 import { DatePicker } from "@workspace/ui/components/date-picker";
+import { InitialsAvatar } from "@workspace/ui/components/icon-tile";
+import { Input } from "@workspace/ui/components/input";
 import { EditableSelect } from "@/components/features/common/EditableSelect";
+import { FieldRow, focusFirstInvalid } from "@/components/features/common/FieldRow";
+import { FormDialog } from "@/components/features/common/FormDialog";
+import { NumberField } from "@/components/features/common/NumberField";
+import { QuickChoices } from "@/components/features/common/QuickChoices";
 import { DEFAULT_PAYMENT_METHODS } from "@/lib/constants/payment-methods";
 import { formatCurrency, formatDate, formatNumberOnly, getLocalTodayIso, parseDateInputToIso } from "@/lib/utils";
-import { getInvoicePaymentSummary } from "@/lib/utils/invoice-payment";
+import { documentTitle } from "@/lib/utils/document-number";
+import { getInvoicePaymentSummary, type InvoicePaymentSummary } from "@/lib/utils/invoice-payment";
 import type { CreditNote, Invoice } from "@/lib/store";
 
 export function generateAutoPaymentReference(dateStr?: string): string {
@@ -53,65 +44,44 @@ interface PaymentDialogProps {
   onSubmit: (values: PaymentFormValues) => Promise<boolean>;
 }
 
-const Progress = ({ value }: { value: number }) => (
-  <div
-    className="w-full bg-secondary overflow-hidden rounded-full h-2"
-    role="progressbar"
-    aria-label="Part réglée de la facture"
-    aria-valuenow={value}
-    aria-valuemin={0}
-    aria-valuemax={100}
-  >
-    <div className="h-full bg-primary transition-all" style={{ width: `${value}%` }} />
-  </div>
-);
-
-/** Montant saisi : chiffres seulement (le FCFA n'a pas de centimes), espaces tolérés. */
-function parseAmount(raw: string): number {
-  const digits = raw.replace(/\D/g, "");
-  return digits === "" ? NaN : Number(digits);
-}
-
-export function getPaymentAmountError(raw: string, remaining: number): string | null {
-  const amount = parseAmount(raw);
-  if (Number.isNaN(amount)) return "Saisissez le montant reçu.";
-  if (amount <= 0) return "Le montant doit être supérieur à 0.";
+export function getPaymentAmountError(amount: number, remaining: number): string | null {
+  if (!(amount > 0)) return "Saisissez le montant reçu.";
   if (amount > remaining) return `Le montant dépasse le reste à payer (${formatCurrency(remaining)}).`;
   return null;
 }
 
-export function PaymentDialog({ isOpen, onOpenChange, invoice, creditNotes = [], onSubmit }: PaymentDialogProps) {
-  const summary = invoice ? getInvoicePaymentSummary(invoice, creditNotes) : null;
-  const remaining = summary?.remaining ?? 0;
+/** Montants courants : tout ce qui reste, ou un acompte sur le total, tant qu'il ne dépasse pas ce reste. */
+export function quickPayments(total: number, remaining: number): { value: number; label: string }[] {
+  const deposits = [50, 30]
+    .map((percent) => ({ value: Math.round((total * percent) / 100), label: `${percent}\u00a0% du total` }))
+    .filter((deposit) => deposit.value > 0 && deposit.value < remaining);
+  return [{ value: remaining, label: "Solde complet" }, ...deposits];
+}
 
-  const [paymentType, setPaymentType] = React.useState<"full" | "acompte">("full");
-  const [amount, setAmount] = React.useState("");
+/** Encaissement d'une facture. Le reste à payer est proposé ; un acompte se tape directement. */
+export function PaymentDialog({ isOpen, onOpenChange, invoice, creditNotes = [], onSubmit }: PaymentDialogProps) {
+  return isOpen && invoice ? (
+    <PaymentForm key={invoice.id} invoice={invoice} summary={getInvoicePaymentSummary(invoice, creditNotes)} onOpenChange={onOpenChange} onSubmit={onSubmit} />
+  ) : null;
+}
+
+function PaymentForm({ onOpenChange, onSubmit, ...opened }: Pick<PaymentDialogProps, "onOpenChange" | "onSubmit"> & { invoice: Invoice; summary: InvoicePaymentSummary }) {
+  // Chiffres de l'ouverture : la facture se met à jour derrière la fenêtre juste avant qu'elle se ferme.
+  const [{ invoice, summary }] = React.useState(opened);
+  const { remaining } = summary;
+  const [amount, setAmount] = React.useState(remaining);
   const [method, setMethod] = React.useState("Espèces");
   const [date, setDate] = React.useState(getLocalTodayIso);
-  const [reference, setReference] = React.useState("");
+  const [reference, setReference] = React.useState(() => generateAutoPaymentReference());
   const [referenceIsAuto, setReferenceIsAuto] = React.useState(true);
   const [showErrors, setShowErrors] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const submitLockRef = React.useRef(false);
-  const amountRef = React.useRef<HTMLInputElement>(null);
 
-  // Formulaire neuf à chaque ouverture : rien ne reste de la facture précédente.
-  const invoiceId = invoice?.id;
-  React.useEffect(() => {
-    if (!isOpen) return;
-    const today = getLocalTodayIso();
-    setPaymentType("full");
-    setAmount("");
-    setMethod("Espèces");
-    setDate(today);
-    setReference(generateAutoPaymentReference(today));
-    setReferenceIsAuto(true);
-    setShowErrors(false);
-  }, [isOpen, invoiceId]);
-
-  const effectiveAmount = paymentType === "full" ? String(remaining) : amount;
-  const amountError = getPaymentAmountError(effectiveAmount, remaining);
-  const payments = invoice?.payments ?? [];
+  const amountError = getPaymentAmountError(amount, remaining);
+  // Un montant trop élevé se signale pendant la saisie ; un champ vide, seulement à l'enregistrement.
+  const shownError = amount > 0 || showErrors ? amountError : null;
+  const quick = quickPayments(invoice.total, remaining);
 
   const handleDateChange = (iso: string) => {
     setDate(iso);
@@ -119,23 +89,18 @@ export function PaymentDialog({ isOpen, onOpenChange, invoice, creditNotes = [],
     if (referenceIsAuto) setReference(generateAutoPaymentReference(iso));
   };
 
-  const handleSubmit = async (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitLockRef.current) return;
     if (amountError || !date) {
       setShowErrors(true);
-      amountRef.current?.focus();
+      focusFirstInvalid(event.currentTarget);
       return;
     }
     submitLockRef.current = true;
     setIsSubmitting(true);
     try {
-      const ok = await onSubmit({
-        amount: parseAmount(effectiveAmount),
-        paymentMethod: method || "Espèces",
-        date,
-        reference: reference.trim(),
-      });
+      const ok = await onSubmit({ amount, paymentMethod: method || "Espèces", date, reference: reference.trim() });
       if (ok) onOpenChange(false);
     } finally {
       submitLockRef.current = false;
@@ -144,173 +109,134 @@ export function PaymentDialog({ isOpen, onOpenChange, invoice, creditNotes = [],
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => { if (open || !submitLockRef.current) onOpenChange(open); }}>
-      <DialogContent className="bg-card border-border" side="right">
-        <DialogHeader>
-          <DialogTitle className="text-foreground">Enregistrer un règlement</DialogTitle>
-          <DialogDescription>
-            {invoice ? (
-              <>
-                Facture <span className="font-mono">{invoice.number}</span> · {invoice.clientName}
-              </>
-            ) : (
-              "Enregistrement d'un règlement"
-            )}
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} noValidate className="space-y-4 py-4">
-          {invoice && summary && (
-            <div className="p-3 bg-secondary/30 rounded-lg border border-border/50 space-y-2">
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground font-medium">Progression du règlement</span>
-                <span className="font-bold text-primary tabular-nums">{summary.progress} %</span>
-              </div>
-              <Progress value={summary.progress} />
-              <div className="flex justify-between text-xs pt-1">
-                <span className="text-muted-foreground">Reste à payer</span>
-                <span className="font-bold text-foreground tabular-nums">{formatCurrency(remaining)}</span>
-              </div>
-              {summary.credited > 0 && (
-                <div className="flex justify-between text-xs">
-                  <span className="text-muted-foreground">Avoirs déduits</span>
-                  <span className="font-semibold tabular-nums">-{formatCurrency(summary.credited)}</span>
-                </div>
-              )}
-              {payments.length > 0 && (
-                <div className="pt-2 mt-1 border-t border-border/40 space-y-1.5">
-                  <span className="text-xs font-semibold text-muted-foreground">Historique des acomptes</span>
-                  {payments.map((p) => (
-                    <div key={p.id} className="flex justify-between gap-3 text-xs">
-                      <span className="tabular-nums">
-                        {formatDate(p.date)} ({p.paymentMethod})
-                      </span>
-                      <span className="font-semibold tabular-nums whitespace-nowrap">{formatCurrency(p.amount)}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+    <FormDialog
+      open
+      onOpenChange={onOpenChange}
+      media={<InitialsAvatar name={invoice.clientName} className="size-12" />}
+      title="Enregistrer un règlement"
+      description={`${documentTitle("Facture", invoice.number)}, ${invoice.clientName}`}
+      onSubmit={handleSubmit}
+      isPending={isSubmitting}
+      submitLabel="Enregistrer le règlement"
+      submitDisabled={remaining <= 0}
+      bodyClassName="space-y-5"
+    >
+      <PaymentProgress invoice={invoice} summary={summary} />
+
+      <div className="space-y-2.5">
+        <FieldRow
+          id="payment-amount"
+          label="Montant reçu en FCFA"
+          required
+          error={shownError}
+          hint={shownError ? undefined : amount === remaining ? "La facture sera soldée." : `Il restera ${formatCurrency(remaining - amount)} à payer.`}
+        >
+          {(aria) => (
+            <NumberField {...aria} value={amount} onValueChange={setAmount} emptyWhenZero disabled={isSubmitting} className="h-14 px-4 text-xl font-bold tracking-[-0.02em] tabular-nums" />
           )}
+        </FieldRow>
+        {quick.length > 1 && (
+          <QuickChoices label="Montants courants" options={quick} value={quick.find((choice) => choice.value === amount)?.value ?? null} onChange={setAmount} disabled={isSubmitting} />
+        )}
+      </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="payment-type" className="text-muted-foreground">Type de règlement</Label>
-            <Select value={paymentType} onValueChange={(value) => setPaymentType(value as "full" | "acompte")} disabled={isSubmitting}>
-              <SelectTrigger id="payment-type" className="w-full h-10">
-                <SelectValue placeholder="Sélectionner..." />
-              </SelectTrigger>
-              <SelectContent className="bg-card border-border">
-                <SelectItem value="full">Solde complet</SelectItem>
-                <SelectItem value="acompte">Acompte ou règlement partiel</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="payment-amount" className="text-muted-foreground">
-              Montant reçu (FCFA) <span className="text-destructive">*</span>
-            </Label>
-            <Input
-              ref={amountRef}
-              id="payment-amount"
-              type="text"
-              inputMode="numeric"
-              autoComplete="off"
-              placeholder={`Maximum ${formatCurrency(remaining)}`}
-              value={paymentType === "full" ? formatNumberOnly(remaining) : amount}
-              onChange={(e) => setAmount(e.target.value.replace(/[^\d\s]/g, ""))}
-              onBlur={() => {
-                const parsed = parseAmount(amount);
-                if (!Number.isNaN(parsed)) setAmount(formatNumberOnly(parsed));
-              }}
-              className="h-11 font-bold text-lg tabular-nums"
-              disabled={paymentType === "full" || isSubmitting}
-              aria-invalid={Boolean(amountError) && (showErrors || amount !== "") && paymentType === "acompte"}
-              aria-describedby="payment-amount-help"
-            />
-            <p id="payment-amount-help" className="text-xs" aria-live="polite">
-              {paymentType === "acompte" && amountError && (showErrors || amount !== "") ? (
-                <span className="text-destructive font-medium">{amountError}</span>
-              ) : (
-                <span className="text-muted-foreground">
-                  {paymentType === "full" ? "La facture sera soldée." : `Reste à payer : ${formatCurrency(remaining)}`}
-                </span>
-              )}
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="payment-date" className="text-muted-foreground">
-              Date du règlement <span className="text-destructive">*</span>
-            </Label>
-            <DatePicker
-              id="payment-date"
-              label="Date du règlement"
-              value={date}
-              onChange={handleDateChange}
-              max={getLocalTodayIso()}
-              placeholder="JJ/MM/AAAA"
-              disabled={isSubmitting}
-              className="h-10 bg-background"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="payment-method" className="text-muted-foreground">Mode de règlement</Label>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <FieldRow id="payment-date" label="Date du règlement" required error={showErrors && !date ? "Choisissez la date du règlement." : null}>
+          {(aria) => <DatePicker {...aria} label="Date du règlement" value={date} onChange={handleDateChange} max={getLocalTodayIso()} placeholder="JJ/MM/AAAA" disabled={isSubmitting} />}
+        </FieldRow>
+        <FieldRow id="payment-method" label="Mode de règlement">
+          {(aria) => (
             <EditableSelect
-              id="payment-method"
+              {...aria}
               groupKey="payment_method"
               value={method}
               onChange={setMethod}
               defaultOptions={[...DEFAULT_PAYMENT_METHODS]}
-              placeholder="Sélectionner un mode de règlement"
-              addPlaceholder="Nouveau mode de règlement..."
+              placeholder="Choisir un mode de règlement"
+              addPlaceholder="Nouveau mode de règlement"
               disabled={isSubmitting}
             />
-          </div>
+          )}
+        </FieldRow>
+      </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="payment-reference" className="text-muted-foreground">Référence</Label>
-            <div className="flex items-center gap-2">
-              <Input
-                id="payment-reference"
-                type="text"
-                placeholder="N° de chèque, de virement ou de transaction"
-                value={reference}
-                maxLength={100}
-                onChange={(e) => {
-                  setReference(e.target.value);
-                  setReferenceIsAuto(false);
-                }}
-                className="h-10 font-mono text-sm"
-                disabled={isSubmitting}
-                aria-describedby="payment-reference-help"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                aria-label="Générer une nouvelle référence"
-                title="Générer une nouvelle référence"
-                disabled={isSubmitting}
-                onClick={() => {
-                  setReference(generateAutoPaymentReference(date));
-                  setReferenceIsAuto(true);
-                }}
-                className="h-10 w-10 shrink-0"
-              >
-                <RefreshCw className="w-4 h-4 text-muted-foreground" />
-              </Button>
-            </div>
-            <p id="payment-reference-help" className="text-xs text-muted-foreground">
-              Générée automatiquement. Remplacez-la par le numéro du chèque ou de la transaction si vous l&apos;avez.
-            </p>
+      <FieldRow id="payment-reference" label="Référence" hint="Proposée par l'application. Remplacez-la par le numéro du chèque ou de la transaction.">
+        {(aria) => (
+          <div className="flex items-center gap-2">
+            <Input
+              {...aria}
+              autoComplete="off"
+              placeholder="N° de chèque, de virement ou de transaction"
+              value={reference}
+              maxLength={100}
+              onChange={(e) => {
+                setReference(e.target.value);
+                setReferenceIsAuto(false);
+              }}
+              disabled={isSubmitting}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              title="Générer une nouvelle référence"
+              disabled={isSubmitting}
+              onClick={() => {
+                setReference(generateAutoPaymentReference(date));
+                setReferenceIsAuto(true);
+              }}
+            >
+              <RefreshCw />
+              <span className="sr-only">Générer une nouvelle référence</span>
+            </Button>
           </div>
+        )}
+      </FieldRow>
+    </FormDialog>
+  );
+}
 
-          <Button type="submit" className="w-full font-semibold h-11 cursor-pointer" disabled={isSubmitting || !invoice || remaining <= 0}>
-            {isSubmitting ? "Enregistrement…" : "Enregistrer le règlement"}
-          </Button>
-        </form>
-      </DialogContent>
-    </Dialog>
+/** Où en est la facture : ce qui reste, la part déjà réglée, les règlements reçus. */
+function PaymentProgress({ invoice, summary }: { invoice: Invoice; summary: InvoicePaymentSummary }) {
+  const payments = invoice.payments ?? [];
+  return (
+    <section aria-label="Où en est cette facture" className="rounded-2xl border border-border bg-surface-sunken p-4">
+      <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-1">
+        <p className="text-2xl leading-tight font-bold tracking-[-0.03em] whitespace-nowrap tabular-nums">
+          {formatNumberOnly(summary.remaining)}
+          <span className="text-sm font-medium tracking-normal text-muted-foreground"> FCFA à recevoir</span>
+        </p>
+        <p className="text-sm text-muted-foreground tabular-nums">sur {formatCurrency(invoice.total)}</p>
+      </div>
+      <div
+        role="progressbar"
+        aria-label="Part réglée de la facture"
+        aria-valuenow={summary.progress}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="mt-3 h-2 overflow-hidden rounded-full bg-neutre-soft"
+      >
+        <div className="h-full rounded-full bg-turquoise" style={{ width: `${summary.progress}%` }} />
+      </div>
+      {summary.credited > 0 && (
+        <p className="flex justify-between gap-3 pt-3 text-sm">
+          <span className="text-muted-foreground">Déduit par avoir</span>
+          <span className="font-semibold whitespace-nowrap tabular-nums">{formatCurrency(summary.credited)}</span>
+        </p>
+      )}
+      {payments.length > 0 && (
+        <div className="pt-3">
+          <h3 className="text-sm font-semibold">Historique des acomptes</h3>
+          <ul className="max-h-28 overflow-y-auto pt-1 text-sm">
+            {payments.map((payment) => (
+              <li key={payment.id} className="flex justify-between gap-3 py-1">
+                <span className="min-w-0 truncate text-muted-foreground tabular-nums">{formatDate(payment.date)}, {payment.paymentMethod}</span>
+                <span className="font-semibold whitespace-nowrap tabular-nums">{formatCurrency(payment.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }

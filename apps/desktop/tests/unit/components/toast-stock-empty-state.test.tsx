@@ -25,6 +25,7 @@ vi.mock('@/components/cloud-sync-runner', () => ({
 
 vi.mock('@/app/actions/stock.actions', () => ({
   getStockMovements: mockGetStockMovements,
+  getRecentStockMovements: vi.fn(),
 }));
 
 import { Providers } from '@/components/providers';
@@ -69,7 +70,7 @@ describe('UI Fixes — Toasts en bas, Modale Historique Stock & États Vides', (
     expect(uiToaster.offset).toBe(20);
   });
 
-  it('2. StockHistoryDialog utilise sm:max-w-[940px] w-[95vw], 7 colonnes calibrées et 6 lignes par page', async () => {
+  it('2. Historique d’un article : huit colonnes, dont l’auteur, et six lignes par page', async () => {
     const sampleMovements = Array.from({ length: 8 }, (_, idx) => ({
       id: `mov-${idx + 1}`,
       type: idx % 2 === 0 ? 'INVOICE_DEDUCTION' : 'INVENTORY_IN',
@@ -97,37 +98,22 @@ describe('UI Fixes — Toasts en bas, Modale Historique Stock & États Vides', (
       expect(screen.getByText('Motif')).toBeInTheDocument();
     });
 
-    const dialogContent = document.body.querySelector('[data-slot="dialog-content"]');
-    expect(dialogContent).not.toBeNull();
-    expect(dialogContent?.className).toContain('sm:max-w-[940px]');
-    expect(dialogContent?.className).toContain('w-[95vw]');
+    // Huit intitulés, dont l'auteur du mouvement (ADR-0090 amendement 1), chacun dans un en-tête de colonne.
+    expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
+      'Date et heure', 'Type', 'Quantité', 'Avant', 'Après', 'Document', 'Auteur', 'Motif',
+    ]);
+    expect(screen.getByRole('columnheader', { name: 'Motif' }).className).toContain('min-w-[200px]');
 
-    // Vérifier les 8 intitulés exacts (dont l'auteur du mouvement, ADR-0090 amendement 1), mis en capitales par la feuille de style
-    for (const headerText of ['Date et heure', 'Type', 'Quantité', 'Avant', 'Après', 'Document', 'Auteur', 'Motif']) {
-      expect(screen.getByText(headerText)).toBeInTheDocument();
-    }
-    const notesHeader = screen.getByText('Motif').closest('th');
-    expect(notesHeader?.className).toContain('min-w-[200px]');
-
-    // Pagination calibrée à 6 lignes par page : 8 éléments => Page 1 sur 2 (6 lignes de données)
+    // Huit mouvements : six sur la première page, deux sur la seconde (une ligne d'en-tête à chaque fois).
+    expect(screen.getByText('8 mouvements')).toBeInTheDocument();
     expect(screen.getByText('Page 1 sur 2')).toBeInTheDocument();
-    const tbodyRowsPage1 = document.body.querySelectorAll('[data-slot="table-body"] tr');
-    expect(tbodyRowsPage1.length).toBe(6);
-
-    // Passage à la page 2 : affiche les 2 mouvements restants
-    const buttons = Array.from(document.body.querySelectorAll('button'));
-    const nextButton = buttons.find((btn) => btn.querySelector('.lucide-chevron-right'));
-    expect(nextButton).toBeDefined();
-    fireEvent.click(nextButton!);
-
-    await waitFor(() => {
-      expect(screen.getByText('Page 2 sur 2')).toBeInTheDocument();
-    });
-    const tbodyRowsPage2 = document.body.querySelectorAll('[data-slot="table-body"] tr');
-    expect(tbodyRowsPage2.length).toBe(2);
+    expect(screen.getAllByRole('row')).toHaveLength(1 + 6);
+    fireEvent.click(screen.getByRole('button', { name: 'Page suivante' }));
+    expect(await screen.findByText('Page 2 sur 2')).toBeInTheDocument();
+    expect(screen.getAllByRole('row')).toHaveLength(1 + 2);
   });
 
-  it('3. États vides sans double carte border-dashed ni uppercase forcé sur Factures, Devis et Avoirs', () => {
+  it('3. États vides sans double carte en pointillés ni capitales forcées sur Factures, Devis et Avoirs', () => {
     const dummyUser = { id: 'u1', name: 'Admin', role: 'admin' as const };
 
     // A. EmptyState direct
@@ -139,17 +125,9 @@ describe('UI Fixes — Toasts en bas, Modale Historique Stock & États Vides', (
       />
     );
     const emptyBox = emptyContainer.firstElementChild as HTMLElement;
-    expect(emptyBox.className).not.toContain('border-dashed');
-    expect(emptyBox.className).not.toContain('shadow-sm');
-    const emptyTitle = screen.getByText('Aucune facture trouvée');
-    expect(emptyTitle.className).toContain('text-base');
-    expect(emptyTitle.className).toContain('font-semibold');
-    expect(emptyTitle.className).not.toContain('uppercase');
-    const emptyDesc = screen.getByText('Aucune facture enregistrée dans cette vue.');
-    expect(emptyDesc.className).toContain('text-sm');
-    expect(emptyDesc.className).toContain('font-normal');
-    expect(emptyDesc.className).toContain('text-slate-500');
-    expect(emptyDesc.className).not.toContain('uppercase');
+    expect(emptyBox.className).not.toMatch(/border-dashed|shadow/);
+    expect(screen.getByRole('heading', { name: 'Aucune facture trouvée' }).className).not.toContain('uppercase');
+    expect(screen.getByText('Aucune facture enregistrée dans cette vue.').className).not.toContain('uppercase');
     cleanup();
 
     // B. InvoiceViews vide
@@ -206,9 +184,7 @@ describe('UI Fixes — Toasts en bas, Modale Historique Stock & États Vides', (
           onDownloadPDF={vi.fn()}
         />
       );
-      const cnTitle = screen.getByText('Aucun avoir');
-      expect(cnTitle.className).not.toContain('uppercase');
-      expect(cnTitle.className).toContain('text-base');
+      expect(screen.getByRole('heading', { name: 'Aucun avoir' }).className).not.toContain('uppercase');
       expect(container.querySelector('.border-dashed')).toBeNull();
       cleanup();
     }

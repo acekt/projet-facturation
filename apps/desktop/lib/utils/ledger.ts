@@ -1,7 +1,8 @@
 import { stripTechnicalSuffix } from "@/lib/utils/document-number";
-import { getLocalTodayIso, parseDateInputToIso } from "@/lib/utils";
+import { formatDate, getLocalTodayIso, parseDateInputToIso } from "@/lib/utils";
 import { listActivityYears } from "@/lib/utils/activity-years";
-import type { LedgerEntry, LedgerFilters } from "@/lib/repositories/LedgerRepository";
+import { matchesSearch, normalizeText } from "@/lib/utils/text";
+import type { LedgerEntry, LedgerFilters, LedgerMonthlyNet, LedgerSummary } from "@/lib/repositories/LedgerRepository";
 
 /** Règles communes du livre des comptes (ADR-0106) : période, filtres, références et justificatifs. */
 
@@ -142,3 +143,125 @@ export const EXPENSE_CATEGORIES = [
 ];
 
 export const defaultLedgerCategory = (type: LedgerType) => (type === "IN" ? "Ventes & Facturation" : "Fournitures & Matériel");
+
+/** Recherche sans tenir compte des accents ni de la casse, sur ce que la liste et la fiche affichent. */
+export function matchesLedgerSearch(entry: LedgerEntry, search: string): boolean {
+  return matchesSearch(search, entry.description, entry.reference, entry.counterparty, entry.category, entry.paymentMethod, entry.date, formatDate(entry.date));
+}
+
+export function summarizeLedger(entries: readonly LedgerEntry[]): LedgerSummary {
+  const summary: LedgerSummary = { totalIn: 0, totalOut: 0, netBalance: 0, countIn: 0, countOut: 0, byCategory: {}, byPaymentMethod: {} };
+  for (const entry of entries) {
+    const amount = Number(entry.amount) || 0;
+    if (entry.type === "IN") {
+      summary.totalIn += amount;
+      summary.countIn += 1;
+    } else {
+      summary.totalOut += amount;
+      summary.countOut += 1;
+    }
+    summary.byCategory[entry.category] = (summary.byCategory[entry.category] || 0) + amount;
+    summary.byPaymentMethod[entry.paymentMethod] = (summary.byPaymentMethod[entry.paymentMethod] || 0) + (entry.type === "IN" ? amount : -amount);
+  }
+  summary.netBalance = summary.totalIn - summary.totalOut;
+  return summary;
+}
+
+/** Où l'argent est rangé : la banque, le téléphone, la caisse. */
+export type LedgerAccountKey = "bank" | "mobile" | "cash" | "other";
+
+export const LEDGER_ACCOUNT_LABELS: Record<LedgerAccountKey, string> = {
+  bank: "Banque",
+  mobile: "Mobile Money",
+  cash: "Caisse",
+  other: "Autres règlements",
+};
+
+/**
+ * Compte d'un mode de règlement, d'après son nom : la même règle dans le livre des comptes et le tableau de bord. Un mode
+ * ajouté par l'entreprise et non reconnu va dans « Autres règlements ».
+ */
+export function ledgerAccountOf(paymentMethod: string | null | undefined): LedgerAccountKey {
+  const name = normalizeText(paymentMethod);
+  if (/mobile|money|airtel|moov|momo|flooz|libertis/.test(name)) return "mobile";
+  if (/virement|banque|bancaire|cheque|carte|prelevement/.test(name)) return "bank";
+  if (/espece|caisse|cash|liquide|comptant/.test(name)) return "cash";
+  return "other";
+}
+
+/** Écritures de la liste, d'après les réglages de la page. L'ordre reçu est conservé. */
+export function filterLedgerEntries(
+  entries: readonly LedgerEntry[],
+  { type, account, category, search }: { type: "ALL" | LedgerType; account: "all" | LedgerAccountKey; category: string; search: string }
+): LedgerEntry[] {
+  const query = search.trim();
+  return entries.filter(
+    (entry) =>
+      (type === "ALL" || entry.type === type) &&
+      (account === "all" || ledgerAccountOf(entry.paymentMethod) === account) &&
+      (category === ALL_CATEGORIES || entry.category === category) &&
+      (!query || matchesLedgerSearch(entry, query))
+  );
+}
+
+export interface LedgerAccount {
+  key: LedgerAccountKey;
+  /** Entrées moins sorties depuis la première écriture. */
+  balance: number;
+  /** Modes de règlement de ce compte, le plus gros solde d'abord. */
+  methods: Array<{ name: string; balance: number }>;
+  /** Solde à la fin de chacun des derniers mois, le mois en cours compris. */
+  trend: number[];
+}
+
+const MAIN_ACCOUNTS: readonly LedgerAccountKey[] = ["bank", "mobile", "cash"];
+
+/** Mois « AAAA-MM » qui précède de `back` mois celui de `todayIso`. */
+function monthBack(todayIso: string, back: number): string {
+  const index = Number(todayIso.slice(0, 4)) * 12 + Number(todayIso.slice(5, 7)) - 1 - back;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
+}
+
+/** Soldes d'aujourd'hui. Les trois comptes habituels sont toujours là, même à zéro ; « Autres règlements » seulement s'il sert. */
+export function buildLedgerAccounts(rows: readonly LedgerMonthlyNet[], todayIso: string, months = 12): LedgerAccount[] {
+  const steps = Array.from({ length: months }, (_, i) => monthBack(todayIso, months - 1 - i));
+  const of = (key: LedgerAccountKey): LedgerAccount => {
+    const own = rows.filter((row) => ledgerAccountOf(row.paymentMethod) === key);
+    const methods = new Map<string, number>();
+    for (const row of own) methods.set(row.paymentMethod, (methods.get(row.paymentMethod) ?? 0) + row.net);
+    return {
+      key,
+      balance: own.reduce((sum, row) => sum + row.net, 0),
+      methods: [...methods].map(([name, balance]) => ({ name, balance })).sort((a, b) => b.balance - a.balance),
+      trend: steps.map((month) => own.reduce((sum, row) => (row.month <= month ? sum + row.net : sum), 0)),
+    };
+  };
+  const other = of("other");
+  return [...MAIN_ACCOUNTS.map(of), ...(other.methods.length > 0 ? [other] : [])];
+}
+
+/** Dépenses par catégorie, la plus forte d'abord ; au-delà de `limit`, le reste est réuni (`category: null`). */
+export function expensesByCategory(entries: readonly LedgerEntry[], limit = 5): { total: number; parts: Array<{ category: string | null; amount: number; merged: number }> } {
+  const totals = new Map<string, number>();
+  for (const entry of entries) {
+    if (entry.type === "OUT") totals.set(entry.category, (totals.get(entry.category) ?? 0) + (Number(entry.amount) || 0));
+  }
+  const sorted = [...totals].sort((a, b) => b[1] - a[1]);
+  // Une seule catégorie en trop : on l'affiche plutôt que de la remplacer par « une autre catégorie ».
+  const shown = sorted.length <= limit + 1 ? sorted : sorted.slice(0, limit);
+  const rest = sorted.slice(shown.length);
+  const parts = shown.map(([category, amount]) => ({ category: category as string | null, amount, merged: 1 }));
+  if (rest.length > 0) parts.push({ category: null, amount: rest.reduce((sum, [, amount]) => sum + amount, 0), merged: rest.length });
+  return { total: sorted.reduce((sum, [, amount]) => sum + amount, 0), parts };
+}
+
+/**
+ * Ce qu'on lit d'abord sur une ligne : le client pour un règlement de facture, le libellé pour une écriture saisie à la main ;
+ * la précision dit le reste.
+ */
+export function ledgerEntryTitle(entry: Pick<LedgerEntry, "description" | "counterparty" | "category" | "linkedInvoiceId" | "linkedPaymentId">): { title: string; detail: string } {
+  const label = cleanLedgerText(entry.description);
+  const who = entry.counterparty?.trim() || "";
+  if (isLinkedLedgerEntry(entry) && who) return { title: who, detail: label || entry.category };
+  return { title: label || entry.category || "Sans libellé", detail: [label ? entry.category : "", who].filter(Boolean).join(", ") };
+}

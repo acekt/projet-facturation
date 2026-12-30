@@ -540,11 +540,12 @@ export const MetricsRepository = {
     return { payments, ledger, invoiced };
   },
 
+  /** Dernières actions du journal. Les connexions et déconnexions ordinaires n'y figurent pas : elles chassaient le travail fait. */
   getRecentActivity(userId: string, role: string, tenantId?: string | null) {
     const activeTenantId = resolveActiveTenantId(userId, tenantId);
     const tf = buildTenantFilter(activeTenantId);
 
-    let query = `SELECT id, action, details, createdAt, userName FROM audit_logs WHERE 1=1${tf.sql}`;
+    let query = `SELECT id, action, entityType, details, createdAt, userName FROM audit_logs WHERE action NOT IN ('LOGIN_SUCCESS', 'LOGOUT')${tf.sql}`;
     const params: unknown[] = [...tf.params];
     {
       const own = buildOwnershipFilter(role, userId, 'userId'); // E2 : opérateur → ses documents ; rôle non reconnu → aucun
@@ -552,7 +553,7 @@ export const MetricsRepository = {
       params.push(...own.params);
     }
     query += " ORDER BY datetime(replace(createdAt, 'T', ' ')) DESC, rowid DESC LIMIT 5";
-    return db.prepare(query).all(...params) as Array<{ id: string; action: string; details: string; createdAt: string; userName: string | null }>;
+    return db.prepare(query).all(...params) as Array<{ id: string; action: string; entityType: string | null; details: string; createdAt: string; userName: string | null }>;
   },
 
   getLedgerSummary(userId: string, role: string, dateFilter: string, tenantId?: string | null): LedgerSummaryMetrics {

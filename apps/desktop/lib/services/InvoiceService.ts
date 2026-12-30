@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { getNextNumber, isProvisionalInvoiceNumber, provisionalInvoiceNumber, PROVISIONAL_INVOICE_PREFIX } from '@/lib/api/numbering';
 import { getLocalTodayIso } from '@/lib/utils';
 import { documentDatesError } from '@/lib/utils/iso-date';
+import { plural } from '@/lib/utils/french';
 import { resolveDueDate } from '@/lib/utils/payment-terms';
 import { DbClient } from '@/lib/types/api';
 import { QUOTE_STATUS, INVOICE_STATUS } from '@/lib/constants';
@@ -139,7 +140,7 @@ export function validateDocumentItemsAndStock(
         if (totalQty > available) {
           // Le nom affiché sur la ligne du document, pas le libellé interne du stock.
           throw new InvoiceServiceError(
-            `Stock insuffisant pour « ${service.name} » : ${totalQty} demandé(s), ${available} en stock. Réapprovisionnez l'article ou réduisez la quantité.`,
+            `Stock insuffisant pour « ${service.name} » : ${totalQty} demandé${plural(totalQty)}, ${available} en stock. Réapprovisionnez l'article ou réduisez la quantité.`,
             400
           );
         }

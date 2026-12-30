@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Loader2 } from "lucide-react"
 import { toast } from "sonner"
+import { BrandMark } from "@workspace/ui/components/brand-logo"
 import { ConfirmDialog } from "@/components/features/common/ConfirmDialog"
 import { installUpdate, useAppUpdate } from "@/lib/app-update"
 import { hasUnsavedChanges } from "@/lib/navigation-guard"
@@ -16,22 +17,29 @@ const COUNTDOWN_SECONDS = 10
 export function UpdateRestartPrompt() {
   const update = useAppUpdate()
   const open = update.status === "downloaded" && Boolean(update.restartWhenReady)
+  const isInstalling = update.status === "installing"
 
-  if (update.status === "installing") {
+  // Une notification encore affichée (« Mise à jour reportée ») contredirait l'écran d'installation.
+  React.useEffect(() => {
+    if (isInstalling) toast.dismiss()
+  }, [isInstalling])
+
+  if (isInstalling) {
     return (
       <div
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="update-installing-title"
-        className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-4 bg-background p-8 text-center"
+        className="on-photo fixed inset-0 z-[100] flex flex-col items-center justify-center gap-3 bg-(image:--menu-fond) p-8 text-center"
       >
-        <Loader2 aria-hidden="true" className="h-10 w-10 animate-spin text-primary" />
-        <h2 id="update-installing-title" className="text-xl font-semibold text-foreground">
+        <BrandMark className="mb-3 size-[72px]" />
+        <h2 id="update-installing-title" className="text-2xl font-bold tracking-[-0.022em]">
           Installation de la version {update.version}
         </h2>
-        <p className="max-w-md text-sm text-muted-foreground">
+        <p className="max-w-md text-sm text-sidebar-foreground">
           Facturier se ferme, puis se rouvre tout seul au bout de quelques minutes. N&apos;éteignez pas l&apos;ordinateur.
         </p>
+        <Loader2 aria-hidden="true" className="mt-4 size-7 animate-spin text-soleil" />
       </div>
     )
   }
@@ -75,7 +83,7 @@ function RestartDialog({ version }: { version?: string }) {
       onOpenChange={() => {
         if (startedRef.current) return
         void window.electron?.updater?.postpone()
-        toast.info("Mise à jour reportée. Cliquez sur « Redémarrer et installer » quand vous serez prêt.")
+        toast.info("Mise à jour reportée. Cliquez sur «\u00a0Redémarrer et installer\u00a0» quand vous serez prêt.")
       }}
       title={`La version ${version} est prête`}
       description={

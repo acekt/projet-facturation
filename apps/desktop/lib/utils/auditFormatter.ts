@@ -99,6 +99,8 @@ export function formatAuditMoneyAndPhrases(text?: string | null): string {
   let res = text
     .replace(/Création écriture OUT de\s+/gi, "Dépense enregistrée : ")
     .replace(/Création écriture IN de\s+/gi, "Recette enregistrée : ")
+    // Rôle d'un compte créé : la ligne garde le code (« user »), l'écran donne le nom.
+    .replace(/\((admin|user)\)/g, (_match, role) => `(${role === "admin" ? "administrateur" : "opérateur"})`)
     // Typographie française : une espace avant le deux-points (« Client supprimé : … »). Les heures ne sont pas touchées.
     .replace(/([\p{L}\d)»]):(?=\s)/gu, "$1 :");
 
@@ -245,7 +247,7 @@ export function formatAuditDetails(rawDetails?: string | null): { humanText: str
 
     // 0. Installation du poste : ces deux événements s'affichaient avec leurs noms de champs (« adminEmail : … »).
     if (d.action === "FIRST_RUN_SETUP") {
-      return { humanText: `Installation de l'entreprise ${d.companyName || ""}`.trim() + (d.username ? ` · Compte administrateur : ${d.username}` : ""), rawJson: d }
+      return { humanText: `Installation de l'entreprise ${d.companyName || ""}`.trim() + (d.username ? `, compte administrateur : ${d.username}` : ""), rawJson: d }
     }
     if (d.action === "DEVICE_ENROLLED") {
       return { humanText: `Poste rattaché à l'entreprise ${d.companyName || ""}`.trim(), rawJson: d }
@@ -257,7 +259,7 @@ export function formatAuditDetails(rawDetails?: string | null): { humanText: str
       let p = `Règlement de ${formattedAmount}`
       if (d.invoiceNumber) p += ` sur ${cleanDocumentNumber(d.invoiceNumber)}`
       if (d.paymentMethod) p += ` (${d.paymentMethod})`
-      if (d.reference) p += ` · Réf. : ${d.reference}`
+      if (d.reference) p += `, réf. : ${d.reference}`
       return { humanText: cleanDocumentNumbersInText(p), rawJson: d }
     }
 
@@ -266,8 +268,8 @@ export function formatAuditDetails(rawDetails?: string | null): { humanText: str
       const invNum = cleanDocumentNumber(d.invoiceNumber)
       let p = `Facture ${invNum}`
       if (d.client || d.clientName) p += ` pour ${d.client || d.clientName}`
-      if (d.total !== undefined) p += ` · ${formatCurrency(Number(d.total))}`
-      if (d.status) p += ` · Statut : ${statusLabel(d.status)}`
+      if (d.total !== undefined) p += `, ${formatCurrency(Number(d.total))}`
+      if (d.status) p += `, statut : ${statusLabel(d.status)}`
       return { humanText: cleanDocumentNumbersInText(p), rawJson: d }
     }
 
@@ -276,7 +278,7 @@ export function formatAuditDetails(rawDetails?: string | null): { humanText: str
       const qNum = cleanDocumentNumber(d.quoteNumber)
       let p = `Devis ${qNum}`
       if (d.client || d.clientName) p += ` pour ${d.client || d.clientName}`
-      if (d.total !== undefined) p += ` · ${formatCurrency(Number(d.total))}`
+      if (d.total !== undefined) p += `, ${formatCurrency(Number(d.total))}`
       if (d.invoiceNumber) p += ` converti en ${cleanDocumentNumber(d.invoiceNumber)}`
       return { humanText: cleanDocumentNumbersInText(p), rawJson: d }
     }
@@ -286,8 +288,8 @@ export function formatAuditDetails(rawDetails?: string | null): { humanText: str
       const num = cleanDocumentNumber(d.creditNoteNumber || d.number)
       let p = `Avoir ${num}`
       if (d.clientName || d.client) p += ` émis pour ${d.clientName || d.client}`
-      if (d.total !== undefined) p += ` · ${formatCurrency(Number(d.total))}`
-      if (d.reason) p += ` · Motif : ${displayCreditNoteReason(d.reason)}`
+      if (d.total !== undefined) p += `, ${formatCurrency(Number(d.total))}`
+      if (d.reason) p += `, motif : ${displayCreditNoteReason(d.reason)}`
       return { humanText: cleanDocumentNumbersInText(p), rawJson: d }
     }
 
@@ -295,7 +297,7 @@ export function formatAuditDetails(rawDetails?: string | null): { humanText: str
     if (d.clientName || d.name) {
       let p = `Client « ${d.clientName || d.name} »`
       if (d.email) p += ` (${d.email})`
-      if (d.nif) p += ` · NIF : ${d.nif}`
+      if (d.nif) p += `, NIF : ${d.nif}`
       return { humanText: cleanDocumentNumbersInText(p), rawJson: d }
     }
 
@@ -310,7 +312,7 @@ export function formatAuditDetails(rawDetails?: string | null): { humanText: str
     }
 
     return {
-      humanText: parts.length > 0 ? formatAuditMoneyAndPhrases(parts.join(" · ")) : "Opération enregistrée",
+      humanText: parts.length > 0 ? formatAuditMoneyAndPhrases(parts.join(", ")) : "Opération enregistrée",
       rawJson: d,
     }
   } catch {

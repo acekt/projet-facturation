@@ -12,7 +12,7 @@ const CHECK_INTERVAL_MS = 15_000
 const ACTIVITY_EVENTS = ["mousedown", "keydown", "wheel", "touchstart", "mousemove", "scroll"] as const
 
 /**
- * Délai d'inactivité de session (Paramètres > Sécurité ; mission 09, lot 1, constat C1).
+ * Délai d'inactivité de session (Paramètres > Protection des données ; mission 09, lot 1, constat C1).
  * Le réglage était enregistré mais appliqué nulle part : la session restait ouverte 7 jours.
  *
  * - Observe l'activité réelle (clavier, souris, défilement) et la signale au serveur au plus une fois par minute.

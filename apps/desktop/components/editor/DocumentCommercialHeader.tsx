@@ -1,26 +1,22 @@
 "use client";
 
 import * as React from "react";
-import { User, Search, Calendar, FileText } from "lucide-react";
-import { Card, CardContent } from "@workspace/ui/components/card";
+import { CalendarDays, ChevronDown, Plus, UserRoundPlus } from "lucide-react";
 import { Button } from "@workspace/ui/components/button";
-import { Input } from "@workspace/ui/components/input";
-import { Label } from "@workspace/ui/components/label";
 import { DatePicker } from "@workspace/ui/components/date-picker";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-  DialogDescription,
-} from "@workspace/ui/components/dialog";
-import { VisuallyHidden } from "@workspace/ui/components/visually-hidden";
-import { StatusBadge } from "@workspace/ui/components/status-badge";
+import { IconBubble } from "@workspace/ui/components/icon-tile";
+import { Popover, PopoverContent, PopoverTrigger } from "@workspace/ui/components/popover";
+import { PopoverChoice, PopoverHeading } from "@workspace/ui/components/popover-parts";
+import { StatusPill } from "@workspace/ui/components/status-badge";
 import type { Client } from "@/lib/store";
+import { FieldRow } from "@/components/features/common/FieldRow";
+import { QuickChoices } from "@/components/features/common/QuickChoices";
+import { SearchPicker } from "@/components/features/common/SearchPicker";
 import { ClientFormDialog, EMPTY_CLIENT_FORM, toClientPayload, type ClientFormData } from "@/components/pages/clients/ClientFormDialog";
 import { ClientAvatar, isInactiveClient } from "@/components/pages/clients/ClientViews";
-import { cn } from "@/lib/utils";
+import { cn, formatDate, getLocalTodayIso } from "@/lib/utils";
+import { addDaysIso } from "@/lib/utils/iso-date";
+import { followTerm, QUICK_TERMS, quickTerm, termLabel, type TermKind } from "@/lib/utils/document-term";
 import { compareText, matchesPhone, matchesSearch } from "@/lib/utils/text";
 import { describeActionError, fieldErrorsOf } from "@/lib/utils/action-error";
 import { createClient } from "@/app/actions/client.actions";
@@ -28,46 +24,36 @@ import { useStore } from "@/lib/store";
 import { toast } from "sonner";
 
 interface DocumentCommercialHeaderProps {
-  type: "devis" | "facture";
+  type: TermKind;
   client: Client | null;
-  onSelectClient: (c: Client | null) => void;
+  onSelectClient: (c: Client) => void;
   clients: Client[];
   docDate: string;
   onDocDateChange: (d: string) => void;
+  /** Échéance d'une facture ou fin de validité d'un devis ; vide si elle n'a pas été choisie. */
   secondaryDate: string;
   onSecondaryDateChange: (d: string) => void;
-  secondaryDateLabel: string;
-  /** Ce qui s'applique si la seconde date est laissée vide. */
-  secondaryDateHint?: string;
-  subject: string;
-  onSubjectChange: (s: string) => void;
+  /** Échéance qui s'applique quand aucune n'est choisie (conditions de règlement de l'entreprise). */
+  defaultSecondaryDate?: string;
   disabled?: boolean;
-  /** Messages affichés sous le champ concerné après un enregistrement refusé. */
+  /** Messages affichés sous la barre après un enregistrement refusé. */
   clientError?: string | null;
   dateError?: string | null;
   secondaryDateError?: string | null;
 }
 
+const matchesClient = (c: Client, query: string) => matchesSearch(query, c.name, c.email, c.phone, c.nif) || matchesPhone(query, c.phone);
+
+/** Tête du document : à qui, et quand. Chacun s'ouvre dans sa bulle, sans quitter la saisie (ADR-0109). */
 export function DocumentCommercialHeader({
   type,
   client,
   onSelectClient,
   clients,
-  docDate,
-  onDocDateChange,
-  secondaryDate,
-  onSecondaryDateChange,
-  secondaryDateLabel,
-  secondaryDateHint,
-  subject,
-  onSubjectChange,
   disabled = false,
   clientError,
-  dateError,
-  secondaryDateError,
+  ...dates
 }: DocumentCommercialHeaderProps) {
-  const [clientSearchOpen, setClientSearchOpen] = React.useState(false);
-  const [clientSearch, setClientSearch] = React.useState("");
   const [isClientFormOpen, setIsClientFormOpen] = React.useState(false);
   const [isCreatingClient, setIsCreatingClient] = React.useState(false);
   const [clientFormData, setClientFormData] = React.useState<ClientFormData>(EMPTY_CLIENT_FORM);
@@ -84,7 +70,7 @@ export function DocumentCommercialHeader({
         setIsClientFormOpen(false);
         setClientFormData(EMPTY_CLIENT_FORM);
         if (isInactiveClient(res.data)) {
-          toast.warning("Client ajouté, mais inactif : il ne peut pas être facturé.");
+          toast.warning("Client ajouté, mais inactif\u00a0: il ne peut pas être facturé.");
         } else {
           onSelectClient(res.data);
           toast.success("Client ajouté et sélectionné.");
@@ -100,264 +86,87 @@ export function DocumentCommercialHeader({
     }
   };
 
-  const filteredClients = React.useMemo(
-    () =>
-      clients
-        .filter(
-          (c) =>
-            !c.deletedAt &&
-            (matchesSearch(clientSearch, c.name, c.email, c.phone, c.nif) || matchesPhone(clientSearch, c.phone))
-        )
-        .sort((a, b) => compareText(a.name, b.name)),
-    [clients, clientSearch]
-  );
+  const choices = React.useMemo(() => clients.filter((c) => !c.deletedAt).sort((a, b) => compareText(a.name, b.name)), [clients]);
+
+  const openClientForm = (query: string) => {
+    // La recherche sans résultat devient le nom proposé.
+    setClientFormData({ ...EMPTY_CLIENT_FORM, name: choices.some((c) => matchesClient(c, query)) ? "" : query });
+    setIsClientFormOpen(true);
+  };
+
+  const problems = [
+    { id: "document-client-error", message: clientError },
+    { id: "document-dates-error", message: dates.dateError },
+    { id: "document-term-error", message: dates.secondaryDateError },
+  ].filter((problem) => problem.message);
 
   return (
-    <Card className="bg-card border-border shadow-sm overflow-hidden">
-      <CardContent>
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* COLONNE GAUCHE (5 cols) : SÉLECTION CLIENT */}
-          <div className="lg:col-span-5 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-border pb-4 lg:pb-0 lg:pr-5">
-            <div className="flex items-center justify-between gap-2 mb-1 h-6">
-              <Label className="text-muted-foreground text-xs flex items-center gap-1 font-medium">
-                <User className="w-3 h-3" />
-                Client <span className="text-destructive">*</span>
-              </Label>
-              {!client && (
-                <button
-                  type="button"
-                  onClick={() => setIsClientFormOpen(true)}
-                  className="text-xs font-semibold text-primary hover:underline whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  disabled={disabled}
-                >
-                  + Nouveau client
-                </button>
+    <div className="shrink-0 border-b border-border px-[22px] py-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
+        <SearchPicker
+          label="Rechercher un client"
+          items={choices}
+          keyOf={(c) => c.id}
+          matches={matchesClient}
+          isDisabled={isInactiveClient}
+          onSelect={onSelectClient}
+          empty={(query) => (query ? `Aucun client trouvé pour «\u00a0${query}\u00a0».` : "Aucun client enregistré.")}
+          className="w-[400px]"
+          renderItem={(c) => (
+            <>
+              <ClientAvatar client={c} className="size-9 rounded-[10px]" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-semibold">{c.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {isInactiveClient(c) ? "Inactif\u00a0: à réactiver dans la page Clients" : contactOf(c)}
+                </span>
+              </span>
+            </>
+          )}
+          footer={(close, query) => (
+            <PopoverChoice
+              icon={Plus}
+              title="Nouveau client"
+              hint="Il s'ajoute à vos clients et à ce document"
+              onClick={() => {
+                close();
+                openClientForm(query);
+              }}
+            />
+          )}
+          trigger={
+            <button
+              type="button"
+              id="document-client"
+              disabled={disabled}
+              aria-invalid={clientError ? true : undefined}
+              aria-describedby={clientError ? "document-client-error" : undefined}
+              className={cn(
+                "group flex min-h-[52px] min-w-0 flex-[1_1_250px] items-center gap-3.5 rounded-xl text-left transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring enabled:cursor-pointer",
+                !client && "border border-dashed border-input px-3 py-1.5 enabled:hover:border-primary enabled:hover:bg-surface-hover aria-invalid:border-destructive"
               )}
-              {client && !disabled && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onSelectClient(null)}
-                  className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-                  aria-label={`Changer de client (actuel : ${client.name})`}
-                  aria-invalid={clientError ? true : undefined}
-                  aria-describedby={clientError ? "document-client-error" : undefined}
-                >
-                  Changer
-                </Button>
-              )}
-            </div>
-
-            {client ? (
-              <div
-                id="document-client"
-                className={cn(
-                  "flex items-center gap-3 p-3 rounded-xl bg-secondary/50 border flex-1",
-                  clientError ? "border-destructive" : "border-border/70"
-                )}
-              >
-                <ClientAvatar client={client} size="md" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <p className="text-foreground font-semibold text-sm truncate">{client.name}</p>
-                    {isInactiveClient(client) && <StatusBadge variant="inactive" label="Inactif" className="shrink-0" />}
-                  </div>
-                  <p className="text-muted-foreground text-xs truncate">
-                    {client.email || client.phone || "Aucune coordonnée"}
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <Dialog
-                open={clientSearchOpen}
-                onOpenChange={(open) => {
-                  setClientSearchOpen(open);
-                  if (!open) setClientSearch("");
-                }}
-              >
-                <DialogTrigger asChild>
-                  <button
-                    type="button"
-                    id="document-client"
-                    disabled={disabled}
-                    aria-invalid={clientError ? true : undefined}
-                    aria-describedby={clientError ? "document-client-error" : undefined}
-                    className={cn(
-                      "flex-1 w-full min-h-[68px] p-3 rounded-xl border border-dashed hover:border-primary/60 hover:bg-muted/30 transition-all text-left group flex items-center gap-3 cursor-pointer outline-none focus-visible:ring-[3px]",
-                      clientError
-                        ? "border-destructive focus-visible:ring-destructive/20"
-                        : "border-border focus-visible:border-ring focus-visible:ring-ring/50"
-                    )}
-                  >
-                    <div className="w-9 h-9 rounded-lg bg-muted flex items-center justify-center group-hover:bg-primary/10 transition-colors">
-                      <User className="w-4 h-4 text-muted-foreground group-hover:text-primary" />
-                    </div>
-                    <div>
-                      <p className="text-foreground font-medium text-xs group-hover:text-primary transition-colors">
-                        Sélectionner un client
-                      </p>
-                      <p className="text-muted-foreground text-[11px]">
-                        Rechercher dans vos clients
-                      </p>
-                    </div>
-                  </button>
-                </DialogTrigger>
-                <DialogContent className="bg-card border-border sm:max-w-[425px]">
-                  <DialogHeader>
-                    <DialogTitle className="text-foreground text-base">Sélectionner un client</DialogTitle>
-                    <VisuallyHidden>
-                      <DialogDescription>Rechercher un client dans votre portefeuille</DialogDescription>
-                    </VisuallyHidden>
-                  </DialogHeader>
-                  <div className="space-y-4 pt-2">
-                    <div className="relative">
-                      <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                      <Input
-                        placeholder="Rechercher par nom, e-mail, téléphone..."
-                        aria-label="Rechercher un client"
-                        value={clientSearch}
-                        onChange={(e) => setClientSearch(e.target.value)}
-                        className="pl-9 bg-secondary border-border"
-                        autoFocus
-                      />
-                    </div>
-                    <div className="max-h-[260px] overflow-y-auto space-y-1 pr-1">
-                      {filteredClients.length > 0 ? (
-                        filteredClients.map((c) => {
-                          const isInactive = isInactiveClient(c);
-                          return (
-                            <button
-                              key={c.id}
-                              type="button"
-                              disabled={isInactive}
-                              onClick={() => {
-                                onSelectClient(c);
-                                setClientSearchOpen(false);
-                                setClientSearch("");
-                              }}
-                              className={`w-full p-2.5 rounded-lg flex items-center gap-3 text-left transition-colors ${
-                                isInactive
-                                  ? "opacity-60 bg-muted/40 cursor-not-allowed"
-                                  : "hover:bg-secondary/80 cursor-pointer"
-                              }`}
-                              title={
-                                isInactive
-                                  ? "Client inactif : réactivez-le dans la page Clients pour le facturer"
-                                  : undefined
-                              }
-                            >
-                              <ClientAvatar client={c} />
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center justify-between gap-2">
-                                  <p className="text-foreground font-medium text-xs truncate">{c.name}</p>
-                                  {isInactive && <StatusBadge variant="inactive" label="Inactif" className="shrink-0" />}
-                                </div>
-                                <p className="text-muted-foreground text-[11px] truncate">
-                                  {c.email || c.phone || "—"}
-                                </p>
-                              </div>
-                            </button>
-                          );
-                        })
-                      ) : (
-                        <div className="py-6 text-center text-xs text-muted-foreground">
-                          {clientSearch.trim() ? `Aucun client trouvé pour « ${clientSearch.trim()} ».` : "Aucun client enregistré."}
-                        </div>
-                      )}
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full cursor-pointer"
-                      onClick={() => {
-                        // La recherche sans résultat devient le nom proposé.
-                        const typed = clientSearch.trim();
-                        setClientFormData({ ...EMPTY_CLIENT_FORM, name: filteredClients.length === 0 ? typed : "" });
-                        setClientSearchOpen(false);
-                        setClientSearch("");
-                        setIsClientFormOpen(true);
-                      }}
-                    >
-                      + Nouveau client
-                    </Button>
-                  </div>
-                </DialogContent>
-              </Dialog>
-            )}
-            {clientError && (
-              <p id="document-client-error" role="alert" className="mt-1.5 text-xs text-destructive">
-                {clientError}
-              </p>
-            )}
-          </div>
-
-          {/* COLONNE DROITE (7 cols) : DATES & OBJET */}
-          <div className="lg:col-span-7 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label htmlFor="document-date" className="text-muted-foreground text-xs flex items-center gap-1 font-medium">
-                  <Calendar className="w-3 h-3" />
-                  Date d&apos;émission <span className="text-destructive">*</span>
-                </Label>
-                <DatePicker
-                  id="document-date"
-                  value={docDate || ""}
-                  onChange={onDocDateChange}
-                  disabled={disabled}
-                  aria-invalid={dateError ? true : undefined}
-                  aria-describedby={dateError ? "document-date-error" : undefined}
-                />
-                {dateError && (
-                  <p id="document-date-error" role="alert" className="text-xs text-destructive">
-                    {dateError}
-                  </p>
-                )}
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="document-secondary-date" className="text-muted-foreground text-xs flex items-center gap-1 font-medium">
-                  <Calendar className="w-3 h-3" />
-                  {secondaryDateLabel}
-                </Label>
-                <DatePicker
-                  id="document-secondary-date"
-                  clearable
-                  value={secondaryDate || ""}
-                  onChange={onSecondaryDateChange}
-                  disabled={disabled}
-                  aria-invalid={secondaryDateError ? true : undefined}
-                  aria-describedby={secondaryDateError ? "document-secondary-date-error" : undefined}
-                />
-                {secondaryDateError && (
-                  <p id="document-secondary-date-error" role="alert" className="text-xs text-destructive">
-                    {secondaryDateError}
-                  </p>
-                )}
-                {secondaryDateHint && <p className="text-[11px] text-muted-foreground">{secondaryDateHint}</p>}
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="document-subject" className="text-muted-foreground text-xs flex items-center gap-1 font-medium">
-                <FileText className="w-3 h-3" />
-                Objet {type === "devis" ? "du devis" : "de la facture"}
-              </Label>
-              <Input
-                id="document-subject"
-                maxLength={255}
-                value={subject || ""}
-                onChange={(e) => onSubjectChange(e.target.value)}
-                placeholder={
-                  type === "devis"
-                    ? "Saisir l'objet du devis..."
-                    : "Saisir l'objet de la facture..."
-                }
-                className="bg-secondary/60 border-border text-foreground text-xs h-9"
-                disabled={disabled}
-              />
-            </div>
-          </div>
-        </div>
-      </CardContent>
+            >
+              {client ? <ClientAvatar client={client} className="size-11" /> : <IconBubble icon={UserRoundPlus} className="size-10" />}
+              <span className="min-w-0 flex-1">
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <span className="truncate text-base font-bold tracking-[-0.01em]">{client ? client.name : "Sélectionner un client"}</span>
+                  {client && isInactiveClient(client) && <StatusPill tone="neutre">Inactif</StatusPill>}
+                </span>
+                <span className="flex min-w-0 gap-2.5 text-sm">
+                  {client && !disabled && <span className="shrink-0 font-semibold text-primary underline-offset-4 group-hover:underline">Changer de client</span>}
+                  <span className="min-w-0 truncate text-muted-foreground">{client ? contactOf(client) : "Rechercher dans vos clients"}</span>
+                </span>
+              </span>
+            </button>
+          }
+        />
+        <DocumentDates type={type} disabled={disabled} {...dates} />
+      </div>
+      {problems.map(({ id, message }) => (
+        <p key={id} id={id} role="alert" className="pt-2 text-sm font-medium text-destructive">
+          {message}
+        </p>
+      ))}
       <ClientFormDialog
         mode="add"
         isOpen={isClientFormOpen}
@@ -367,6 +176,97 @@ export function DocumentCommercialHeader({
         onSubmit={handleCreateClient}
         isSubmitting={isCreatingClient}
       />
-    </Card>
+    </div>
+  );
+}
+
+const contactOf = (client: Client) => client.email || client.phone || "Aucune coordonnée";
+
+const TERM_TEXTS = {
+  facture: { issued: "Émise", title: "Dates de la facture", group: "Échéance", field: "Date d'échéance", empty: "JJ/MM/AAAA" },
+  devis: { issued: "Établi", title: "Dates du devis", group: "Validité", field: "Valable jusqu'au", empty: "Sans date limite" },
+} as const;
+
+/** Date du document et délai : deux réglages liés, dans la même bulle. */
+function DocumentDates({
+  type,
+  docDate,
+  onDocDateChange,
+  secondaryDate,
+  onSecondaryDateChange,
+  defaultSecondaryDate = "",
+  dateError,
+  secondaryDateError,
+  disabled,
+}: Pick<
+  DocumentCommercialHeaderProps,
+  "type" | "docDate" | "onDocDateChange" | "secondaryDate" | "onSecondaryDateChange" | "defaultSecondaryDate" | "dateError" | "secondaryDateError" | "disabled"
+>) {
+  const texts = TERM_TEXTS[type];
+  const end = secondaryDate || defaultSecondaryDate;
+  const chosenTerm = quickTerm(type, docDate, end);
+  const hint = secondaryDate
+    ? defaultSecondaryDate && defaultSecondaryDate !== secondaryDate && `Vos conditions donnent le ${formatDate(defaultSecondaryDate)}.`
+    : defaultSecondaryDate
+      ? "D'après vos conditions de règlement."
+      : "Sans date, le devis n'expire pas.";
+  const errorIds = [dateError && "document-dates-error", secondaryDateError && "document-term-error"].filter(Boolean).join(" ");
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={disabled}
+          aria-invalid={errorIds ? true : undefined}
+          aria-describedby={errorIds || undefined}
+          className="h-auto min-h-[48px] gap-3 py-1.5"
+        >
+          <CalendarDays className="text-muted-foreground" />
+          <span className="text-left leading-[1.3]">
+            <span className="block text-xs font-medium text-muted-foreground">
+              {docDate === getLocalTodayIso() ? `${texts.issued} aujourd'hui` : docDate ? `${texts.issued} le ${formatDate(docDate)}` : "Date à indiquer"}
+            </span>
+            <span className="block">{termLabel(type, docDate, end)}</span>
+          </span>
+          <ChevronDown className="size-4 text-muted-foreground" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[352px] space-y-4">
+        <PopoverHeading title={texts.title} className="pb-0" />
+        <FieldRow id="document-date" label="Date d'émission" required error={dateError}>
+          {(aria) => (
+            <DatePicker
+              {...aria}
+              value={docDate}
+              onChange={(next) => {
+                onDocDateChange(next);
+                onSecondaryDateChange(followTerm(type, docDate, secondaryDate, next));
+              }}
+            />
+          )}
+        </FieldRow>
+        <div className="space-y-2">
+          <p aria-hidden="true" className="text-sm font-semibold">{texts.group}</p>
+          <QuickChoices
+            label={texts.group}
+            options={QUICK_TERMS[type].map((days) => ({ value: days, label: days === 0 ? "Comptant" : `${days} jours` }))}
+            value={chosenTerm}
+            onChange={(days) => onSecondaryDateChange(addDaysIso(docDate, days))}
+          />
+        </div>
+        <FieldRow id="document-secondary-date" label={texts.field} error={secondaryDateError} hint={hint || undefined}>
+          {(aria) => (
+            <DatePicker
+              {...aria}
+              value={end}
+              onChange={onSecondaryDateChange}
+              clearable={Boolean(secondaryDate)}
+              placeholder={texts.empty}
+            />
+          )}
+        </FieldRow>
+      </PopoverContent>
+    </Popover>
   );
 }

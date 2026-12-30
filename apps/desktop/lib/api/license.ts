@@ -1,4 +1,6 @@
 import db from '@/lib/db';
+import { daysBetween, timestampToIsoDay } from '@/lib/utils/date-time';
+import { plural } from '@/lib/utils/french';
 
 export interface ILicenseStatus {
   status: 'active' | 'trial' | 'suspended' | 'expired';
@@ -124,16 +126,19 @@ export function getLicenseStatus(tenantId?: string | null): ILicenseStatus {
     if (!isNaN(expiryTime)) {
       const now = Date.now();
       const diffMs = expiryTime - now;
-      daysRemaining = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+      // Écart entre deux dates du calendrier : celui que l'on compte en lisant l'échéance affichée à côté.
+      daysRemaining = daysBetween(timestampToIsoDay(now), timestampToIsoDay(expiryTime));
 
       if (diffMs < 0) {
-        // Expiré
-        const daysSinceExpiry = Math.abs(daysRemaining);
+        // Expiré. Les 7 jours de grâce, eux, se comptent à l'heure près.
+        const daysSinceExpiry = Math.abs(Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
         if (daysSinceExpiry <= GRACE_PERIOD_DAYS && status !== 'expired') {
           // Dans la période de grâce de 7 jours
           isInGracePeriod = true;
           isReadOnly = false;
-          message = `Attention : ${isTrial ? "votre période d'essai s'est terminée" : 'votre abonnement a expiré'} il y a ${daysSinceExpiry} jour(s). Période de grâce active (${GRACE_PERIOD_DAYS - daysSinceExpiry} jour(s) restant(s)). Renouvelez votre licence pour éviter le passage en consultation seule.`;
+          const ago = daysRemaining === 0 ? "aujourd'hui" : `il y a ${-daysRemaining} jour${plural(-daysRemaining)}`;
+          const graceLeft = GRACE_PERIOD_DAYS + daysRemaining;
+          message = `Attention : ${isTrial ? "votre période d'essai s'est terminée" : 'votre abonnement a expiré'} ${ago}. Période de grâce active (${graceLeft > 0 ? `encore ${graceLeft} jour${plural(graceLeft)}` : 'dernier jour'}). Renouvelez votre licence pour éviter le passage en consultation seule.`;
         } else {
           // Période de grâce dépassée ou statut explicitement 'expired'
           isReadOnly = true;
@@ -142,9 +147,10 @@ export function getLicenseStatus(tenantId?: string | null): ILicenseStatus {
             : "Licence Facturier expirée : l'application est en mode consultation seule. Vous pouvez consulter, exporter et imprimer vos documents existants. Renouvelez votre abonnement pour émettre de nouveaux documents.";
         }
       } else if (daysRemaining <= 15) {
+        const when = daysRemaining === 0 ? "aujourd'hui" : `dans ${daysRemaining} jour${plural(daysRemaining)}`;
         message = isTrial
-          ? `Votre période d'essai se termine dans ${daysRemaining} jour(s). Pensez à souscrire un abonnement.`
-          : `Votre licence Facturier expire dans ${daysRemaining} jour(s). Pensez à renouveler votre abonnement.`;
+          ? `Votre période d'essai se termine ${when}. Pensez à souscrire un abonnement.`
+          : `Votre licence Facturier expire ${when}. Pensez à renouveler votre abonnement.`;
       }
     }
   } else if (status === 'expired') {

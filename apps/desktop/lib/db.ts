@@ -116,7 +116,7 @@ const globalForDb = globalThis as unknown as {
 
 const dbPath = resolveDatabasePath();
 
-// ADR-0105 (lot D) : une restauration demandée depuis Paramètres > Système s'applique ici, avant l'ouverture.
+// ADR-0105 (lot D) : une restauration demandée depuis Paramètres > Protection des données s'applique ici, avant l'ouverture.
 if (!globalForDb.db) {
   applyPendingRestore(dbPath, (msg) => process.stdout.write(`${msg}\n`));
 }
@@ -228,7 +228,7 @@ if (!globalForDb.db_ready) {
   }
 }
 
-// Délai d'inactivité de session (Paramètres > Sécurité) fourni à getSession sans que lib/api/auth.ts
+// Délai d'inactivité de session (Paramètres > Protection des données) fourni à getSession sans que lib/api/auth.ts
 // dépende de la base (mission 09, lot 1). Lecture mise en cache 30 s ; défaut 60 min ; 0 = jamais.
 {
   let cached: { value: number | null; at: number } | null = null;

@@ -1,16 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { FileText, ArrowRight } from "lucide-react";
+import { Check, FileText } from "lucide-react";
 import { Button } from "@workspace/ui/components/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@workspace/ui/components/dialog";
-import { VisuallyHidden } from "@workspace/ui/components/visually-hidden";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@workspace/ui/components/dialog";
+import { dialogFootClassName } from "@/components/features/common/DetailsDialog";
+import { cn } from "@/lib/utils";
 
 export interface DocumentSuccessModalProps {
   isOpen: boolean;
@@ -134,99 +129,42 @@ export function DocumentSuccessModal({
         showCloseButton={false}
         onPointerMove={holdOpen}
         onKeyDown={holdOpen}
-        className="fixed left-[50%] top-[50%] z-50 -translate-x-1/2 -translate-y-1/2 sm:max-w-[440px] p-0 overflow-hidden bg-white dark:bg-card rounded-2xl shadow-2xl border border-slate-200 dark:border-border"
+        className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[484px]"
       >
-        <DialogHeader>
-          <VisuallyHidden>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{subtitle}</DialogDescription>
-          </VisuallyHidden>
-        </DialogHeader>
+        {/* Temps restant avant la fermeture ; pleine dès que la personne touche à la fenêtre. */}
+        <div aria-hidden="true" className="h-1 shrink-0 bg-turquoise-soft">
+          <div className="h-full bg-turquoise transition-[width] duration-100 ease-linear" style={{ width: isHeld ? "100%" : `${progressPercent}%` }} />
+        </div>
 
-        <div className="relative p-6 pt-7 flex flex-col items-center w-full">
-          {/* Barre de progression supérieure de 5s */}
-          <div className="absolute top-0 left-0 right-0 h-1.5 bg-slate-100 dark:bg-slate-800">
-            <div
-              className="h-full bg-emerald-500 transition-all ease-linear"
-              style={{ width: isHeld ? "100%" : `${progressPercent}%` }}
-            />
-          </div>
-
-          <div className="w-full space-y-4 text-center">
-            {/* Coche SVG animée émeraude minimaliste */}
-            <div className="relative w-14 h-14 mx-auto flex items-center justify-center">
-              <div className="w-12 h-12 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shadow-xs">
-                <svg
-                  className="w-6 h-6"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2.5}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-9 pb-6 text-center">
+          <span
+            aria-hidden="true"
+            className="mx-auto flex size-[60px] animate-in items-center justify-center rounded-full bg-linear-to-b from-[#22c0ae] to-[#0c9384] text-white shadow-[0_0_0_9px_var(--turquoise-soft),0_16px_26px_-10px_rgba(12,147,132,.6)] duration-300 ease-out zoom-in-50 motion-reduce:animate-none"
+          >
+            <Check className="size-7" strokeWidth={3} />
+          </span>
+          <DialogTitle className="pt-6">{title}</DialogTitle>
+          <DialogDescription className="mx-auto max-w-[36ch] pt-1 text-pretty">{subtitle}</DialogDescription>
+          <dl className="mt-5 divide-y divide-border rounded-2xl border border-border bg-surface-sunken px-4 py-1 text-left text-sm">
+            {validDetails.map((detail) => (
+              <div key={detail.label} className="flex items-baseline justify-between gap-5 py-2.5">
+                <dt className="shrink-0 text-muted-foreground">{detail.label}</dt>
+                <dd className={cn("min-w-0 text-right break-words text-foreground", detail.isAmount ? "text-base font-bold tabular-nums" : "font-medium")}>{detail.value}</dd>
               </div>
-            </div>
+            ))}
+          </dl>
+        </div>
 
-            <div>
-              <h3 className="text-base font-bold text-foreground">
-                {title}
-              </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {subtitle}
-              </p>
-            </div>
-
-            <div className="bg-secondary/40 border border-border rounded-xl p-4 text-left space-y-2.5 text-xs w-full">
-              {validDetails.map((detail, idx) => (
-                <div
-                  key={idx}
-                  className={`flex justify-between items-center ${
-                    idx === 0 ? "pb-2 border-b border-border/60" : ""
-                  } ${
-                    idx === validDetails.length - 1 && validDetails.length > 2
-                      ? "pt-1 border-t border-border/40"
-                      : ""
-                  }`}
-                >
-                  <span className="text-muted-foreground">{detail.label}</span>
-                  <span
-                    className={`font-medium text-foreground ${
-                      detail.isAmount
-                        ? "font-bold text-sm tabular-nums text-foreground"
-                        : ""
-                    }`}
-                  >
-                    {detail.value}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex items-center justify-between pt-1 w-full">
-              <span className="text-[11px] text-muted-foreground tabular-nums">
-                {isHeld ? "" : `Fermeture dans ${secondsLeft} s`}
-              </span>
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={handleClose} className="cursor-pointer">
-                  {closeLabel}
-                </Button>
-                {onPreview && (
-                  <Button
-                    size="sm"
-                    onClick={handlePreview}
-                    className="gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm cursor-pointer"
-                  >
-                    <FileText className="w-4 h-4" />
-                    {previewLabel}
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Button>
-                )}
-              </div>
-            </div>
-          </div>
+        <div className={dialogFootClassName}>
+          <span className="mr-auto text-sm text-muted-foreground tabular-nums">{isHeld ? "" : `Fermeture dans ${secondsLeft} s`}</span>
+          <Button variant="outline" onClick={handleClose}>
+            {closeLabel}
+          </Button>
+          {onPreview && (
+            <Button onClick={handlePreview}>
+              <FileText /> {previewLabel}
+            </Button>
+          )}
         </div>
       </DialogContent>
     </Dialog>

@@ -46,7 +46,7 @@ describe('LOT 3 : Settings Layout & CompanySettingsTab Design System (DevSecOps 
       />
     );
 
-    const logoImg = screen.getByAltText('Logo preview') as HTMLImageElement;
+    const logoImg = screen.getByAltText("Logo de l'entreprise") as HTMLImageElement;
     expect(logoImg).toBeDefined();
     expect(logoImg.getAttribute('src')).toBe('/logo.png');
 
@@ -70,7 +70,7 @@ describe('LOT 3 : Settings Layout & CompanySettingsTab Design System (DevSecOps 
       />
     );
 
-    const logoImg = screen.getByAltText('Logo preview') as HTMLImageElement;
+    const logoImg = screen.getByAltText("Logo de l'entreprise") as HTMLImageElement;
     expect(logoImg.getAttribute('src')).toContain('data:image/png;base64');
     expect(screen.getByText('Remplacer le logo')).toBeDefined();
     expect(screen.getByText(/Supprimer le logo/i)).toBeDefined();
@@ -110,22 +110,20 @@ describe('LOT 3 : Settings Layout & CompanySettingsTab Design System (DevSecOps 
     expect(badge.textContent).toContain("Envoi d'e-mails actif");
   });
 
-  it('5. La grille CompanySettingsTab utilise une disposition pleine largeur xl:grid-cols-12 / col-span-12', () => {
+  it('5. Sans être administrateur, on lit les informations sans pouvoir les changer', () => {
     const { container } = render(
       <CompanySettingsTab
         formData={baseSettings}
         setFormData={() => {}}
         errors={{}}
         setErrors={() => {}}
-        isAdmin={true}
+        isAdmin={false}
       />
     );
 
-    const rootGrid = container.firstChild as HTMLElement;
-    expect(rootGrid.className).toContain('grid');
-    expect(rootGrid.className).toContain('xl:grid-cols-12');
-
-    const card = rootGrid.querySelector('.xl\\:col-span-12');
-    expect(card).toBeDefined();
+    const fields = [...container.querySelectorAll<HTMLInputElement>('input, button[role="combobox"]')];
+    expect(fields.length).toBeGreaterThan(5);
+    expect(fields.every((field) => field.disabled)).toBe(true);
+    expect(screen.queryByText('Modifier le logo')).toBeNull();
   });
 });

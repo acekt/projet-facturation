@@ -1,20 +1,9 @@
 "use client"
 
 import * as React from "react"
-import {
-  Banknote,
-  Calendar,
-  Download,
-  Eye,
-  FileText,
-  Info,
-  MoreVertical,
-  RefreshCcw,
-  Send,
-} from "lucide-react"
+import { CalendarDays, Download, Eye, FileText, HandCoins, Info, MoreHorizontal, Send, Undo2 } from "lucide-react"
 import { ShareDocumentModal } from "@/components/features/share/ShareDocumentModal"
 import { Button } from "@workspace/ui/components/button"
-import { Badge } from "@workspace/ui/components/badge"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,23 +22,29 @@ import {
   AmountCell,
   ActionsCell,
 } from "@workspace/ui/components/data-table"
-import type { CreditNote, Invoice } from "@/lib/store"
-import { formatCurrency, formatDate, cn } from "@/lib/utils"
+import { InitialsAvatar } from "@workspace/ui/components/icon-tile"
+import { LeadCell, moveBetweenRows } from "@workspace/ui/components/list-row"
+import type { CreditNote } from "@/lib/store"
+import { formatCurrency, formatDate, formatNumberOnly, getLocalTodayIso } from "@/lib/utils"
+import { formatDayInWords } from "@/lib/utils/date-time"
 import { displayDocumentNumber } from "@/lib/utils/document-number"
 import { resolveCreditNoteInvoiceNumber } from "@/lib/utils/excel-export"
-import { displayCreditNoteReason, getCreditNoteNatureInfo, type CreditNoteNatureInfo, type InvoiceStatusInfo } from "@/lib/utils/credit-note-status"
+import { displayCreditNoteReason, getCreditNoteNatureInfo, type InvoiceStatusInfo } from "@/lib/utils/credit-note-status"
 import { ListEmptyState } from "@/components/features/common/ListPanel"
-import { EntityCard, EntityCardLine, EntityIcon, EntityList, EntityRow } from "@/components/features/common/EntityCard"
+import { EntityCard, EntityCardLine, EntityList, EntityRow } from "@/components/features/common/EntityCard"
+import { CreditNoteNatureBadge } from "./CreditNoteNatureBadge"
 
-export {
-  getCreditNoteNatureInfo,
-  getEffectiveCreditNoteCategory,
-  type CreditNoteNatureInfo,
-  type EffectiveCreditNoteCategory,
-  type InvoiceStatusInfo,
-} from "@/lib/utils/credit-note-status"
+/** Actions proposées sur un avoir, communes à la liste et à l'aperçu. */
+export interface CreditNoteHandlers {
+  onViewDetails: (note: CreditNote) => void
+  onPreview: (note: CreditNote) => void
+  onDownloadPDF: (note: CreditNote) => void
+  onRefund?: (note: CreditNote) => void
+  /** Mission 09, lot 1 : remboursement réservé à l'administrateur et limité au trop-perçu réel. */
+  canRefund?: (note: CreditNote) => boolean
+}
 
-interface CreditNoteViewsProps {
+interface CreditNoteViewsProps extends CreditNoteHandlers {
   creditNotes: CreditNote[]
   viewFormat: "table" | "horizontal" | "block"
   isDownloading: string | null
@@ -57,97 +52,62 @@ interface CreditNoteViewsProps {
   /** Recherche ou filtre actif : la liste vide propose de les réinitialiser. */
   isFiltered?: boolean
   onResetFilters?: () => void
+  /** Avoir montré dans l'aperçu voisin. */
+  selectedId?: string
+  /** Clic sur une ligne : l'aperçu s'il est affiché, sinon la fiche. */
+  onOpen?: (note: CreditNote) => void
   /** Absent si la personne n'a pas le droit d'émettre un avoir. */
   onCreate?: () => void
-  onViewDetails: (note: CreditNote) => void
-  onPreview: (note: CreditNote) => void
-  onDownloadPDF: (note: CreditNote) => void
-  onRefund?: (note: CreditNote) => void
-  /** Mission 09, lot 1 : remboursement réservé à l'administrateur et limité au trop-perçu réel. */
-  canRefund?: (note: CreditNote) => boolean
 }
 
-interface CreditNoteActionDropdownProps {
+/** « Rembourser » n'est proposé que sur un avoir ouvert, à qui en a le droit, et s'il existe un trop-perçu. */
+export function isRefundable(note: CreditNote, { onRefund, canRefund }: Pick<CreditNoteHandlers, "onRefund" | "canRefund">): boolean {
+  return (note.status || "").toLowerCase() === "open" && Boolean(onRefund) && (!canRefund || canRefund(note))
+}
+
+interface CreditNoteActionsMenuProps extends CreditNoteHandlers {
   note: CreditNote
-  onViewDetails: (note: CreditNote) => void
-  onPreview: (note: CreditNote) => void
-  onDownloadPDF: (note: CreditNote) => void
-  onShare: (note: CreditNote) => void
-  onRefund?: (note: CreditNote) => void
-  /** Mission 09, lot 1 : remboursement réservé à l'administrateur et limité au trop-perçu réel. */
-  canRefund?: (note: CreditNote) => boolean
   isDownloading: string | null
+  onShare: (note: CreditNote) => void
+  /** Bouton encadré dans l'aperçu, discret dans la liste. */
+  look?: "ghost" | "outline"
 }
 
-function CreditNoteActionDropdown({
-  note,
-  onViewDetails,
-  onPreview,
-  onDownloadPDF,
-  onShare,
-  onRefund,
-  canRefund,
-  isDownloading,
-}: CreditNoteActionDropdownProps) {
-  const isOpenNote = (note.status || "").toLowerCase() === "open"
+/** Menu « … » d'un avoir. Chaque action part après la fermeture du menu, sinon la fenêtre ouverte perd le focus. */
+export function CreditNoteActionsMenu({ note, isDownloading, onShare, look = "ghost", ...on }: CreditNoteActionsMenuProps) {
+  const after = (action: () => void) => () => setTimeout(action, 0)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8 text-muted-foreground hover:text-foreground cursor-pointer"
-        >
-          <MoreVertical className="w-4 h-4" />
+        <Button variant={look} size={look === "outline" ? "icon" : "icon-sm"} className={look === "ghost" ? "text-muted-foreground" : undefined}>
+          <MoreHorizontal />
           <span className="sr-only">Actions de l'avoir {note.number}</span>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56 bg-card border-border shadow-lg p-1.5 rounded-xl">
-        <DropdownMenuItem
-          className="gap-2.5 cursor-pointer font-medium"
-          onClick={() => setTimeout(() => { onViewDetails(note) }, 0)}
-        >
-          <Info className="w-4 h-4 text-primary" /> Voir les détails
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuItem onClick={after(() => on.onViewDetails(note))}>
+          <Info /> Voir les détails
         </DropdownMenuItem>
-        <DropdownMenuItem
-          className="gap-2.5 cursor-pointer"
-          onClick={() => setTimeout(() => { onPreview(note) }, 0)}
-        >
-          <Eye className="w-4 h-4 text-muted-foreground" /> Aperçu du document (A4)
+        <DropdownMenuItem onClick={after(() => on.onPreview(note))}>
+          <Eye /> Aperçu du document (A4)
         </DropdownMenuItem>
-        <DropdownMenuItem
-          className="gap-2.5 cursor-pointer"
-          onClick={() => setTimeout(() => { onDownloadPDF(note) }, 0)}
-          disabled={isDownloading === note.id}
-        >
-          <Download className="w-4 h-4 text-muted-foreground" />
-          {isDownloading === note.id ? "Génération…" : "Télécharger PDF"}
+        <DropdownMenuItem onClick={after(() => on.onDownloadPDF(note))} disabled={isDownloading === note.id}>
+          <Download /> {isDownloading === note.id ? "Génération…" : "Télécharger PDF"}
         </DropdownMenuItem>
-        <DropdownMenuItem
-          className="gap-2.5 cursor-pointer"
-          onClick={() => setTimeout(() => { onShare(note) }, 0)}
-        >
-          <Send className="w-4 h-4 text-primary" /> Envoyer au client
+        <DropdownMenuItem onClick={after(() => onShare(note))}>
+          <Send /> Envoyer au client
         </DropdownMenuItem>
-        {isOpenNote && onRefund && (!canRefund || canRefund(note)) && (
+        {isRefundable(note, on) && (
           <>
-            <DropdownMenuSeparator className="my-1 bg-border/60" />
-            <DropdownMenuItem
-              className="gap-2.5 cursor-pointer font-medium"
-              onClick={() => setTimeout(() => { onRefund(note) }, 0)}
-            >
-              <Banknote className="w-4 h-4 text-primary" /> Rembourser le client…
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={after(() => on.onRefund?.(note))}>
+              <HandCoins className="text-turquoise-ink" /> Rembourser le client…
             </DropdownMenuItem>
           </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
   )
-}
-
-/** Badge de nature d'un avoir, identique dans la liste, les cartes et la fiche. */
-export function CreditNoteNatureBadge({ nature }: { nature: CreditNoteNatureInfo }) {
-  return <Badge className={cn("font-medium text-xs border whitespace-nowrap", nature.badgeClass)}>{nature.label}</Badge>
 }
 
 export function CreditNoteViews({
@@ -157,26 +117,17 @@ export function CreditNoteViews({
   getInvoiceStatusInfo,
   isFiltered = false,
   onResetFilters,
+  selectedId,
+  onOpen,
   onCreate,
-  onViewDetails,
-  onPreview,
-  onDownloadPDF,
-  onRefund,
-  canRefund,
+  ...handlers
 }: CreditNoteViewsProps) {
   const [sharingCreditNote, setSharingCreditNote] = React.useState<CreditNote | null>(null)
+  const todayIso = getLocalTodayIso()
+  const open = onOpen ?? handlers.onViewDetails
 
-  const actionsFor = (note: CreditNote) => (
-    <CreditNoteActionDropdown
-      note={note}
-      onViewDetails={onViewDetails}
-      onPreview={onPreview}
-      onDownloadPDF={onDownloadPDF}
-      onShare={setSharingCreditNote}
-      onRefund={onRefund}
-      canRefund={canRefund}
-      isDownloading={isDownloading}
-    />
+  const actionsOf = (note: CreditNote) => (
+    <CreditNoteActionsMenu note={note} isDownloading={isDownloading} onShare={setSharingCreditNote} {...handlers} />
   )
 
   const rows = creditNotes.map((note) => {
@@ -196,7 +147,8 @@ export function CreditNoteViews({
       {rows.length === 0 ? (
         <div className="flex-1 min-h-0 overflow-y-auto">
           <ListEmptyState
-            icon={RefreshCcw}
+            icon={Undo2}
+            illustration="pieces"
             title="Aucun avoir"
             isFiltered={isFiltered}
             description="Un avoir annule ou rectifie une facture déjà émise. Créez-en un ici ou depuis le menu d'une facture."
@@ -212,13 +164,13 @@ export function CreditNoteViews({
               key={note.id}
               entityId={note.id}
               index={index}
-              icon={<EntityIcon tone="orange"><RefreshCcw /></EntityIcon>}
-              title={<span className="font-mono">{number}</span>}
+              icon={<InitialsAvatar name={note.clientName} />}
+              title={note.clientName || "Sans client"}
               badge={<CreditNoteNatureBadge nature={nature} />}
-              subtitle={<>{note.clientName || "—"} · {formatDate(note.date)} · Facture {invoiceNumber}</>}
+              subtitle={`${number} du ${formatDate(note.date)}, sur la facture ${invoiceNumber}`}
               valueLabel="Montant TTC"
               value={formatCurrency(note.total)}
-              actions={actionsFor(note)}
+              actions={actionsOf(note)}
             />
           ))}
         </EntityList>
@@ -229,72 +181,75 @@ export function CreditNoteViews({
               key={note.id}
               entityId={note.id}
               index={index}
-              icon={<EntityIcon tone="orange"><RefreshCcw /></EntityIcon>}
+              icon={<InitialsAvatar name={note.clientName} />}
               badge={<CreditNoteNatureBadge nature={nature} />}
-              actions={actionsFor(note)}
-              title={<span className="font-mono">{number}</span>}
-              titleText={note.number}
+              actions={actionsOf(note)}
+              title={note.clientName || "Sans client"}
+              titleText={note.clientName}
               footerLabel="Montant TTC"
               footerValue={formatCurrency(note.total)}
             >
-              <p className="truncate font-medium" title={note.clientName}>{note.clientName || "—"}</p>
-              <EntityCardLine icon={<Calendar />}>
-                <span className="tabular-nums">{formatDate(note.date)}</span>
+              <p className="truncate tabular-nums" title={note.number}>{number}</p>
+              <EntityCardLine icon={<CalendarDays />}>
+                <span className="tabular-nums">Émis le {formatDate(note.date)}</span>
               </EntityCardLine>
               <EntityCardLine icon={<FileText />} title={`Facture ${invoiceNumber}`}>
-                Facture <span className="font-mono">{invoiceNumber}</span>
-                {invoiceInfo && <> · reste {formatCurrency(invoiceInfo.remainingAmount)}</>}
+                <span className="tabular-nums">
+                  Facture {invoiceNumber}
+                  {invoiceInfo && (invoiceInfo.remainingAmount === 0 ? ", plus rien à payer" : `, reste ${formatCurrency(invoiceInfo.remainingAmount)}`)}
+                </span>
               </EntityCardLine>
             </EntityCard>
           ))}
         </EntityList>
       ) : (
-        <DataTable>
+        <DataTable variant="list" aria-label="Avoirs">
           <DataTableHead>
             <DataTableRow>
-              <DataTableHeaderCell>Avoir</DataTableHeaderCell>
               <DataTableHeaderCell>Client</DataTableHeaderCell>
-              <DataTableHeaderCell>Date</DataTableHeaderCell>
-              <DataTableHeaderCell className="max-[1150px]:hidden">Facture liée</DataTableHeaderCell>
-              <DataTableHeaderCell>Statut</DataTableHeaderCell>
-              <DataTableHeaderCell align="right">Total TTC</DataTableHeaderCell>
-              <DataTableHeaderCell align="right" stickyEnd>Actions</DataTableHeaderCell>
+              <DataTableHeaderCell className="@max-[619px]/tableau:hidden">Émis le</DataTableHeaderCell>
+              <DataTableHeaderCell>État</DataTableHeaderCell>
+              <DataTableHeaderCell align="right">Montant TTC</DataTableHeaderCell>
+              <DataTableHeaderCell className="w-px @min-[940px]/liste:hidden"><span className="sr-only">Actions</span></DataTableHeaderCell>
             </DataTableRow>
           </DataTableHead>
-          <DataTableBody>
-            {rows.map(({ note, nature, number, invoiceNumber, invoiceInfo }) => (
-              <DataTableRow key={note.id} data-entity-id={note.id}>
-                <DataTableCell className="whitespace-nowrap">
-                  <div className="flex items-center gap-3">
-                    <EntityIcon size="sm" tone="orange"><RefreshCcw /></EntityIcon>
-                    <span className="font-mono text-xs font-semibold text-foreground">{number}</span>
-                  </div>
-                </DataTableCell>
-                <DataTableCell className="w-full max-w-[200px]">
-                  <span className="block truncate" title={note.clientName}>{note.clientName || "—"}</span>
-                  {note.reason && <span className="block truncate text-xs font-normal text-muted-foreground" title={displayCreditNoteReason(note.reason)}>{displayCreditNoteReason(note.reason)}</span>}
-                </DataTableCell>
-                <DateCell>{formatDate(note.date)}</DateCell>
-                <DataTableCell className="whitespace-nowrap max-[1150px]:hidden">
-                  <span className="block font-mono text-xs">{invoiceNumber}</span>
-                  {invoiceInfo && (
-                    <span className="block text-[11px] text-muted-foreground tabular-nums">
-                      {invoiceInfo.remainingAmount === 0 ? "Plus rien à payer" : `Reste ${formatCurrency(invoiceInfo.remainingAmount)}`}
-                    </span>
-                  )}
-                </DataTableCell>
-                <DataTableCell className="whitespace-nowrap"><CreditNoteNatureBadge nature={nature} /></DataTableCell>
-                <AmountCell amount={note.total} />
-                <ActionsCell>{actionsFor(note)}</ActionsCell>
-              </DataTableRow>
-            ))}
+          <DataTableBody onKeyDown={moveBetweenRows}>
+            {rows.map(({ note, nature, number, invoiceNumber }) => {
+              const day = formatDayInWords(note.date, todayIso)
+              const reason = displayCreditNoteReason(note.reason)
+              return (
+                <DataTableRow key={note.id} data-entity-id={note.id} selected={note.id === selectedId}>
+                  <LeadCell
+                    media={<InitialsAvatar name={note.clientName} className="size-10" />}
+                    title={note.clientName || "Sans client"}
+                    titleText={note.clientName}
+                    subtitle={
+                      <>
+                        {number}
+                        <span className="@min-[620px]/tableau:hidden">, {day}</span>
+                        <span className="@max-[759px]/tableau:hidden">, facture {invoiceNumber}</span>
+                        {reason && <span className="@max-[1019px]/tableau:hidden">, {reason}</span>}
+                      </>
+                    }
+                    selected={note.id === selectedId}
+                    onOpen={() => open(note)}
+                  />
+                  <DateCell className="@max-[619px]/tableau:hidden">{day}</DateCell>
+                  <DataTableCell className="py-2 whitespace-nowrap">
+                    <CreditNoteNatureBadge nature={nature} />
+                  </DataTableCell>
+                  <AmountCell data-end="">{formatNumberOnly(note.total)}</AmountCell>
+                  <ActionsCell className="@min-[940px]/liste:hidden">{actionsOf(note)}</ActionsCell>
+                </DataTableRow>
+              )
+            })}
           </DataTableBody>
         </DataTable>
       )}
       {sharingCreditNote && (
         <ShareDocumentModal
           open={!!sharingCreditNote}
-          onOpenChange={(open) => !open && setSharingCreditNote(null)}
+          onOpenChange={(isOpen) => !isOpen && setSharingCreditNote(null)}
           document={sharingCreditNote}
           type="credit_note"
         />

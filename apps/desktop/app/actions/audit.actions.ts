@@ -106,7 +106,8 @@ export async function getPaginatedAuditLogs(
       } else if (ent === 'ledger') {
         baseSql += ` AND lower(a.entityType) IN ('ledger', 'ledger_entry')`;
       } else if (ent === 'stock') {
-        baseSql += ` AND lower(a.entityType) IN ('stock', 'stock_movement')`;
+        // Avant l'ADR-0109, les mouvements manuels étaient enregistrés sous l'objet « service ».
+        baseSql += ` AND (lower(a.entityType) IN ('stock', 'stock_movement') OR (lower(a.entityType) = 'service' AND a.details LIKE '% de stock manuelle%'))`;
       } else if (ent === 'user' || ent === 'auth') {
         baseSql += ` AND lower(a.entityType) IN ('user', 'auth', 'security')`;
       } else {

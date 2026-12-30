@@ -1,28 +1,29 @@
 "use client";
 
 import * as React from "react";
-import { motion } from "framer-motion";
-import { ArrowLeft, User, Lock } from "lucide-react";
+import { Check, Loader2, Minus } from "lucide-react";
 import { getUsers, createUser, updateUser as updateUserService } from "@/app/actions/user.actions";
-import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card";
 import { Button } from "@workspace/ui/components/button"
 import { CreationSuccessModal } from "@/components/features/common/CreationSuccessModal";
 import { Input } from "@workspace/ui/components/input";
-import { Label } from "@workspace/ui/components/label";
-import { Switch } from "@workspace/ui/components/switch";
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import { userCreateSchema, userUpdateSchema } from "@/lib/validations";
-import { UserSummaryCard } from "@/components/editor/UserSummaryCard";
+import { EditorHeader } from "@/components/editor/EditorHeader";
 import { UserRoleSelector } from "@/components/editor/UserRoleSelector";
 import { PasswordStrengthIndicator } from "@/components/editor/PasswordStrengthIndicator";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import { FieldRow, focusFirstInvalid } from "@/components/features/common/FieldRow";
+import { PageLoading } from "@/components/features/common/PageLoading";
 import { PasswordInput } from "@/components/features/common/PasswordInput";
+import { SwitchRow } from "@/components/features/common/SwitchRow";
 import { UnsavedChangesDialog } from "@/components/features/common/UnsavedChangesDialog";
 import { describeActionError, fieldErrorsOf } from "@/lib/utils/action-error";
+import { AccessBadge } from "@/components/pages/users/UserPreview";
 import type { UserResponse } from "@/lib/types/api";
+import { cn } from "@/lib/utils";
+import { ROLE_RIGHTS, roleLabel } from "@/lib/utils/role-rights";
 
 type UserForm = {
   name: string;
@@ -216,198 +217,107 @@ export function UserEditor({ onBack, editingId }: UserEditorProps) {
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-muted-foreground text-sm font-medium">Chargement de l&apos;utilisateur…</div>
-      </div>
-    );
-  }
+  if (isLoading) return <PageLoading label="Chargement de l'utilisateur…" />;
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      className="flex flex-col h-full overflow-hidden"
-    >
-      {/* Zone Haute Fixe : En-tête */}
-      <div className="shrink-0 pb-4 border-b border-border bg-background z-10 flex items-center gap-4">
-        <Button variant="ghost" size="sm" onClick={handleBackSafe} className="cursor-pointer">
-          <ArrowLeft className="w-4 h-4 mr-2" />
-          Retour
-        </Button>
-        <div>
-          <h1 className="text-2xl font-bold text-foreground tracking-tight">
-            {editingId ? "Modifier l'utilisateur" : "Nouvel utilisateur"}
-          </h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            {editingId ? "Coordonnées, rôle et accès de ce compte" : "Donnez accès à Facturier à un membre de votre équipe"}
-          </p>
-        </div>
-      </div>
+    <div className="@container/editeur flex h-full min-h-0 flex-col gap-4">
+      <EditorHeader
+        title={editingId ? "Modifier l'utilisateur" : "Nouvel utilisateur"}
+        status={editingId ? "Coordonnées, rôle et accès de ce compte." : "Donnez accès à Facturier à une personne de votre équipe."}
+        onBack={handleBackSafe}
+        backLabel="Retour aux utilisateurs"
+      />
 
-      {/* Zone Corps Défilable */}
-      <div className="flex-1 overflow-y-auto min-h-0 pt-4 pr-1">
-        <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-6">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
-            {/* INFORMATIONS PERSONNELLES */}
-            <Card className="bg-card border-border shadow-sm gap-4">
-              <CardHeader>
-                <CardTitle className="text-foreground font-semibold text-base flex items-center gap-2">
-                  <User className="w-4 h-4 text-primary" />
-                  Identité et coordonnées
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <FieldRow id="name" label="Nom complet" required error={errors.name}>
-                  {(aria) => (
-                    <Input
-                      {...aria}
-                      value={formData.name}
-                      onChange={(e) => setField("name", e.target.value)}
-                      autoFocus={!editingId}
-                      className="bg-secondary/50 border-border"
-                    />
-                  )}
+      <div className="flex min-h-0 flex-1 gap-5 pb-1">
+        <form ref={formRef} onSubmit={handleSubmit} noValidate className="panel @container/formulaire flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain px-6">
+            <FormSection title="Identité">
+              <FieldRow id="name" label="Nom complet" required error={errors.name}>
+                {(aria) => <Input {...aria} value={formData.name} onChange={(e) => setField("name", e.target.value)} autoFocus={!editingId} />}
+              </FieldRow>
+              <div className="grid gap-4 @min-[560px]/formulaire:grid-cols-2">
+                <FieldRow
+                  id="email"
+                  label="Adresse e-mail"
+                  required={!editingId}
+                  error={errors.email}
+                  hint={editingId ? "Identifiant de connexion, il ne se modifie pas." : "Elle servira d'identifiant de connexion."}
+                >
+                  {(aria) => <Input {...aria} type="email" value={formData.email} onChange={(e) => setField("email", e.target.value)} autoComplete="off" disabled={!!editingId} />}
                 </FieldRow>
+                <FieldRow id="phone" label="Téléphone" optional error={errors.phone}>
+                  {(aria) => <Input {...aria} type="tel" value={formData.phone} onChange={(e) => setField("phone", e.target.value)} />}
+                </FieldRow>
+              </div>
+            </FormSection>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <FieldRow
-                    id="email"
-                    label="Adresse e-mail"
-                    required={!editingId}
-                    error={errors.email}
-                    hint={editingId ? "Elle sert d'identifiant de connexion et ne peut pas être modifiée." : "Elle servira d'identifiant de connexion."}
-                  >
-                    {(aria) => (
-                      <Input
-                        {...aria}
-                        type="email"
-                        value={formData.email}
-                        onChange={(e) => setField("email", e.target.value)}
-                        autoComplete="off"
-                        className="bg-secondary/50 border-border"
-                        disabled={!!editingId}
-                      />
-                    )}
-                  </FieldRow>
+            <FormSection title="Rôle et accès">
+              <UserRoleSelector
+                value={formData.role}
+                onChange={(val) => setField("role", val)}
+                disabled={isSelf}
+                disabledMessage="Vous ne pouvez pas modifier votre propre rôle."
+                error={errors.role}
+              />
+              <SwitchRow
+                id="is_active"
+                label="Compte actif"
+                hint={
+                  isSelf
+                    ? "Vous ne pouvez pas désactiver votre propre compte."
+                    : "Un compte désactivé ne peut pas se connecter. Ses documents et son historique sont conservés."
+                }
+                checked={formData.is_active}
+                onCheckedChange={(checked) => setField("is_active", checked)}
+                disabled={isSelf}
+                className="pt-1"
+              />
+            </FormSection>
 
-                  <FieldRow id="phone" label="Téléphone" optional error={errors.phone}>
-                    {(aria) => (
-                      <Input
-                        {...aria}
-                        type="tel"
-                        value={formData.phone}
-                        onChange={(e) => setField("phone", e.target.value)}
-                        className="bg-secondary/50 border-border"
-                      />
-                    )}
-                  </FieldRow>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* SÉLECTION VISUELLE DE RÔLE & STATUT */}
-            <Card className="bg-card border-border shadow-sm gap-4">
-              <CardContent className="space-y-4">
-                <UserRoleSelector
-                  value={formData.role}
-                  onChange={(val) => setField("role", val)}
-                  disabled={isSelf}
-                  disabledMessage="Vous ne pouvez pas modifier votre propre rôle"
-                  error={errors.role}
+            <FormSection title="Mot de passe">
+              <FieldRow
+                id="password"
+                label={editingId ? "Nouveau mot de passe" : "Mot de passe provisoire"}
+                required={!editingId}
+                optional={!!editingId}
+                error={errors.password}
+                hint={
+                  !editingId
+                    ? undefined
+                    : isSelf
+                      ? "Laissez vide pour garder le mot de passe actuel."
+                      : "Laissez vide pour garder le mot de passe actuel. S'il change, il devra être renouvelé à la prochaine connexion."
+                }
+              >
+                {(aria) => <PasswordInput {...aria} value={formData.password} onChange={(e) => setField("password", e.target.value)} autoComplete="new-password" />}
+              </FieldRow>
+              <PasswordStrengthIndicator password={formData.password} isOptional={!!editingId} />
+              {!editingId && (
+                <SwitchRow
+                  id="force_password_change"
+                  label="Demander un nouveau mot de passe à la première connexion"
+                  hint="Recommandé&nbsp;: la personne choisit alors un mot de passe connu d'elle seule."
+                  checked={formData.force_password_change}
+                  onCheckedChange={(checked) => setField("force_password_change", checked)}
+                  className="pt-1"
                 />
-
-                <div className="flex items-center justify-between p-3.5 rounded-xl bg-secondary/40 border border-border mt-4">
-                  <div className="space-y-0.5">
-                    <Label htmlFor="is_active" className="text-sm font-medium text-foreground">Compte actif</Label>
-                    <p className="text-xs text-muted-foreground">
-                      {isSelf
-                        ? "Vous ne pouvez pas désactiver votre propre compte."
-                        : "Un compte inactif ne peut pas se connecter. Ses documents et son historique sont conservés."}
-                    </p>
-                  </div>
-                  <Switch
-                    id="is_active"
-                    checked={formData.is_active}
-                    onCheckedChange={(checked) => setField("is_active", checked)}
-                    disabled={isSelf}
-                  />
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* SÉCURITÉ & MOT DE PASSE */}
-            <Card className="bg-card border-border shadow-sm gap-4">
-              <CardHeader>
-                <CardTitle className="text-foreground font-semibold text-base flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-primary" />
-                  Mot de passe
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-3">
-                  <FieldRow
-                    id="password"
-                    label={editingId ? "Nouveau mot de passe" : "Mot de passe provisoire"}
-                    required={!editingId}
-                    error={errors.password}
-                    hint={
-                      !editingId
-                        ? undefined
-                        : isSelf
-                          ? "Laissez vide pour garder le mot de passe actuel."
-                          : "Laissez vide pour garder le mot de passe actuel. S'il change, il devra être renouvelé à la prochaine connexion."
-                    }
-                  >
-                    {(aria) => (
-                      <PasswordInput
-                        {...aria}
-                        value={formData.password}
-                        onChange={(e) => setField("password", e.target.value)}
-                        autoComplete="new-password"
-                      />
-                    )}
-                  </FieldRow>
-                  <PasswordStrengthIndicator password={formData.password} isOptional={!!editingId} />
-                </div>
-
-                {!editingId && (
-                  <div className="flex items-center justify-between p-3.5 rounded-xl bg-secondary/40 border border-border mt-3">
-                    <div className="space-y-0.5">
-                      <Label htmlFor="force_password_change" className="text-sm font-medium text-foreground">
-                        Demander un nouveau mot de passe à la première connexion
-                      </Label>
-                      <p className="text-xs text-muted-foreground">
-                        Recommandé : la personne choisit alors un mot de passe connu d&apos;elle seule.
-                      </p>
-                    </div>
-                    <Switch
-                      id="force_password_change"
-                      checked={formData.force_password_change}
-                      onCheckedChange={(checked) => setField("force_password_change", checked)}
-                    />
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+              )}
+            </FormSection>
           </div>
 
-          {/* RÉCAPITULATIF FLOTTANT */}
-          <div className="space-y-6">
-            <UserSummaryCard
-              name={formData.name}
-              email={formData.email}
-              role={formData.role}
-              isActive={formData.is_active}
-              isSubmitting={isSubmitting}
-              isEditing={!!editingId}
-            />
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-border bg-surface-sunken px-6 py-4">
+            <Button type="button" variant="outline" onClick={handleBackSafe} disabled={isSubmitting}>
+              Annuler
+            </Button>
+            <Button type="submit" disabled={isSubmitting} title="Ctrl + S">
+              {isSubmitting && <Loader2 className="animate-spin motion-reduce:animate-none" />}
+              {isSubmitting ? "Enregistrement…" : editingId ? "Enregistrer" : "Créer le compte"}
+            </Button>
           </div>
-        </div>
-      </form>
-    </div>
+        </form>
+
+        <BadgeStage name={formData.name.trim()} email={formData.email.trim()} role={formData.role} isActive={formData.is_active} />
+      </div>
 
       <CreationSuccessModal
         isOpen={createdUser !== null}
@@ -428,6 +338,44 @@ export function UserEditor({ onBack, editingId }: UserEditorProps) {
         closeLabel="Retour aux utilisateurs"
       />
       <UnsavedChangesDialog {...unsavedGuard} subject="cet utilisateur" />
-    </motion.div>
+    </div>
+  );
+}
+
+function FormSection({ title, children }: { title: string; children: React.ReactNode }) {
+  const titleId = React.useId();
+  return (
+    <section aria-labelledby={titleId} className="space-y-4 py-5">
+      <h2 id={titleId} className="title-card">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+/** À droite : le badge tel qu'il s'affichera dans l'équipe, et ce que le rôle choisi permet. */
+function BadgeStage({ name, email, role, isActive }: { name: string; email: string; role: "admin" | "user"; isActive: boolean }) {
+  return (
+    <aside
+      aria-label="Aperçu du compte"
+      className="hidden w-[372px] shrink-0 flex-col overflow-y-auto overscroll-contain rounded-[20px] bg-[radial-gradient(90%_60%_at_50%_0%,#2f66ff_0%,#1546d6_46%,#0b2a8c_100%)] px-6 pt-10 pb-6 text-white @min-[900px]/editeur:flex"
+    >
+      <div className="flex flex-1 items-center justify-center pb-7">
+        <AccessBadge name={name} email={email} role={role} isActive={isActive} />
+      </div>
+      <h2 className="text-base font-bold">{isActive ? `Ce que peut faire un ${roleLabel(role).toLowerCase()}` : "Compte désactivé\u00a0: aucune connexion possible"}</h2>
+      <ul className={cn("pt-2 text-sm", !isActive && "opacity-60")}>
+        {ROLE_RIGHTS.map(({ label, allows }) => {
+          const yes = allows(role);
+          const Icon = yes ? Check : Minus;
+          return (
+            <li key={label} className={cn("flex items-center gap-2.5 py-1.5", !yes && "text-[#b4c5f7]")}>
+              <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={yes ? 2.8 : 2} />
+              <span className="sr-only">{yes ? "Oui\u00a0: " : "Non\u00a0: "}</span>
+              {label}
+            </li>
+          );
+        })}
+      </ul>
+    </aside>
   );
 }

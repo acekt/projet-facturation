@@ -17,7 +17,7 @@ export function UnsavedChangesDialog({ showPrompt, confirmLeave, cancelLeave, su
     <ConfirmDialog
       open={showPrompt}
       onOpenChange={(open) => { if (!open) cancelLeave() }}
-      title="Quitter sans enregistrer ?"
+      title="Quitter sans enregistrer&nbsp;?"
       description={
         subject
           ? `Les modifications apportées à ${subject} ne sont pas enregistrées. Elles seront perdues.`

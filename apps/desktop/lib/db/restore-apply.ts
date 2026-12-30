@@ -4,7 +4,7 @@ import fs from 'fs';
 /**
  * Restauration d'une sauvegarde, étape « démarrage » (ADR-0105, lot D).
  *
- * L'écran Paramètres > Système ne remplace jamais la base ouverte : il prépare une copie vérifiée de la
+ * L'écran Paramètres > Protection des données ne remplace jamais la base ouverte : il prépare une copie vérifiée de la
  * sauvegarde choisie (`<base>.restore-staged`), fait une sauvegarde de sécurité de l'état courant, puis écrit
  * le marqueur `<base>.restore-pending.json` et redémarre. Au démarrage suivant, AVANT l'ouverture de la base,
  * `applyPendingRestore` contrôle à nouveau la copie, met l'ancienne base de côté (`<base>.before-restore-<date>`)

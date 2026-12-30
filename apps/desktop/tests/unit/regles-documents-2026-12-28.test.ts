@@ -64,7 +64,14 @@ describe('Situation de paiement d’une facture', () => {
       [inv, invoice({ id: 'inv-2', status: 'DRAFT' as never }), invoice({ id: 'inv-3', status: 'CANCELLED' as never })],
       [note()]
     );
-    expect(balances.get('c1')).toEqual({ invoiceCount: 1, invoiced: inv.total - 11_918, paid: 50_000, remaining: inv.total - 61_918, credit: 0 });
+    expect(balances.get('c1')).toMatchObject({ invoiceCount: 1, invoiced: inv.total - 11_918, paid: 50_000, remaining: inv.total - 61_918, credit: 0 });
+  });
+
+  it('dit ce qui est en retard chez un client, et quand il a été facturé pour la dernière fois', () => {
+    const late = invoice({ dueDate: '2020-01-31', date: '2020-01-01', payments: [payment(20_000)] });
+    const later = invoice({ id: 'inv-2', date: '2020-06-15', dueDate: '2999-12-31' });
+    const balance = buildClientBalances([late, later, invoice({ id: 'inv-3', status: 'DRAFT' as never, date: '2020-09-01' })], []).get('c1');
+    expect(balance).toMatchObject({ invoiceCount: 2, overdue: late.total - 20_000, remaining: late.total + later.total - 20_000, lastInvoiceOn: '2020-06-15' });
   });
 
   it('explique un encaissé supérieur au facturé : crédit du client, ou remboursement déduit', () => {
@@ -72,9 +79,9 @@ describe('Situation de paiement d’une facture', () => {
     inv.payments = [payment(inv.total)];
     const net = inv.total - 11_918;
     const kept = note({ reason: '[Crédit client] Remise', status: 'open' as never });
-    expect(buildClientBalances([inv], [kept]).get('c1')).toEqual({ invoiceCount: 1, invoiced: net, paid: inv.total, remaining: 0, credit: 11_918 });
+    expect(buildClientBalances([inv], [kept]).get('c1')).toMatchObject({ invoiceCount: 1, invoiced: net, paid: inv.total, remaining: 0, credit: 11_918 });
     const refunded = note({ reason: 'Remise — Remboursement effectué', status: 'applied' as never });
-    expect(buildClientBalances([inv], [refunded]).get('c1')).toEqual({ invoiceCount: 1, invoiced: net, paid: net, remaining: 0, credit: 0 });
+    expect(buildClientBalances([inv], [refunded]).get('c1')).toMatchObject({ invoiceCount: 1, invoiced: net, paid: net, remaining: 0, credit: 0 });
   });
 });
 

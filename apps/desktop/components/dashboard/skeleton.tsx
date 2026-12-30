@@ -1,38 +1,48 @@
 "use client"
 
 import * as React from "react"
-import { Card } from "@workspace/ui/components/card"
+import { PhotoPage } from "@workspace/ui/components/photo-hero"
 
+const bar = "animate-pulse rounded-lg bg-neutre-soft"
+const glassBar = "animate-pulse rounded-lg bg-white/20"
+
+/** Mêmes emplacements que la page chargée : rien ne saute quand les chiffres arrivent. */
 export function DashboardSkeleton() {
   return (
-    <div role="status" aria-label="Chargement du tableau de bord" className="space-y-6 animate-pulse">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="space-y-2">
-            <div className="h-8 w-48 bg-muted rounded-md" />
-            <div className="h-4 w-32 bg-muted rounded-md" />
-        </div>
-        <div className="flex gap-2">
-            <div className="h-10 w-32 bg-muted rounded-md" />
-            <div className="h-10 w-32 bg-muted rounded-md" />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
-        {[1, 2, 3, 4, 5, 6].map((i) => (
-          <div key={i} className="h-[92px] rounded-xl border border-border bg-card px-3.5 py-2.5 space-y-3">
-            <div className="h-3 w-20 bg-muted rounded" />
-            <div className="h-6 w-24 max-w-full bg-muted rounded" />
-            <div className="h-3 w-full bg-muted rounded" />
+    <PhotoPage
+      hero={
+        <div role="status" aria-label="Chargement du tableau de bord">
+          <div className={`${glassBar} h-11 w-64 max-w-full`} />
+          <div className={`${glassBar} mt-3.5 h-5 w-80 max-w-full`} />
+          <div className={`${glassBar} mt-2.5 h-5 w-56 max-w-full`} />
+          <div className="flex gap-2.5 pt-5">
+            <div className={`${glassBar} h-11 w-48`} />
+            <div className={`${glassBar} h-11 w-44`} />
           </div>
-        ))}
+        </div>
+      }
+      slab={
+        <div className="@container/slab rounded-3xl shadow-lg">
+          <div className="grid grid-cols-1 gap-px overflow-hidden rounded-3xl bg-border @min-[540px]/slab:grid-cols-2 @min-[900px]/slab:grid-cols-4">
+            {[0, 1, 2, 3].map((cell) => (
+              <div key={cell} className="h-[186px] bg-card px-5 pt-[18px]">
+                <div className="flex items-center gap-3">
+                  <div className={`${bar} size-[38px] rounded-xl`} />
+                  <div className={`${bar} h-4 w-24`} />
+                </div>
+                <div className={`${bar} mt-4 h-7 w-40 max-w-full`} />
+                <div className={`${bar} mt-5 h-2 w-full`} />
+                <div className={`${bar} mt-4 h-4 w-32`} />
+              </div>
+            ))}
+          </div>
+        </div>
+      }
+    >
+      <div className="flex flex-wrap items-start gap-6 pt-6">
+        <div className="panel h-[324px] min-w-0 flex-[999_1_560px]" />
+        <div className="panel h-[324px] min-w-0 flex-[1_1_336px]" />
       </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="lg:col-span-2 h-[350px] bg-card border-border shadow-sm" />
-        <Card className="h-[350px] bg-card border-border shadow-sm" />
-      </div>
-
-      <Card className="h-48 bg-card border-border shadow-sm" />
-    </div>
+    </PhotoPage>
   )
 }

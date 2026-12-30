@@ -275,7 +275,7 @@ describe('ShareDocumentModal — réponse « SMTP non configuré » du serveur',
     render(React.createElement(ShareDocumentModal, { open: true, onOpenChange: vi.fn(), document: INVOICE as never, type: 'invoice' }));
     await user.click(screen.getByRole('tab', { name: /E-mail/ }));
     expect(screen.queryByText('Hôte SMTP')).toBeNull();
-    await user.click(screen.getByRole('button', { name: /Envoyer maintenant/ }));
+    await user.click(screen.getByRole('button', { name: "Envoyer l'e-mail" }));
     await waitFor(() => expect(sendDocumentEmailInAppAction).toHaveBeenCalledTimes(1));
   };
 

@@ -1,203 +1,36 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Trash2, Search, ChevronDown, AlertTriangle, PackageCheck } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@workspace/ui/components/card";
+import { ChevronDown, PackageSearch, Plus, TriangleAlert, X } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@workspace/ui/components/button";
-import { Badge } from "@workspace/ui/components/badge";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@workspace/ui/components/popover";
-import { formatCurrency } from "@/lib/utils";
-import type { DraftItem, Service } from "@/lib/store";
+import { PopoverChoice } from "@workspace/ui/components/popover-parts";
+import { createService } from "@/app/actions/service.actions";
+import { NumberField } from "@/components/features/common/NumberField";
+import { QuantityField } from "@/components/features/common/QuantityField";
+import { SearchPicker } from "@/components/features/common/SearchPicker";
+import { STOCK_LOOK } from "@/components/features/common/StockLevel";
 import {
   EMPTY_SERVICE_FORM,
   ServiceFormDialog,
   toServiceCreatePayload,
   type ServiceFormData,
 } from "@/components/pages/services/ServiceFormDialog";
-import { getServiceStockLabel, isTrackedService } from "@/components/pages/services/ServiceViews";
-import { NumberField } from "@/components/features/common/NumberField";
-import { createService } from "@/app/actions/service.actions";
-import { findItemService, type DraftLineProblem } from "@/lib/utils/document-draft";
-import { describeActionError, fieldErrorsOf } from "@/lib/utils/action-error";
-import { compareText, matchesSearch } from "@/lib/utils/text";
-import { toast } from "sonner";
-import { useStore } from "@/lib/store";
+import { categoryOf, isTrackedService, ServiceIcon } from "@/components/pages/services/ServiceIcon";
 import { Permissions } from "@/lib/permissions";
+import { useStore, type DraftItem, type Service } from "@/lib/store";
+import { cn, formatCurrency, formatNumberOnly } from "@/lib/utils";
+import { describeActionError, fieldErrorsOf } from "@/lib/utils/action-error";
+import { findItemService, type DraftLineProblem } from "@/lib/utils/document-draft";
+import { plural } from "@/lib/utils/french";
+import { formatStockQuantity, getStockLevel, getStockQuantity, stockUnitSuffix } from "@/lib/utils/stock-item";
+import { compareText, matchesSearch } from "@/lib/utils/text";
 
-interface ServicePickerProps {
-  item: DraftItem;
-  services: Service[];
-  occupiedServicesMap: Map<string, number>;
-  onSelect: (service: Service, occupiedLine?: number) => void;
-  /** Absent : création d'article non proposée (catalogue réservé à l'administrateur, mission 09, lot 4). */
-  onOpenCreate?: () => void;
-  disabled?: boolean;
-  "aria-invalid"?: true;
-  "aria-describedby"?: string;
-}
+/** Colonnes communes à l'en-tête et aux lignes. Sous 560 px, la désignation passe au-dessus des chiffres. */
+const LINE_GRID =
+  "grid grid-cols-[122px_96px_minmax(0,1fr)_36px] items-center gap-x-3 @min-[560px]/lignes:grid-cols-[minmax(0,1fr)_122px_96px_104px_36px]";
 
-function ServicePicker({
-  item,
-  services,
-  occupiedServicesMap,
-  onSelect,
-  onOpenCreate,
-  disabled,
-  "aria-invalid": ariaInvalid,
-  "aria-describedby": ariaDescribedby,
-}: ServicePickerProps) {
-  const [open, setOpen] = React.useState(false);
-  const [search, setSearch] = React.useState("");
-
-  const filteredServices = React.useMemo(
-    () =>
-      services
-        .filter((s) => matchesSearch(search, s.name, s.category, s.stockItemName))
-        .sort((a, b) => compareText(a.name, b.name)),
-    [services, search]
-  );
-
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setSearch("");
-      }}
-    >
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          role="combobox"
-          aria-expanded={open}
-          aria-label="Sélectionner une prestation"
-          aria-invalid={ariaInvalid}
-          aria-describedby={ariaDescribedby}
-          disabled={disabled}
-          title={item.description || "Catalogue de prestations et produits"}
-          className="flex min-h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 py-1 text-left text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:border-destructive aria-invalid:ring-destructive/20 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-        >
-          <span className={item.description ? "line-clamp-2 text-foreground" : "truncate text-muted-foreground"}>
-            {item.description || "Sélectionner une prestation..."}
-          </span>
-          <ChevronDown className="w-4 h-4 shrink-0 text-muted-foreground" />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="w-[380px] p-0 bg-card border-border shadow-xl z-50" align="start">
-          <div className="p-2 border-b border-border flex items-center gap-2 bg-muted/20">
-            <Search className="w-4 h-4 text-muted-foreground shrink-0 ml-1" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Rechercher une prestation ou un produit..."
-              aria-label="Rechercher une prestation ou un produit"
-              className="w-full text-xs bg-transparent border-0 outline-none text-foreground placeholder:text-muted-foreground py-1"
-              autoFocus
-            />
-          </div>
-          <div className="max-h-64 overflow-y-auto divide-y divide-border/40 p-1">
-            {filteredServices.length === 0 ? (
-              <div className="p-4 text-center text-xs text-muted-foreground">
-                {search.trim() ? `Aucun service trouvé pour « ${search.trim()} ».` : "Aucun service dans le catalogue."}
-              </div>
-            ) : (
-              filteredServices.map((s) => {
-                const isTracked = isTrackedService(s);
-                const qty = Number(s.stockQuantity ?? 0);
-                const minAlert = Number(s.minStockAlert ?? 5);
-
-                const occupiedLine =
-                  occupiedServicesMap.get(s.id.toLowerCase()) ||
-                  (s.name ? occupiedServicesMap.get(s.name.trim().toLowerCase()) : undefined);
-
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => {
-                      onSelect(s, occupiedLine);
-                      setOpen(false);
-                      setSearch("");
-                    }}
-                    className={`w-full text-left p-2.5 rounded-md transition-colors space-y-1.5 cursor-pointer block ${
-                      occupiedLine
-                        ? "bg-amber-500/5 hover:bg-amber-500/10 border-l-2 border-amber-500"
-                        : "hover:bg-muted/50"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={`font-semibold text-sm truncate ${occupiedLine ? "text-amber-900 dark:text-amber-200" : "text-foreground"}`}>
-                        {s.name}
-                      </span>
-                      {occupiedLine ? (
-                        <Badge variant="outline" className="text-[10px] shrink-0 font-medium bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-400/40">
-                          Déjà sélectionné (Ligne {occupiedLine})
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline" className="text-[10px] shrink-0 font-medium">
-                          {s.category || "Prestation"}
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <div>
-                        {isTracked ? (
-                          qty <= 0 ? (
-                            <Badge variant="destructive" className="text-[10px] py-0 px-1.5 font-medium">
-                              En rupture
-                            </Badge>
-                          ) : qty <= minAlert ? (
-                            <Badge className="bg-amber-600 hover:bg-amber-600 text-white text-[10px] py-0 px-1.5 font-medium">
-                              Stock faible : {getServiceStockLabel(s)}
-                            </Badge>
-                          ) : (
-                            <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[10px] py-0 px-1.5 font-medium">
-                              En stock : {getServiceStockLabel(s)}
-                            </Badge>
-                          )
-                        ) : (
-                          <span className="text-[11px] text-muted-foreground">
-                            Prestation sans stock
-                          </span>
-                        )}
-                      </div>
-                      <span className="font-bold text-foreground tabular-nums">
-                        {formatCurrency(s.unitPrice)}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </div>
-          {onOpenCreate && (
-          <div className="p-2 border-t border-border bg-muted/20">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setOpen(false);
-                onOpenCreate();
-              }}
-              className="w-full justify-start text-xs font-semibold text-primary hover:text-primary hover:bg-primary/10 gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Nouveau service</span>
-            </Button>
-          </div>
-          )}
-        </PopoverContent>
-      </Popover>
-  );
-}
-
-/** Largeurs fixes, communes à l'en-tête et aux lignes : en douzièmes, un montant de 7 chiffres débordait sur la corbeille. */
-const LINE_GRID = "grid grid-cols-12 gap-2 md:gap-3 md:grid-cols-[minmax(0,1fr)_76px_108px_124px_32px]";
+const matchesService = (service: Service, query: string) => matchesSearch(query, service.name, service.category, service.stockItemName);
 
 interface EditorItemsTableProps {
   items: DraftItem[];
@@ -219,19 +52,29 @@ export function EditorItemsTable({
   onUpdateItem,
   onAddItem,
   onRemoveItem,
-  isSubmitting,
+  isSubmitting = false,
   problems,
   documentType = "facture",
 }: EditorItemsTableProps) {
   const [isServiceFormOpen, setIsServiceFormOpen] = React.useState(false);
   const [isCreatingService, setIsCreatingService] = React.useState(false);
+  const [serviceFormData, setServiceFormData] = React.useState<ServiceFormData>(EMPTY_SERVICE_FORM);
+  /** Ligne qui recevra le service créé ; `null` : une nouvelle ligne. */
   const [targetItemId, setTargetItemId] = React.useState<string | null>(null);
   const addService = useStore((s) => s.addService);
   const refreshStockData = useStore((s) => s.refreshStockData);
   // Mission 09, lot 4 : « Nouveau service » n'est proposé qu'à qui peut gérer le catalogue (lib/permissions.ts).
   const canManageCatalog = Permissions.manageCatalog(useStore((s) => s.user?.role));
 
-  const [serviceFormData, setServiceFormData] = React.useState<ServiceFormData>(EMPTY_SERVICE_FORM);
+  const listRef = React.useRef<HTMLOListElement>(null);
+  /** Ligne dont la quantité est à saisir une fois l'article choisi. */
+  const nextLineRef = React.useRef(0);
+  const focusQuantity = () => listRef.current?.children[nextLineRef.current]?.querySelector<HTMLElement>("[data-quantity]");
+
+  const catalog = React.useMemo(() => [...services].sort((a, b) => compareText(a.name, b.name)), [services]);
+  const lineServices = items.map((item) => findItemService(services, item));
+  /** Ligne (à partir de 1) qui porte déjà cet article, hors de la ligne donnée. */
+  const lineOf = (service: Service, exceptIndex = -1) => lineServices.findIndex((other, index) => index !== exceptIndex && other?.id === service.id) + 1;
 
   const applyService = (itemId: string, service: Service) => {
     onUpdateItem(itemId, "serviceId", service.id);
@@ -239,8 +82,39 @@ export function EditorItemsTable({
     onUpdateItem(itemId, "unitPrice", service.unitPrice);
   };
 
-  const openServiceForm = (itemId: string | null) => {
-    setServiceFormData(EMPTY_SERVICE_FORM);
+  /** L'article figure déjà plus haut : sa quantité augmente, on n'écrit pas deux fois la même ligne. */
+  const mergeInto = (line: number, service: Service, added: number) => {
+    const existing = items[line - 1];
+    const quantity = (Number(existing.quantity) || 0) + added;
+    onUpdateItem(String(existing.id), "quantity", quantity);
+    toast.info(`«\u00a0${service.name}\u00a0» figure déjà à la ligne ${line}\u00a0: sa quantité passe à ${quantity.toLocaleString("fr-FR")}.`);
+  };
+
+  const chooseForNewLine = (service: Service) => {
+    const line = lineOf(service);
+    nextLineRef.current = line ? line - 1 : items.length;
+    if (line) mergeInto(line, service, 1);
+    else onAddItem(service);
+  };
+
+  const chooseForLine = (index: number, service: Service) => {
+    const item = items[index];
+    const line = lineOf(service, index);
+    nextLineRef.current = index;
+    if (!line) return applyService(String(item.id), service);
+    // La ligne porte déjà un autre article : on ne la supprime pas, on ne touche à rien.
+    if (item.description?.trim()) {
+      toast.warning(`«\u00a0${service.name}\u00a0» figure déjà à la ligne ${line}. Modifiez sa quantité sur cette ligne.`);
+      return;
+    }
+    mergeInto(line, service, Number(item.quantity) || 1);
+    onRemoveItem(String(item.id));
+    nextLineRef.current = line - 1 - (index < line - 1 ? 1 : 0);
+  };
+
+  const openServiceForm = (itemId: string | null, name: string) => {
+    // La recherche sans résultat devient le nom proposé.
+    setServiceFormData({ ...EMPTY_SERVICE_FORM, name: catalog.some((service) => matchesService(service, name)) ? "" : name });
     setTargetItemId(itemId);
     setIsServiceFormOpen(true);
   };
@@ -271,181 +145,174 @@ export function EditorItemsTable({
     }
   };
 
-  /** Choix d'un article déjà présent sur une autre ligne. */
-  const selectDuplicate = (item: DraftItem, service: Service, occupiedLine: number) => {
-    const existing = items[occupiedLine - 1];
-    if (!existing) return;
-    // La ligne porte déjà un autre article : on ne la supprime pas, on ne touche à rien.
-    if (item.description?.trim()) {
-      toast.warning(`« ${service.name} » figure déjà à la ligne ${occupiedLine}. Modifiez sa quantité sur cette ligne.`);
-      return;
-    }
-    const quantity = (Number(existing.quantity) || 0) + (Number(item.quantity) || 1);
-    onUpdateItem(existing.id as string, "quantity", quantity);
-    if (items.length > 1) onRemoveItem(item.id as string);
-    toast.info(`« ${service.name} » figure déjà à la ligne ${occupiedLine} : sa quantité passe à ${quantity}.`);
-  };
+  /** Bulle de recherche dans le catalogue, pour une ligne (`index`) ou pour en ajouter une. */
+  const catalogPicker = (index: number | null, trigger: React.ReactElement) => (
+    <SearchPicker
+      label="Rechercher une prestation ou un produit"
+      items={catalog}
+      keyOf={(service) => service.id}
+      matches={matchesService}
+      onSelect={(service) => (index === null ? chooseForNewLine(service) : chooseForLine(index, service))}
+      focusAfterSelect={focusQuantity}
+      empty={(query) => (query ? `Aucun service trouvé pour «\u00a0${query}\u00a0».` : "Aucun service dans le catalogue.")}
+      renderItem={(service) => <ServiceChoice service={service} line={lineOf(service, index ?? -1)} />}
+      footer={
+        canManageCatalog
+          ? (close, query) => (
+              <PopoverChoice
+                icon={Plus}
+                title="Nouveau service"
+                hint="Il s'ajoute au catalogue et à ce document"
+                onClick={() => {
+                  close();
+                  openServiceForm(index === null ? null : String(items[index].id), query);
+                }}
+              />
+            )
+          : undefined
+      }
+      className="w-[440px]"
+      trigger={trigger}
+    />
+  );
+
+  const hasEmptyLine = items.some((item) => !item.description?.trim());
 
   return (
-    <Card className="bg-card border-border gap-4">
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-foreground font-semibold text-base">
-            Lignes du document
-          </CardTitle>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onAddItem()}
-            className="text-primary hover:text-primary hover:bg-primary/10 cursor-pointer"
-            disabled={isSubmitting}
-          >
-            <Plus className="w-4 h-4 mr-1" />
-            Ajouter une ligne
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <div className="space-y-3">
-          <div className={`${LINE_GRID} px-3 py-2.5 bg-secondary/20 rounded-t-lg text-xs font-semibold text-muted-foreground border-b border-border hidden md:grid whitespace-nowrap`}>
-            <div>
-              Désignation <span className="text-destructive">*</span>
-              {canManageCatalog && (
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => openServiceForm((items.find((it) => !it.description?.trim())?.id as string) || null)}
-                  className="text-xs font-semibold text-primary hover:underline ml-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  + Nouveau service
-                </button>
-              )}
-            </div>
-            <div className="text-right">
-              Quantité <span className="text-destructive">*</span>
-            </div>
-            <div className="text-right">
-              Prix unit. HT <span className="text-destructive">*</span>
-            </div>
-            <div className="text-right">Total HT</div>
-            <div />
-          </div>
+    <section aria-labelledby="document-lines" className="@container/lignes">
+      <h2 id="document-lines" className="sr-only">Lignes du document</h2>
+      <div aria-hidden="true" className={cn(LINE_GRID, "hidden border-b border-border pb-2 text-xs font-semibold text-muted-foreground @min-[560px]/lignes:grid")}>
+        <span>Article ou service</span>
+        <span>Quantité</span>
+        <span className="pr-2.5 text-right">Prix unitaire</span>
+        <span className="text-right">Montant HT</span>
+      </div>
 
-          {items.map((item, itemIdx) => {
-            const line = itemIdx + 1;
-            const matchedService = findItemService(services, item);
-            const isTrackedStock = Boolean(matchedService && isTrackedService(matchedService));
-            const availableStock = Number(matchedService?.stockQuantity ?? 0);
-            const requestedQty = Number(item.quantity ?? 0);
-            const isStockExceeded = isTrackedStock && requestedQty > availableStock;
-            const problem = problems?.find((p) => p.itemId === String(item.id));
-            const problemId = `document-line-${item.id}-error`;
-            const invalidProps = (field: DraftLineProblem["field"]) =>
-              problem?.field === field ? { "aria-invalid": true as const, "aria-describedby": problemId } : {};
+      <ol ref={listRef} className="divide-y divide-border">
+        {items.map((item, index) => {
+          const line = index + 1;
+          const service = lineServices[index];
+          const isTracked = Boolean(service && isTrackedService(service));
+          const available = service ? getStockQuantity(service) : 0;
+          const requested = Number(item.quantity) || 0;
+          const isShort = isTracked && requested > available;
+          const problem = problems?.find((p) => p.itemId === String(item.id));
+          const problemId = `document-line-${item.id}-error`;
+          const invalid = (field: DraftLineProblem["field"]) =>
+            problem?.field === field ? { "aria-invalid": true as const, "aria-describedby": problemId } : {};
+          const isEmpty = !item.description?.trim();
 
-            const occupiedServicesMap = new Map<string, number>();
-            items.forEach((it, idx) => {
-              if (it.id === item.id) return;
-              const lineNum = idx + 1;
-              if (it.serviceId) occupiedServicesMap.set(String(it.serviceId).toLowerCase(), lineNum);
-              if (it.description?.trim()) occupiedServicesMap.set(it.description.trim().toLowerCase(), lineNum);
-            });
-
-            return (
-              <div
-                key={item.id}
-                className={`${LINE_GRID} items-start p-3 rounded-xl border transition-colors ${
-                  problem
-                    ? "bg-destructive/5 border-destructive/40"
-                    : isStockExceeded
-                      ? "bg-amber-500/5 border-amber-500/40"
-                      : "bg-muted/30 border-transparent"
-                }`}
-              >
-                <div className="col-span-12 md:col-span-1 min-w-0">
-                  <ServicePicker
-                    item={item}
-                    services={services}
-                    occupiedServicesMap={occupiedServicesMap}
-                    onSelect={(s, occupiedLine) => {
-                      if (occupiedLine) selectDuplicate(item, s, occupiedLine);
-                      else applyService(item.id as string, s);
-                    }}
-                    onOpenCreate={canManageCatalog ? () => openServiceForm(item.id as string) : undefined}
-                    disabled={isSubmitting}
-                    {...invalidProps("service")}
-                  />
+          return (
+            <li key={item.id} className="py-2.5">
+              <div className={LINE_GRID}>
+                <div className={cn("col-span-3 min-w-0 @min-[560px]/lignes:col-span-1", isEmpty && "@min-[560px]/lignes:col-span-4")}>
+                  {catalogPicker(
+                    index,
+                    <button
+                      type="button"
+                      role="combobox"
+                      aria-label="Sélectionner une prestation"
+                      disabled={isSubmitting}
+                      {...invalid("service")}
+                      className={cn(
+                        "group relative flex w-full items-center gap-3 rounded-lg text-left transition-colors focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ring enabled:cursor-pointer",
+                        isEmpty
+                          ? "min-h-[52px] border border-dashed border-input px-4 text-sm text-muted-foreground enabled:hover:border-primary enabled:hover:bg-surface-hover aria-invalid:border-destructive"
+                          : "-ml-2.5 min-h-11 py-1 pl-2.5 enabled:hover:bg-surface-hover aria-invalid:ring-2 aria-invalid:ring-destructive"
+                      )}
+                    >
+                      {isEmpty ? (
+                        <>
+                          <PackageSearch aria-hidden="true" className="size-[18px] shrink-0 text-primary" />
+                          <span className="min-w-0 flex-1 truncate">Sélectionner une prestation</span>
+                        </>
+                      ) : (
+                        <span className="min-w-0 flex-1" title={item.description}>
+                          <span className="line-clamp-2 text-sm leading-snug font-semibold text-pretty text-foreground">{item.description}</span>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {!service ? "Hors catalogue" : isTracked ? `${available.toLocaleString("fr-FR")} ${stockUnitSuffix(service.unit)}` : "Service"}
+                          </span>
+                        </span>
+                      )}
+                      {isEmpty ? (
+                        <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                      ) : (
+                        // Par-dessus la fin du nom, au survol seulement : le nom garde toute la largeur de sa colonne.
+                        <span aria-hidden="true" className="absolute inset-y-1 right-0 flex w-8 items-center justify-center rounded-r-lg bg-surface-hover opacity-0 group-focus-visible:opacity-100 group-enabled:group-hover:opacity-100">
+                          <ChevronDown className="size-4 text-muted-foreground" />
+                        </span>
+                      )}
+                    </button>
+                  )}
                 </div>
-                <div className="col-span-4 md:col-span-1">
-                  <NumberField
-                    aria-label={`Quantité, ligne ${line}`}
-                    value={item.quantity}
-                    decimals={!isTrackedStock}
-                    onValueChange={(value) => onUpdateItem(item.id as string, "quantity", value)}
-                    className={`text-right tabular-nums bg-card ${
-                      isStockExceeded ? "border-amber-500 focus-visible:ring-amber-500" : ""
-                    }`}
-                    disabled={isSubmitting}
-                    {...invalidProps("quantity")}
-                  />
-                </div>
-                <div className="col-span-4 md:col-span-1">
-                  <NumberField
-                    aria-label={`Prix unitaire en FCFA, ligne ${line}`}
-                    value={item.unitPrice}
-                    onValueChange={(value) => onUpdateItem(item.id as string, "unitPrice", value)}
-                    className="text-right tabular-nums bg-card"
-                    disabled={isSubmitting}
-                    {...invalidProps("unitPrice")}
-                  />
-                </div>
-                <div className="col-span-3 md:col-span-1 text-right pt-2 text-sm font-semibold tabular-nums whitespace-nowrap">
-                  {formatCurrency(item.total)}
-                </div>
-                <div className="col-span-1 md:col-span-1 text-right">
+                {!isEmpty && (
+                  <>
+                    <QuantityField
+                      line={line}
+                      value={requested}
+                      decimals={!isTracked}
+                      disabled={isSubmitting}
+                      onChange={(value) => onUpdateItem(String(item.id), "quantity", value)}
+                      className="row-start-2 @min-[560px]/lignes:row-start-auto"
+                      {...invalid("quantity")}
+                    />
+                    <NumberField
+                      aria-label={`Prix unitaire en FCFA, ligne ${line}`}
+                      value={item.unitPrice}
+                      onValueChange={(value) => onUpdateItem(String(item.id), "unitPrice", value)}
+                      className="row-start-2 border-border px-2.5 text-right tabular-nums @min-[560px]/lignes:row-start-auto"
+                      disabled={isSubmitting}
+                      {...invalid("unitPrice")}
+                    />
+                    <span className="col-span-2 row-start-2 text-right font-bold whitespace-nowrap tabular-nums @min-[560px]/lignes:col-span-1 @min-[560px]/lignes:row-start-auto">
+                      {formatNumberOnly(item.total)}
+                    </span>
+                  </>
+                )}
+                {!isSubmitting && (!isEmpty || items.length > 1) && (
                   <Button
+                    type="button"
                     variant="ghost"
                     size="icon-sm"
-                    onClick={() => onRemoveItem(item.id as string)}
-                    className="text-muted-foreground hover:text-destructive cursor-pointer"
+                    onClick={() => onRemoveItem(String(item.id))}
                     aria-label={`Supprimer la ligne ${line}`}
-                    disabled={items.length === 1 || isSubmitting}
+                    title="Supprimer la ligne"
+                    className="col-start-4 row-start-1 text-muted-foreground hover:bg-corail-soft hover:text-corail-ink @min-[560px]/lignes:col-start-5"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <X />
                   </Button>
-                </div>
-                {(problem || (isTrackedStock && matchedService)) && (
-                  <div className="col-span-full space-y-1">
-                    {problem && (
-                      <p id={problemId} role="alert" className="px-1 text-xs text-destructive">
-                        {problem.message}
-                      </p>
-                    )}
-                    {isTrackedStock && matchedService && (
-                      <div className="flex items-center gap-1.5 px-1">
-                        {isStockExceeded ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                            {`Stock insuffisant : ${requestedQty} demandé${requestedQty > 1 ? "s" : ""}, ${getServiceStockLabel(matchedService)} en stock. `}
-                            {documentType === "devis"
-                              ? "Réapprovisionnement nécessaire avant facturation."
-                              : "Émission impossible ; le brouillon reste possible."}
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                            <PackageCheck className="w-3.5 h-3.5 shrink-0" />
-                            En stock : {getServiceStockLabel(matchedService)}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </div>
                 )}
               </div>
-            );
-          })}
+              {problem && (
+                <p id={problemId} role="alert" className="pt-1.5 text-sm font-medium text-destructive">
+                  {problem.message}
+                </p>
+              )}
+              {isShort && service && (
+                <p className={cn("flex items-start gap-2 pt-1.5 text-sm font-medium", documentType === "devis" ? "text-ambre-ink" : "text-corail-ink")}>
+                  <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                  <span>
+                    {`Stock insuffisant\u00a0: ${requested.toLocaleString("fr-FR")} demandé${plural(requested)}, ${formatStockQuantity(available, service.unit)} en stock. `}
+                    {documentType === "devis" ? "Réapprovisionnement nécessaire avant facturation." : "Émission impossible\u00a0; le brouillon reste possible."}
+                  </span>
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+
+      {!hasEmptyLine && !isSubmitting && (
+        <div className="pt-3">
+          {catalogPicker(
+            null,
+            <Button type="button" variant="soft">
+              <Plus /> Ajouter un article
+            </Button>
+          )}
         </div>
-      </CardContent>
+      )}
+
       <ServiceFormDialog
         isEdit={false}
         isOpen={isServiceFormOpen}
@@ -455,6 +322,35 @@ export function EditorItemsTable({
         onSubmit={handleCreateService}
         isSubmitting={isCreatingService}
       />
-    </Card>
+    </section>
+  );
+}
+
+/** Un article du catalogue : son nom, ce qu'il en reste, son prix. */
+function ServiceChoice({ service, line }: { service: Service; line: number }) {
+  const level = isTrackedService(service) ? getStockLevel(service) : null;
+  const quantity = formatStockQuantity(getStockQuantity(service), service.unit);
+  return (
+    <>
+      <ServiceIcon service={service} className="size-9 rounded-[10px]" />
+      <span className="min-w-0 flex-1">
+        <span className="line-clamp-2 leading-snug font-semibold">{service.name}</span>
+        <span
+          className={cn(
+            "block truncate text-xs",
+            line ? "font-semibold text-violet-ink" : level === "low_stock" ? "text-ambre-ink" : level === "out_of_stock" ? "text-corail-ink" : "text-muted-foreground"
+          )}
+        >
+          {line
+            ? `Déjà à la ligne ${line}`
+            : level === null
+              ? categoryOf(service)
+              : level === "out_of_stock"
+                ? STOCK_LOOK.out_of_stock.label
+                : `${STOCK_LOOK[level].label}\u00a0: ${quantity}`}
+        </span>
+      </span>
+      <span className="shrink-0 font-semibold tabular-nums">{formatCurrency(service.unitPrice)}</span>
+    </>
   );
 }

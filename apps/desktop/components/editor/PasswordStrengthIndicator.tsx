@@ -24,12 +24,12 @@ export function PasswordStrengthIndicator({ password = "", isOptional = false }:
   ];
 
   return (
-    <ul aria-label="Exigences du mot de passe" className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+    <ul aria-label="Exigences du mot de passe" className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
       {rules.map(([met, label]) => (
-        <li key={label} className={cn("flex items-center gap-1.5", met ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground")}>
-          {met ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Circle className="w-3.5 h-3.5 shrink-0 opacity-60" />}
+        <li key={label} className={cn("flex items-center gap-1.5", met ? "text-turquoise-ink" : "text-muted-foreground")}>
+          {met ? <Check className="size-4 shrink-0" strokeWidth={2.6} /> : <Circle className="size-4 shrink-0 opacity-60" />}
           <span>{label}</span>
-          <span className="sr-only">{met ? " : rempli" : " : manquant"}</span>
+          <span className="sr-only">{met ? "\u00a0: rempli" : "\u00a0: manquant"}</span>
         </li>
       ))}
     </ul>

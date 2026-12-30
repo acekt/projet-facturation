@@ -19,6 +19,7 @@ import { isCloudSyncEnabled } from "@/lib/cloud/cloudSyncPreference";
 import type { ActionResponse } from '@/lib/types/api';
 import { logger } from "@/lib/logger";
 import { getErrorMessage } from "@/lib/utils/action-error";
+import { plural } from "@/lib/utils/french";
 
 const SALT_ROUNDS = 10;
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60; // 7 jours unifiés
@@ -165,7 +166,7 @@ export async function loginUser(data: z.infer<typeof loginSchema>): Promise<Acti
       logAuditAsync("LOGIN_LOCKED", "user", null, `Compte temporairement verrouillé pour tentatives répétées (${cleanUsername})`, null, cleanUsername);
       return {
         success: false,
-        error: `Trop de tentatives de connexion échouées. Compte temporairement verrouillé pour ${rateCheck.remainingMinutes || 15} minute(s).`
+        error: `Trop de tentatives de connexion échouées. Compte temporairement verrouillé pour ${rateCheck.remainingMinutes || 15} minute${plural(rateCheck.remainingMinutes || 15)}.`
       };
     }
 

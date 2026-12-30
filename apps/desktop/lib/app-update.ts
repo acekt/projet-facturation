@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { createBackupBeforeUpdateAction } from "@/app/actions/restore.actions"
 import { allowPageUnload } from "@/lib/navigation-guard"
 import type { IUpdateProgressPayload, IUpdateStatusPayload } from "@/types/electron"
 
@@ -60,6 +61,15 @@ export function useAppUpdate(): IUpdateStatusPayload {
   return React.useSyncExternalStore(subscribe, () => current, () => IDLE)
 }
 
+/** Version installée, ou nul hors de l'application (navigateur). */
+export function useAppVersion(): string | null {
+  const [version, setVersion] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    window.electron?.getVersion?.().then(setVersion).catch(() => {})
+  }, [])
+  return version
+}
+
 /** Télécharge la version proposée, puis redémarre pour l'installer (voir `UpdateRestartPrompt`). */
 export async function startUpdate(): Promise<{ success: boolean; error?: string }> {
   const updater = window.electron?.updater
@@ -71,10 +81,17 @@ export async function startUpdate(): Promise<{ success: boolean; error?: string 
   }
 }
 
-/** Ferme Facturier, installe la version téléchargée et rouvre l'application. */
+/** Au-delà, la mise à jour continue : une copie est de toute façon faite avant toute modification de la base. */
+const BACKUP_TIMEOUT_MS = 20_000
+
+/** Sauvegarde les données, ferme Facturier, installe la version téléchargée et rouvre l'application. */
 export async function installUpdate(): Promise<{ success: boolean; error?: string }> {
   const updater = window.electron?.updater
   if (!updater) return { success: false, error: "Les mises à jour ne sont disponibles que dans l'application installée." }
+  await Promise.race([
+    createBackupBeforeUpdateAction().catch(() => null),
+    new Promise((resolve) => setTimeout(resolve, BACKUP_TIMEOUT_MS)),
+  ])
   // La perte d'une saisie a déjà été confirmée : la fenêtre doit pouvoir se fermer.
   allowPageUnload()
   try {

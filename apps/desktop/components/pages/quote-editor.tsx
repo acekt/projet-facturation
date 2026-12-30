@@ -3,7 +3,8 @@
 import * as React from "react";
 import { describeActionError, toUserMessage } from "@/lib/utils/action-error";
 import { focusFirstInvalid } from "@/components/features/common/FieldRow";
-import { motion } from "framer-motion";
+import { Check, Eye, Loader2 } from "lucide-react";
+import { Button } from "@workspace/ui/components/button";
 import { useStore, type DraftItem, type Quote, type Client, type Service } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
 import { toast } from "sonner";
@@ -12,6 +13,7 @@ import { CreationSuccessModal } from "@/components/features/common/CreationSucce
 import { computeTotals } from "@/lib/math-logic";
 import { formatCurrency, formatDate, getLocalTodayIso } from "@/lib/utils";
 import {
+  currentDraftStep,
   defaultTaxFlags,
   documentDraftErrors,
   editorTaxRates,
@@ -23,12 +25,13 @@ import {
   toDraftClient,
   toDraftItems,
 } from "@/lib/utils/document-draft";
+import { plural } from "@/lib/utils/french";
 import { addDaysIso, DEFAULT_DOCUMENT_DELAY_DAYS, toIsoDay } from "@/lib/utils/iso-date";
 import { UnsavedChangesDialog } from "@/components/features/common/UnsavedChangesDialog";
 import { getQuoteById, createQuote, updateQuote, getQuotes, getProvisionalQuoteNumber } from "@/app/actions/quote.actions";
-import { QuoteEditorHeader } from "@/components/editor/QuoteEditorHeader";
 import { DocumentCommercialHeader } from "@/components/editor/DocumentCommercialHeader";
-import { QuoteNotesCard } from "@/components/editor/QuoteNotesCard";
+import { DocumentEditorLayout, DraftStatus, NotesField, SubjectField } from "@/components/editor/DocumentEditorLayout";
+import { DocumentStage } from "@/components/editor/DocumentStage";
 import { EditorItemsTable } from "@/components/editor/EditorItemsTable";
 import { FiscalSummaryCard } from "@/components/editor/FiscalSummaryCard";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
@@ -145,20 +148,12 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
   const [showSuccessModal, setShowSuccessModal] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const submitLockRef = React.useRef(false);
-  const [initialTaxFlags] = React.useState(() =>
+  const [taxes, setTaxes] = React.useState(() =>
     storedTaxFlags(
       editingId ? useStore.getState().quotes.find((q) => q.id === editingId) : null,
       useStore.getState().settings
     )
   );
-  const [applyCss, setApplyCss] = React.useState<boolean>(initialTaxFlags.css);
-  const [applyTps, setApplyTps] = React.useState<boolean>(initialTaxFlags.tps);
-  const [applyTva, setApplyTva] = React.useState<boolean>(initialTaxFlags.tva);
-  const applyTaxFlags = React.useCallback((flags: { css: boolean; tps: boolean; tva: boolean }) => {
-    setApplyCss(flags.css);
-    setApplyTps(flags.tps);
-    setApplyTva(flags.tva);
-  }, []);
 
   React.useEffect(() => {
     const blankDraft = {
@@ -206,7 +201,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
       } else {
         setLocalDraft(blankDraft);
       }
-      applyTaxFlags(defaultTaxFlags(useStore.getState().settings));
+      setTaxes(defaultTaxFlags(useStore.getState().settings));
       setSuccessModalData(null);
       setShowSuccessModal(false);
       setPreviewOpen(false);
@@ -219,7 +214,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
         setLocalDraft(blankDraft);
       }
     };
-  }, [isNew, editingId, clearQuoteDraft, applyTaxFlags]);
+  }, [isNew, editingId, clearQuoteDraft]);
 
   const onBackRef = React.useRef(onBack);
   onBackRef.current = onBack;
@@ -236,7 +231,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
     // Hydrate tax toggles immediately from cached store quote if already available
     const cachedQuote = useStore.getState().quotes.find((q) => q.id === editingId);
     if (cachedQuote && !hasUserEditedRef.current) {
-      applyTaxFlags(storedTaxFlags(cachedQuote, useStore.getState().settings));
+      setTaxes(storedTaxFlags(cachedQuote, useStore.getState().settings));
     }
 
     if (loadedQuoteIdRef.current === editingId) return;
@@ -265,7 +260,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
           notes: data.notes || "",
           status: data.status,
         });
-        applyTaxFlags(storedTaxFlags(data, useStore.getState().settings));
+        setTaxes(storedTaxFlags(data, useStore.getState().settings));
       } catch {
         if (isMounted && !useStore.getState().quotes.some((q) => q.id === editingId)) {
           toast.error("Le devis n'a pas pu être chargé.");
@@ -279,7 +274,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
     return () => {
       isMounted = false;
     };
-  }, [editingId, applyTaxFlags]);
+  }, [editingId]);
 
   React.useEffect(() => {
     if (!editingId) return;
@@ -319,20 +314,16 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
   };
 
   const removeItem = (id: string) => {
-    setItems((prev) => (prev.length > 1 ? prev.filter((item) => item.id !== id) : prev));
+    // Un document garde toujours une ligne : la dernière retirée laisse une ligne vide à remplir.
+    setItems((prev) => (prev.length > 1 ? prev.filter((item) => item.id !== id) : [emptyDraftItem()]));
   };
 
   const taxRates = editorTaxRates(settings);
 
-  const { subtotal, netHT, cssAmount, taxBase, tpsAmount, tvaAmount, total } = computeTotals(
+  const totals = computeTotals(
     items.map((item) => ({ quantity: Number(item.quantity) || 0, unitPrice: Number(item.unitPrice) || 0 })),
     discount,
-    {
-      ...taxRates,
-      applyCss,
-      applyTps,
-      applyTva,
-    }
+    { ...taxRates, applyCss: taxes.css, applyTps: taxes.tps, applyTva: taxes.tva }
   );
 
   // Après un enregistrement refusé, chaque problème s'affiche à l'endroit concerné et disparaît une fois corrigé.
@@ -340,7 +331,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
   const formRef = React.useRef<HTMLDivElement>(null);
   const errors = documentDraftErrors(
     "devis",
-    { client: selectedClient, date: quoteDate || "", secondaryDate: validUntil || "", items, discount, subtotal },
+    { client: selectedClient, date: quoteDate || "", secondaryDate: validUntil || "", items, discount, subtotal: totals.subtotal },
     services
   );
   const shown = showErrors ? errors : null;
@@ -349,7 +340,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
     if (isSubmitting || submitLockRef.current) return;
 
     if (isConverted) {
-      toast.error("Ce devis est déjà converti en facture : il ne peut plus être modifié.");
+      toast.error("Ce devis est déjà converti en facture\u00a0: il ne peut plus être modifié.");
       return;
     }
 
@@ -381,9 +372,9 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
         validUntil: validUntil && validUntil.trim() !== "" ? validUntil.trim() : null,
         discount: Math.max(0, Math.round(Number(discount) || 0)),
         status: String(targetStatus).toLowerCase() === "draft" ? "draft" : "EN_ATTENTE",
-        applyCss,
-        applyTps,
-        applyTva,
+        applyCss: taxes.css,
+        applyTps: taxes.tps,
+        applyTva: taxes.tva,
       };
 
       const response = editingId
@@ -395,7 +386,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
       // Après l'enregistrement seulement : l'avertissement s'affichait aussi quand le devis était refusé.
       if (shortages.length > 0 && String(targetStatus).toLowerCase() !== "draft") {
         toast.warning(
-          `Stock insuffisant : ${shortages.map((s) => `${s.name} (${s.requested} demandé(s), ${s.available} en stock)`).join(", ")}. Réapprovisionnez avant de convertir le devis en facture.`
+          `Stock insuffisant\u00a0: ${shortages.map((s) => `${s.name} (${s.requested} demandé${plural(s.requested)}, ${s.available} en stock)`).join(", ")}. Réapprovisionnez avant de convertir le devis en facture.`
         );
       }
 
@@ -429,13 +420,8 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
             total: Math.round(q * p),
           };
         }),
-        subtotal: Number.isFinite(subtotal) ? subtotal : 0,
-        discount: Number.isFinite(discount) ? discount : 0,
-        taxBase: Number.isFinite(taxBase) ? taxBase : 0,
-        tpsAmount: Number.isFinite(tpsAmount) ? tpsAmount : 0,
-        tvaAmount: Number.isFinite(tvaAmount) ? tvaAmount : 0,
-        cssAmount: Number.isFinite(cssAmount) ? cssAmount : 0,
-        total: Number.isFinite(total) ? total : 0,
+        ...totals,
+        discount,
         notes: notes || "",
         status: "EN_ATTENTE" as Quote["status"],
         createdAt: new Date().toISOString(),
@@ -470,6 +456,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
 
 
   const isLocked = isSubmitting || isConverted;
+  const isDraftQuote = String(status).toLowerCase() === "draft";
 
   useKeyboardShortcuts({
     onSave: () => {
@@ -479,89 +466,124 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
     enabled: !previewOpen && !showSuccessModal && !isSubmitting,
   });
 
+  const draftDocument = {
+    id: editingId || "draft",
+    number: documentNumber ?? "à attribuer",
+    clientId: selectedClient?.id ?? "",
+    clientName: selectedClient?.name ?? "",
+    clientEmail: selectedClient?.email ?? null,
+    date: quoteDate,
+    validUntil,
+    subject,
+    items: items.filter((item) => item.description?.trim()),
+    ...totals,
+    discount,
+    notes,
+    status: isNew ? "draft" : status,
+    createdAt: quoteDate,
+  } as unknown as Quote;
+
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-col h-full overflow-hidden">
-      {/* Zone Haute Fixe : En-tête */}
-      <div className="shrink-0 pb-4 border-b border-border bg-background z-10">
-        <QuoteEditorHeader
-          editingId={editingId}
-          status={status}
-          docNumber={documentNumber ?? "…"}
-          onBackSafe={handleBackSafe}
-        />
-      </div>
-
-      {/* Zone Corps Défilable */}
-      <div ref={formRef} className="flex-1 overflow-y-auto min-h-0 pt-4 pr-4 pb-8 space-y-6">
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-          <div className="xl:col-span-2 space-y-6">
-            <DocumentCommercialHeader
-              type="devis"
-              client={selectedClient}
-              onSelectClient={(c) => updateDraft("selectedClient", c)}
-              clients={clients}
-              docDate={quoteDate || ""}
-              onDocDateChange={(d) => updateDraft("quoteDate", d)}
-              secondaryDate={validUntil || ""}
-              onSecondaryDateChange={(d) => updateDraft("validUntil", d)}
-              secondaryDateLabel="Date de validité"
-              secondaryDateHint={validUntil ? undefined : "Sans date, le devis n'expire pas"}
-              subject={subject || ""}
-              onSubjectChange={(s) => updateDraft("subject", s)}
-              disabled={isLocked}
-              clientError={shown?.client}
-              dateError={shown?.date}
-              secondaryDateError={shown?.secondaryDate}
+    <>
+      <DocumentEditorLayout
+        title={isConverted ? "Devis converti (lecture seule)" : editingId ? "Modifier le devis" : "Nouveau devis"}
+        status={
+          isConverted ? (
+            "Ce devis a donné lieu à une facture\u00a0: il ne se modifie plus."
+          ) : (
+            <DraftStatus
+              isDirty={isDirty}
+              savedLabel={editingId ? (isDraftQuote ? "Brouillon enregistré" : "Devis enregistré") : undefined}
+              number={editingId ? `N° ${documentNumber ?? "…"}` : `Numéro prévu\u00a0: ${documentNumber ?? "…"}`}
             />
-
-            <EditorItemsTable
-              items={items}
-              problems={shown?.lines}
-              services={services}
-              onUpdateItem={updateItem}
-              onAddItem={addItem}
-              onRemoveItem={removeItem}
-              isSubmitting={isLocked}
-              documentType="devis"
-            />
-
-            <QuoteNotesCard
-              notes={notes || ""}
-              onChange={(val) => updateDraft("notes", val)}
-              disabled={isLocked}
-            />
-          </div>
-
-          <div className="space-y-6 sticky top-6">
-            <FiscalSummaryCard
-              subtotal={subtotal}
-              discount={discount}
-              onDiscountChange={(d) => updateDraft("discount", d)}
-              netHT={netHT}
-              cssAmount={cssAmount}
-              taxBase={taxBase}
-              tpsAmount={tpsAmount}
-              tvaAmount={tvaAmount}
-              total={total}
-              {...taxRates}
-              applyCss={applyCss}
-              onApplyCssChange={(checked) => { markEdited(); setApplyCss(checked); }}
-              applyTps={applyTps}
-              onApplyTpsChange={(checked) => { markEdited(); setApplyTps(checked); }}
-              applyTva={applyTva}
-              onApplyTvaChange={(checked) => { markEdited(); setApplyTva(checked); }}
-              isSubmitting={isLocked}
-              isSaving={isSubmitting}
-              canPreview={!!selectedClient}
-              onPreview={() => setPreviewOpen(true)}
-              onSave={() => handleSave("EN_ATTENTE")}
-              saveKind="save"
-              saveLabel={isConverted ? "Devis converti (lecture seule)" : "Enregistrer le devis (Ctrl+S)"}
-              onSaveDraft={isNew || String(status).toLowerCase() === "draft" ? () => handleSave("draft" as Quote["status"]) : undefined}
-            />
-          </div>
+          )
+        }
+        onBack={handleBackSafe}
+        backLabel="Retour aux devis"
+        steps={
+          isConverted
+            ? undefined
+            : {
+                current: currentDraftStep(errors),
+                finalLabel: "Enregistrer",
+                onFinal: () => formRef.current?.querySelector<HTMLElement>("#document-save")?.focus(),
+              }
+        }
+        formRef={formRef}
+        header={
+          <DocumentCommercialHeader
+            type="devis"
+            client={selectedClient}
+            onSelectClient={(c) => updateDraft("selectedClient", c)}
+            clients={clients}
+            docDate={quoteDate || ""}
+            onDocDateChange={(d) => updateDraft("quoteDate", d)}
+            secondaryDate={validUntil || ""}
+            onSecondaryDateChange={(d) => updateDraft("validUntil", d)}
+            disabled={isLocked}
+            clientError={shown?.client}
+            dateError={shown?.date}
+            secondaryDateError={shown?.secondaryDate}
+          />
+        }
+        footer={
+          <FiscalSummaryCard
+            documentType="devis"
+            totals={totals}
+            rates={taxRates}
+            taxes={taxes}
+            onTaxesChange={(next) => { markEdited(); setTaxes(next); }}
+            discount={discount}
+            onDiscountChange={(d) => updateDraft("discount", d)}
+            disabled={isLocked}
+          >
+            <Button type="button" variant="outline" className="@min-[900px]/editeur:hidden" onClick={() => setPreviewOpen(true)} disabled={!selectedClient || isSubmitting}>
+              <Eye /> Aperçu
+            </Button>
+            {!isConverted && (
+              <>
+                {(isNew || isDraftQuote) && (
+                  <Button type="button" variant="outline" onClick={() => handleSave("draft" as Quote["status"])} disabled={isLocked}>
+                    Enregistrer le brouillon
+                  </Button>
+                )}
+                <Button type="button" id="document-save" onClick={() => handleSave("EN_ATTENTE")} disabled={isLocked} title="Ctrl + S">
+                  {isSubmitting ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Check />}
+                  {isSubmitting ? "Enregistrement…" : "Enregistrer le devis"}
+                </Button>
+              </>
+            )}
+          </FiscalSummaryCard>
+        }
+        stage={
+          <DocumentStage
+            type="devis"
+            data={draftDocument}
+            onExpand={() => setPreviewOpen(true)}
+            expandHint={selectedClient ? undefined : "Sélectionnez d'abord un client"}
+          />
+        }
+      >
+        <SubjectField value={subject || ""} onChange={(s) => updateDraft("subject", s)} label="Objet du devis" placeholder="Saisir l'objet du devis" disabled={isLocked} />
+        <div id="document-articles">
+          <EditorItemsTable
+            items={items}
+            problems={shown?.lines}
+            services={services}
+            onUpdateItem={updateItem}
+            onAddItem={addItem}
+            onRemoveItem={removeItem}
+            isSubmitting={isLocked}
+            documentType="devis"
+          />
         </div>
-      </div>
+        <NotesField
+          value={notes || ""}
+          onChange={(val) => updateDraft("notes", val)}
+          placeholder="Indiquez la durée de validité du devis, les conditions de règlement ou toute mention complémentaire"
+          disabled={isLocked}
+        />
+      </DocumentEditorLayout>
 
       {previewOpen && selectedClient && (
         <FullScreenDocumentViewer
@@ -571,27 +593,7 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
             setPreviewOpen(false);
             if (successModalData) onBack();
           }}
-          data={successModalData ? (successModalData as any) : {
-            id: editingId || "draft",
-            number: documentNumber ?? "à attribuer",
-            clientId: selectedClient.id,
-            clientName: selectedClient.name,
-            clientEmail: selectedClient.email,
-            date: quoteDate,
-            validUntil,
-            subject,
-            items: items as DraftItem[],
-            subtotal,
-            discount,
-            taxBase,
-            tpsAmount,
-            tvaAmount,
-            cssAmount,
-            total,
-            notes,
-            status: isNew ? "draft" : status,
-            createdAt: new Date().toISOString(),
-          } as unknown as Quote}
+          data={successModalData ? (successModalData as any) : draftDocument}
         />
       )}
 
@@ -604,11 +606,11 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
         title="Devis enregistré"
         subtitle={`Le devis ${successModalData?.number || ""} est prêt à être envoyé au client.`}
         details={[
-          { label: "Numéro de devis", value: <span className="font-mono font-bold text-foreground">{successModalData?.number || "—"}</span> },
+          { label: "Numéro de devis", value: successModalData?.number || "—" },
           { label: "Client", value: successModalData?.clientName || selectedClient?.name || "—" },
           { label: "Date d'émission", value: formatDate(successModalData?.date || quoteDate) },
           { label: "Valable jusqu'au", value: formatDate(successModalData ? successModalData.validUntil : validUntil) },
-          { label: "Total TTC", value: formatCurrency(successModalData?.total || total), isAmount: true },
+          { label: "Total TTC", value: formatCurrency(successModalData?.total || totals.total), isAmount: true },
         ]}
         onClose={() => {
           setShowSuccessModal(false);
@@ -622,6 +624,6 @@ export function QuoteEditor({ onBack, editingId }: QuoteEditorProps) {
       />
 
       <UnsavedChangesDialog {...unsavedGuard} subject="ce devis" />
-    </motion.div>
+    </>
   );
 }

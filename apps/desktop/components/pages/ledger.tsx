@@ -1,90 +1,65 @@
 "use client"
 
 import * as React from "react"
-import {
-  AlertCircle,
-  ArrowLeftRight,
-  BookOpen,
-  ChevronLeft,
-  ChevronRight,
-  DownloadCloud,
-  Eye,
-  Image as ImageIcon,
-  Lock,
-  Minus,
-  MoreVertical,
-  Plus,
-  Tag,
-  Trash2,
-} from "lucide-react"
+import { ArrowDownLeft, ArrowUpRight, BookOpen, ChevronDown, Download, Plus, RotateCcw } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@workspace/ui/components/button"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@workspace/ui/components/select"
-import { DatePicker } from "@workspace/ui/components/date-picker"
-import { StatusBadge } from "@workspace/ui/components/status-badge"
-import {
-  DataTable,
-  DataTableHead,
-  DataTableBody,
-  DataTableRow,
-  DataTableHeaderCell,
-  DataTableCell,
-  DateCell,
-  TruncatedTextCell,
-  AmountCell,
-  ActionsCell,
-} from "@workspace/ui/components/data-table"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@workspace/ui/components/dropdown-menu"
+import { Popover, PopoverContent, PopoverTrigger } from "@workspace/ui/components/popover"
+import { PopoverChoice } from "@workspace/ui/components/popover-parts"
+import { SearchBar } from "@workspace/ui/components/search-bar"
 import { PageHeader } from "@/components/features/common/PageHeader"
-import { FilterSelect, ListEmptyState, ListPanel, ListToolbar } from "@/components/features/common/ListPanel"
+import { ActiveFilterTags, ListFilter, type ListFilterGroup } from "@/components/features/common/ListFilter"
+import { ListEmptyState, ListLoadError, ListPanel } from "@/components/features/common/ListPanel"
+import { SegmentedControl } from "@/components/features/common/SegmentedControl"
 import { SortSelect, type UniversalSortOption } from "@/components/features/common/SortSelect"
 import { ConfirmDialog } from "@/components/features/common/ConfirmDialog"
 import { CreationSuccessModal } from "@/components/features/common/CreationSuccessModal"
 import { DataExportModal } from "@/components/features/export/DataExportModal"
+import { AccountCards, ACCOUNT_LOOK } from "./ledger/AccountCards"
 import { LedgerEntryDialog } from "./ledger/LedgerEntryDialog"
-import { LedgerKPIs } from "./ledger/LedgerKPIs"
 import { LedgerEntryDetailsDialog } from "./ledger/LedgerEntryDetailsDialog"
+import { LedgerPeriodPicker } from "./ledger/LedgerPeriodPicker"
 import { LedgerProofDialog } from "./ledger/LedgerProofDialog"
+import { LedgerTable } from "./ledger/LedgerTable"
+import { ExpenseBreakdown, PeriodBalance } from "./ledger/PeriodSummary"
 import { deleteLedgerEntryAction, getLedgerViewDataAction } from "@/app/actions/ledger.actions"
 import type { LedgerEntry, LedgerFacets, LedgerSummary } from "@/lib/repositories/LedgerRepository"
 import { useStore } from "@/lib/store"
 import { useCommandFilter } from "@/lib/command-navigation"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
-import { cn, formatCurrency, formatDate } from "@/lib/utils"
+import { useFittingRows } from "@/lib/hooks/useFittingRows"
+import { formatCurrency, formatDate, formatNumberOnly, getLocalTodayIso } from "@/lib/utils"
 import { toUserMessage } from "@/lib/utils/action-error"
-import { compareText } from "@/lib/utils/text"
+import { capitalize, countInWords } from "@/lib/utils/french"
 import {
   ALL_CATEGORIES,
   ALL_TIME,
+  buildLedgerAccounts,
   cleanLedgerText,
   currentMonthPeriod,
   describePeriod,
+  filterLedgerEntries,
   isLinkedLedgerEntry,
   ledgerCacheKey,
   ledgerPeriodBounds,
   ledgerYears,
-  MONTHS_FR,
-  shiftPeriod,
+  summarizeLedger,
   toLedgerFilters,
+  type LedgerAccountKey,
   type LedgerPeriod,
   type LedgerType,
   type LedgerView,
 } from "@/lib/utils/ledger"
+import { compareText } from "@/lib/utils/text"
 import { Permissions } from "@/lib/permissions"
 
-const ITEMS_PER_PAGE = 9
 const CACHE_TTL_MS = 60_000
 const SORT_OPTIONS: readonly UniversalSortOption[] = ["recent", "oldest", "amount_desc", "amount_asc"]
 const LOAD_ERROR = "Le livre des comptes n'a pas pu être chargé."
+const ROWS_FALLBACK = 9
 
 interface LedgerData {
-  /** Vue à laquelle ces écritures correspondent. */
+  /** Période à laquelle ces écritures correspondent. */
   key: string
   entries: LedgerEntry[]
   summary: LedgerSummary | null
@@ -100,16 +75,16 @@ export function LedgerPage() {
 
   const [period, setPeriod] = React.useState<LedgerPeriod>(() => currentMonthPeriod())
   const [typeFilter, setTypeFilter] = React.useState<"ALL" | LedgerType>("ALL")
+  const [accountFilter, setAccountFilter] = React.useState<"all" | LedgerAccountKey>("all")
   const [categoryFilter, setCategoryFilter] = React.useState(ALL_CATEGORIES)
   const [sortBy, setSortBy] = React.useState<UniversalSortOption>("recent")
   const [searchQuery, setSearchQuery] = React.useState("")
   const debouncedSearch = useDebouncedValue(searchQuery, 200)
   const [currentPage, setCurrentPage] = React.useState(1)
+  const [bodyRef, rowsPerPage] = useFittingRows({ row: 62, head: 10, fallback: ROWS_FALLBACK, min: 4 })
 
-  const view: LedgerView = React.useMemo(
-    () => ({ period, type: typeFilter, category: categoryFilter, search: debouncedSearch }),
-    [period, typeFilter, categoryFilter, debouncedSearch]
-  )
+  // Le serveur donne toutes les écritures de la période ; la recherche et les filtres s'appliquent ici, sans attendre.
+  const view: LedgerView = React.useMemo(() => ({ period, type: "ALL", category: ALL_CATEGORIES, search: "" }), [period])
   const cacheKey = ledgerCacheKey(view)
 
   const [data, setData] = React.useState<LedgerData | null>(() => {
@@ -121,11 +96,13 @@ export function LedgerPage() {
   // Numéro de la dernière demande : une réponse lente ne remplace pas celle du mois choisi ensuite.
   const requestIdRef = React.useRef(0)
 
+  const [isCreateMenuOpen, setIsCreateMenuOpen] = React.useState(false)
   const [dialogOpen, setDialogOpen] = React.useState(false)
   const [dialogType, setDialogType] = React.useState<LedgerType>("IN")
   const [createdEntry, setCreatedEntry] = React.useState<LedgerEntry | null>(null)
   const [entryToDelete, setEntryToDelete] = React.useState<LedgerEntry | null>(null)
   const [detailsEntry, setDetailsEntry] = React.useState<LedgerEntry | null>(null)
+  const [isDetailsOpen, setIsDetailsOpen] = React.useState(false)
   const [proofEntry, setProofEntry] = React.useState<LedgerEntry | null>(null)
   const [isExportModalOpen, setIsExportModalOpen] = React.useState(false)
 
@@ -135,6 +112,7 @@ export function LedgerPage() {
       const cached = useStore.getState().ledgerCache?.[cacheKey]
       if (cached) {
         setData({ key: cacheKey, entries: cached.entries, summary: cached.summary })
+        if (cached.facets) setFacets(cached.facets)
         setLoadError(null)
         if (!force && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return
       }
@@ -171,13 +149,10 @@ export function LedgerPage() {
     return () => window.removeEventListener("facturier:data-refresh", reload)
   }, [reload])
 
-  React.useEffect(() => {
-    setCurrentPage(1)
-  }, [cacheKey, sortBy])
-
   const resetFilters = React.useCallback(() => {
     setSearchQuery("")
     setTypeFilter("ALL")
+    setAccountFilter("all")
     setCategoryFilter(ALL_CATEGORIES)
   }, [])
 
@@ -192,14 +167,53 @@ export function LedgerPage() {
 
   // Tant que la nouvelle période n'est pas arrivée, on n'affiche pas les écritures de la précédente sous son titre.
   const isCurrent = data?.key === cacheKey
-  const entries = isCurrent ? data.entries : []
-  const summary = isCurrent ? data.summary : null
+  const periodEntries = React.useMemo(() => (isCurrent ? data.entries : []), [isCurrent, data])
+  const periodSummary = React.useMemo(() => summarizeLedger(periodEntries), [periodEntries])
   const isLoading = !isCurrent && !loadError
-  const isFiltered = searchQuery.trim() !== "" || typeFilter !== "ALL" || categoryFilter !== ALL_CATEGORIES
+  const isFiltered = searchQuery.trim() !== "" || typeFilter !== "ALL" || accountFilter !== "all" || categoryFilter !== ALL_CATEGORIES
   const isAllTime = period.year === "all" && !period.day
-  const thisMonth = currentMonthPeriod()
-  const isThisMonth = !period.day && period.year === thisMonth.year && period.month === thisMonth.month
-  const canShift = period.year !== "all" && !period.day
+  const periodLabel = describePeriod(period)
+
+  const accounts = React.useMemo(() => buildLedgerAccounts(facets?.monthly ?? [], getLocalTodayIso()), [facets])
+  const usedAccounts = accounts.filter((account) => account.methods.length > 0).length
+  const available = accounts.reduce((sum, account) => sum + account.balance, 0)
+
+  const sortedEntries = React.useMemo(() => {
+    const matching = filterLedgerEntries(periodEntries, { type: typeFilter, account: accountFilter, category: categoryFilter, search: debouncedSearch })
+    if (sortBy === "recent") return matching
+    if (sortBy === "oldest") return [...matching].reverse()
+    return [...matching].sort((a, b) => (sortBy === "amount_desc" ? b.amount - a.amount : a.amount - b.amount))
+  }, [periodEntries, typeFilter, accountFilter, categoryFilter, debouncedSearch, sortBy])
+
+  const resetKey = [cacheKey, typeFilter, accountFilter, categoryFilter, debouncedSearch, sortBy].join("|")
+  React.useEffect(() => {
+    setCurrentPage(1)
+  }, [resetKey])
+  const totalPages = Math.ceil(sortedEntries.length / rowsPerPage) || 1
+  const safePage = Math.min(currentPage, totalPages)
+  const visibleEntries = sortedEntries.slice((safePage - 1) * rowsPerPage, safePage * rowsPerPage)
+
+  const categoryGroup: ListFilterGroup = React.useMemo(() => {
+    const totals = new Map<string, number>()
+    for (const entry of periodEntries) totals.set(entry.category, (totals.get(entry.category) ?? 0) + 1)
+    // Une catégorie choisie reste proposée même si la période affichée n'en contient aucune.
+    if (categoryFilter !== ALL_CATEGORIES && !totals.has(categoryFilter)) totals.set(categoryFilter, 0)
+    return {
+      label: "Catégorie",
+      value: categoryFilter,
+      neutral: ALL_CATEGORIES,
+      options: [...totals].sort(([a], [b]) => compareText(a, b)).map(([value, count]) => ({ value, label: value || "Sans catégorie", count })),
+      onValueChange: setCategoryFilter,
+    }
+  }, [periodEntries, categoryFilter])
+  const accountGroup: ListFilterGroup = {
+    label: "Compte",
+    value: accountFilter,
+    neutral: "all",
+    options: accounts.map(({ key }) => ({ value: key, label: ACCOUNT_LOOK[key].label })),
+    onValueChange: (value) => setAccountFilter(value as "all" | LedgerAccountKey),
+  }
+
   // L'export part de la période affichée, et non de tout l'historique.
   const exportBounds = ledgerPeriodBounds(period)
   const exportPeriod = exportBounds
@@ -208,35 +222,21 @@ export function LedgerPage() {
       : { initialPeriod: "custom" as const, initialBounds: exportBounds }
     : { initialPeriod: "all" as const }
 
-  const sortedEntries =
-    sortBy === "recent"
-      ? entries
-      : sortBy === "oldest"
-        ? [...entries].reverse()
-        : [...entries].sort((a, b) => (sortBy === "amount_desc" ? b.amount - a.amount : a.amount - b.amount))
-  const totalPages = Math.ceil(sortedEntries.length / ITEMS_PER_PAGE) || 1
-  const safePage = Math.min(currentPage, totalPages)
-  const visibleEntries = sortedEntries.slice((safePage - 1) * ITEMS_PER_PAGE, safePage * ITEMS_PER_PAGE)
-
-  const categoryOptions = React.useMemo(() => {
-    const names = new Set(facets?.categories ?? [])
-    if (categoryFilter !== ALL_CATEGORIES) names.add(categoryFilter)
-    return [
-      { value: ALL_CATEGORIES, label: "Toutes les catégories" },
-      ...[...names].sort(compareText).map((name) => ({ value: name, label: name })),
-    ]
-  }, [facets, categoryFilter])
-
   const openCreate = (type: LedgerType) => {
+    setIsCreateMenuOpen(false)
     setDialogType(type)
     setDialogOpen(true)
+  }
+
+  const openDetails = (entry: LedgerEntry) => {
+    setDetailsEntry(entry)
+    setIsDetailsOpen(true)
   }
 
   const handleCreated = (entry: LedgerEntry) => {
     // L'écriture enregistrée doit être visible : on lève les filtres qui la cacheraient et on affiche son mois.
     if (searchQuery.trim() !== "") setSearchQuery("")
-    if (typeFilter !== "ALL" && typeFilter !== entry.type) setTypeFilter("ALL")
-    if (categoryFilter !== ALL_CATEGORIES && categoryFilter !== entry.category) setCategoryFilter(ALL_CATEGORIES)
+    if (filterLedgerEntries([entry], { type: typeFilter, account: accountFilter, category: categoryFilter, search: "" }).length === 0) resetFilters()
     const [year = "", month = ""] = entry.date.split("-")
     const isInPeriod = period.day
       ? period.day === entry.date
@@ -265,143 +265,93 @@ export function LedgerPage() {
   }
 
   return (
-    <div className="flex flex-col h-full overflow-hidden gap-3">
-      <div className="shrink-0 bg-background z-10 space-y-3">
-        <PageHeader
-          title="Livre des comptes"
-          description="Suivez l'argent qui entre et qui sort de l'entreprise"
-          actions={
+    <div className="@container/livre flex h-full min-h-0 flex-col gap-4">
+      <PageHeader
+        className="shrink-0"
+        title="Livre des comptes"
+        illustration="pieces"
+        description={
+          !facets ? (
+            "Lecture des comptes…"
+          ) : usedAccounts === 0 ? (
+            "Les règlements de factures s'inscriront ici tout seuls."
+          ) : (
             <>
-              <Button variant="outline" onClick={() => setIsExportModalOpen(true)} className="gap-2 hidden sm:flex cursor-pointer">
-                <DownloadCloud className="w-4 h-4" /> Export Excel
-              </Button>
-              {canCreate && (
+              {available >= 0 ? (
                 <>
-                  <Button variant="outline" className="gap-2 cursor-pointer" onClick={() => openCreate("OUT")}>
-                    <Minus className="w-4 h-4" /> Nouvelle dépense
-                  </Button>
-                  <Button className="gap-2 cursor-pointer" onClick={() => openCreate("IN")}>
-                    <Plus className="w-4 h-4" /> Nouvelle recette
-                  </Button>
+                  <strong className="font-bold text-foreground tabular-nums">{formatCurrency(available)}</strong> disponibles aujourd&apos;hui
+                  {usedAccounts > 1 ? ` sur ${countInWords(usedAccounts, "m")} comptes.` : "."}
+                </>
+              ) : (
+                <>
+                  Il est sorti <strong className="font-bold text-foreground tabular-nums">{formatCurrency(-available)}</strong> de plus qu&apos;il n&apos;est entré.
                 </>
               )}
+              {isCurrent && (
+                <span className="tabular-nums @min-[960px]/livre:hidden">
+                  {" "}
+                  {capitalize(periodLabel)} : {formatNumberOnly(periodSummary.totalIn)} entrés, {formatNumberOnly(periodSummary.totalOut)} sortis.
+                </span>
+              )}
             </>
-          }
-        />
-
-        <div role="group" aria-label="Période affichée" className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-10 w-10 rounded-xl cursor-pointer"
-            aria-label={period.month === "all" ? "Année précédente" : "Mois précédent"}
-            title={period.month === "all" ? "Année précédente" : "Mois précédent"}
-            disabled={!canShift}
-            onClick={() => setPeriod((prev) => shiftPeriod(prev, -1) ?? prev)}
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </Button>
-          <Select
-            value={period.month}
-            onValueChange={(month) => setPeriod((prev) => ({ year: prev.year === "all" ? thisMonth.year : prev.year, month, day: "" }))}
-          >
-            <SelectTrigger aria-label="Mois" className="w-[150px] h-10 rounded-xl bg-card border-border text-xs font-medium">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="bg-card border-border">
-              <SelectItem value="all" className="text-xs">Tous les mois</SelectItem>
-              {MONTHS_FR.map((m) => (
-                <SelectItem key={m.value} value={m.value} className="text-xs">
-                  {m.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={period.year}
-            onValueChange={(year) => setPeriod((prev) => (year === "all" ? ALL_TIME : { year, month: prev.month, day: "" }))}
-          >
-            <SelectTrigger aria-label="Année" className="w-[160px] h-10 rounded-xl bg-card border-border text-xs font-medium tabular-nums">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="bg-card border-border">
-              <SelectItem value="all" className="text-xs">Toutes les années</SelectItem>
-              {ledgerYears(facets, period.year).map((year) => (
-                <SelectItem key={year} value={year} className="text-xs">
-                  {year}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-10 w-10 rounded-xl cursor-pointer"
-            aria-label={period.month === "all" ? "Année suivante" : "Mois suivant"}
-            title={period.month === "all" ? "Année suivante" : "Mois suivant"}
-            disabled={!canShift}
-            onClick={() => setPeriod((prev) => shiftPeriod(prev, 1) ?? prev)}
-          >
-            <ChevronRight className="w-4 h-4" />
-          </Button>
-          <div className="w-[190px]">
-            <DatePicker
-              label="Un jour précis"
-              clearable
-              value={period.day}
-              onChange={(day) =>
-                setPeriod((prev) => (day ? { year: day.slice(0, 4), month: day.slice(5, 7), day } : { ...prev, day: "" }))
-              }
-              placeholder="Un jour précis"
-              className="h-10 text-xs rounded-xl bg-card"
-            />
-          </div>
-          {!isThisMonth && (
-            <Button variant="ghost" size="sm" className="cursor-pointer" onClick={() => setPeriod(currentMonthPeriod())}>
-              Ce mois-ci
+          )
+        }
+        actions={
+          <>
+            <Button variant="outline" onClick={() => setIsExportModalOpen(true)}>
+              <Download /> Exporter
             </Button>
-          )}
-          {!isAllTime && (
-            <Button variant="ghost" size="sm" className="cursor-pointer" onClick={() => setPeriod(ALL_TIME)}>
-              Tout l&apos;historique
-            </Button>
-          )}
-        </div>
-      </div>
+            {canCreate && (
+              <Popover open={isCreateMenuOpen} onOpenChange={setIsCreateMenuOpen}>
+                <PopoverTrigger asChild>
+                  <Button>
+                    <Plus /> Nouvelle écriture <ChevronDown className="size-4 opacity-80" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" aria-label="Nouvelle écriture" className="w-[290px] p-2">
+                  <PopoverChoice icon={ArrowDownLeft} tone="turquoise" title="Nouvelle recette" hint="De l'argent est entré" onClick={() => openCreate("IN")} />
+                  <PopoverChoice icon={ArrowUpRight} tone="ambre" title="Nouvelle dépense" hint="De l'argent est sorti" onClick={() => openCreate("OUT")} />
+                </PopoverContent>
+              </Popover>
+            )}
+          </>
+        }
+      />
 
-      <LedgerKPIs summary={summary} periodLabel={describePeriod(period)} />
+      {facets && <AccountCards accounts={accounts} value={accountFilter} onChange={setAccountFilter} />}
 
       <ListPanel
+        bodyRef={bodyRef}
         toolbar={
-          <ListToolbar
-            searchPlaceholder="Rechercher (libellé, personne, référence, catégorie)..."
-            searchValue={searchQuery}
-            onSearchChange={setSearchQuery}
-            isFiltered={isFiltered}
-            onReset={resetFilters}
-          >
-            <FilterSelect
-              label="Filtrer par nature"
-              icon={ArrowLeftRight}
-              className="w-[190px]"
-              value={typeFilter}
-              onValueChange={(value) => setTypeFilter(value as "ALL" | LedgerType)}
-              options={[
-                { value: "ALL", label: "Recettes et dépenses" },
-                { value: "IN", label: "Recettes" },
-                { value: "OUT", label: "Dépenses" },
-              ]}
-            />
-            <FilterSelect
-              label="Filtrer par catégorie"
-              icon={Tag}
-              className="w-[215px]"
-              value={categoryFilter}
-              onValueChange={setCategoryFilter}
-              options={categoryOptions}
-            />
-            <SortSelect value={sortBy} onValueChange={setSortBy} options={SORT_OPTIONS} />
-          </ListToolbar>
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <LedgerPeriodPicker period={period} years={ledgerYears(facets, period.year)} onChange={setPeriod} />
+              <SegmentedControl
+                label="Recettes et dépenses"
+                value={typeFilter}
+                onChange={setTypeFilter}
+                className="shrink-0 flex-nowrap [&>button]:px-2.5"
+                options={[
+                  { value: "ALL", label: "Tout" },
+                  { value: "IN", label: "Entrées" },
+                  { value: "OUT", label: "Sorties" },
+                ]}
+              />
+              <div className="flex min-w-0 flex-1 basis-[270px] items-center gap-0.5">
+                <SearchBar placeholder="Rechercher" value={searchQuery} onChange={setSearchQuery} className="mr-1 min-w-0 flex-1" />
+                <ListFilter groups={[accountGroup, categoryGroup]} compact />
+                <SortSelect value={sortBy} onValueChange={setSortBy} options={SORT_OPTIONS} className="px-2.5 [&_[data-slot=select-value]]:sr-only" />
+                {isFiltered && (
+                  <Button type="button" variant="ghost" size="icon" title="Réinitialiser les filtres" onClick={resetFilters} className="text-muted-foreground">
+                    <RotateCcw />
+                    <span className="sr-only">Réinitialiser les filtres</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+            {/* Le compte choisi se voit déjà sur sa carte. */}
+            <ActiveFilterTags groups={[categoryGroup]} />
+          </>
         }
         pagination={{
           currentPage: safePage,
@@ -410,30 +360,38 @@ export function LedgerPage() {
           totalItems: sortedEntries.length,
           itemLabel: ["écriture", "écritures"],
         }}
-      >
-        {loadError && (
-          <div role="alert" className="flex flex-wrap items-center gap-3 border-b border-destructive/20 bg-destructive/5 px-4 py-2.5 text-sm text-destructive">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span className="flex-1">{loadError}</span>
-            <Button variant="outline" size="sm" className="cursor-pointer text-foreground" onClick={() => void load(true)}>
-              Réessayer
-            </Button>
+        aside={
+          // Le débord de 16 px laisse leur ombre aux cartes quand la colonne défile.
+          <div className="-mx-4 -mb-6 hidden max-h-[calc(100%+1.5rem)] w-[362px] shrink-0 flex-col gap-4 self-start overflow-y-auto overscroll-contain px-4 pb-6 @min-[960px]/livre:flex">
+            <ExpenseBreakdown
+              entries={periodEntries}
+              periodLabel={periodLabel}
+              category={categoryFilter === ALL_CATEGORIES ? null : categoryFilter}
+              onChooseCategory={(category) => {
+                setCategoryFilter(category ?? ALL_CATEGORIES)
+                if (category && typeFilter === "IN") setTypeFilter("ALL")
+              }}
+            />
+            <PeriodBalance summary={periodSummary} periodLabel={periodLabel} />
           </div>
-        )}
+        }
+      >
+        {loadError && <ListLoadError message={loadError} onRetry={() => void load(true)} />}
         {isLoading ? (
           <p role="status" className="py-16 text-center text-sm text-muted-foreground">
-            Chargement des écritures…
+            Lecture des écritures…
           </p>
         ) : visibleEntries.length === 0 ? (
           !loadError && (
             <ListEmptyState
               icon={BookOpen}
+              illustration="pieces"
               title="Aucune écriture"
               isFiltered={isFiltered}
               description={
                 isAllTime
                   ? "Les règlements de factures s'inscrivent ici automatiquement. Ajoutez vos autres recettes et vos dépenses."
-                  : `Rien n'est enregistré pour cette période (${describePeriod(period)}).`
+                  : `Rien n'est enregistré pour cette période (${periodLabel}).`
               }
               onReset={resetFilters}
               createLabel="Nouvelle recette"
@@ -441,116 +399,16 @@ export function LedgerPage() {
             />
           )
         ) : (
-          <DataTable>
-            <DataTableHead>
-              <DataTableRow className="hover:bg-transparent">
-                <DataTableHeaderCell>Date</DataTableHeaderCell>
-                <DataTableHeaderCell>Nature</DataTableHeaderCell>
-                <DataTableHeaderCell>Libellé et catégorie</DataTableHeaderCell>
-                <DataTableHeaderCell className="max-[1150px]:hidden">Payeur ou bénéficiaire</DataTableHeaderCell>
-                <DataTableHeaderCell>Règlement</DataTableHeaderCell>
-                <DataTableHeaderCell className="hidden 2xl:table-cell">Saisie par</DataTableHeaderCell>
-                <DataTableHeaderCell align="right">Montant</DataTableHeaderCell>
-                <DataTableHeaderCell align="right" stickyEnd>Actions</DataTableHeaderCell>
-              </DataTableRow>
-            </DataTableHead>
-            <DataTableBody>
-              {visibleEntries.map((entry) => {
-                const isIncome = entry.type === "IN"
-                const hasProof = Boolean(entry.proofImage || entry.hasProofImage)
-                const description = cleanLedgerText(entry.description)
-                const reference = cleanLedgerText(entry.reference)
-                return (
-                  <DataTableRow key={entry.id}>
-                    <DateCell>{formatDate(entry.date) || "—"}</DateCell>
-                    <DataTableCell>
-                      <StatusBadge variant={isIncome ? "success" : "danger"} label={isIncome ? "Entrée" : "Sortie"} />
-                    </DataTableCell>
-                    <TruncatedTextCell className="w-full min-w-[200px] max-w-none" title={`${description} — ${entry.category}`}>
-                      <div className="font-medium line-clamp-1">{description || "Sans libellé"}</div>
-                      <div className="text-xs text-muted-foreground line-clamp-1">{entry.category}</div>
-                    </TruncatedTextCell>
-                    <TruncatedTextCell className="min-w-[120px] max-w-[170px] max-[1150px]:hidden" title={entry.counterparty || undefined}>
-                      {entry.counterparty || "—"}
-                    </TruncatedTextCell>
-                    {/* Mode et référence dans la même colonne : à deux, elles poussaient le montant hors de l'écran (1366 px). */}
-                    <DataTableCell className="font-normal whitespace-nowrap">
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <div>{entry.paymentMethod}</div>
-                          {reference && <div className="font-mono text-xs text-muted-foreground">{reference}</div>}
-                        </div>
-                        {hasProof && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-primary cursor-pointer"
-                            aria-label={`Voir le justificatif : ${reference || description}`}
-                            title="Voir le justificatif"
-                            onClick={() => setProofEntry(entry)}
-                          >
-                            <ImageIcon className="w-3.5 h-3.5" />
-                          </Button>
-                        )}
-                      </div>
-                    </DataTableCell>
-                    <TruncatedTextCell className="hidden 2xl:table-cell min-w-[110px] max-w-[160px] text-muted-foreground" title={entry.createdByName || undefined}>
-                      {entry.createdByName || "—"}
-                    </TruncatedTextCell>
-                    <AmountCell className={cn(isIncome ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400")}>
-                      {isIncome ? "+" : "−"}{formatCurrency(entry.amount)}
-                    </AmountCell>
-                    <ActionsCell>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-muted-foreground hover:text-foreground cursor-pointer"
-                            aria-label={`Actions : ${description || reference}`}
-                          >
-                            <MoreVertical className="w-4 h-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-56 bg-card border-border">
-                          <DropdownMenuItem className="gap-2 cursor-pointer" onClick={() => setDetailsEntry(entry)}>
-                            <Eye className="w-4 h-4" /> Voir les détails
-                          </DropdownMenuItem>
-                          {hasProof && (
-                            <DropdownMenuItem className="gap-2 cursor-pointer" onClick={() => setProofEntry(entry)}>
-                              <ImageIcon className="w-4 h-4" /> Voir le justificatif
-                            </DropdownMenuItem>
-                          )}
-                          <DropdownMenuSeparator />
-                          {canDeleteEntry(entry) ? (
-                            <DropdownMenuItem
-                              className="gap-2 text-destructive focus:text-destructive cursor-pointer"
-                              onClick={() => setEntryToDelete(entry)}
-                            >
-                              <Trash2 className="w-4 h-4" /> Supprimer
-                            </DropdownMenuItem>
-                          ) : (
-                            <DropdownMenuItem disabled className="gap-2">
-                              <Lock className="w-4 h-4" />
-                              {isLinkedLedgerEntry(entry) ? "Liée à un document" : "Saisie par une autre personne"}
-                            </DropdownMenuItem>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </ActionsCell>
-                  </DataTableRow>
-                )
-              })}
-            </DataTableBody>
-          </DataTable>
+          <LedgerTable entries={visibleEntries} canDelete={canDeleteEntry} onOpen={openDetails} onOpenProof={setProofEntry} onDelete={setEntryToDelete} />
         )}
       </ListPanel>
 
       <LedgerEntryDialog isOpen={dialogOpen} onOpenChange={setDialogOpen} defaultType={dialogType} onSuccess={handleCreated} />
 
+      {/* L'écriture reste en mémoire pendant la fermeture animée : la fiche ne se vide pas sous les yeux. */}
       <LedgerEntryDetailsDialog
-        isOpen={detailsEntry !== null}
-        onOpenChange={(open) => !open && setDetailsEntry(null)}
+        isOpen={isDetailsOpen}
+        onOpenChange={setIsDetailsOpen}
         entry={detailsEntry}
         onDeleteRequest={detailsEntry && canDeleteEntry(detailsEntry) ? setEntryToDelete : undefined}
       />
@@ -560,7 +418,7 @@ export function LedgerPage() {
       <ConfirmDialog
         open={entryToDelete !== null}
         onOpenChange={(open) => !open && setEntryToDelete(null)}
-        title={entryToDelete?.type === "IN" ? "Supprimer cette recette ?" : "Supprimer cette dépense ?"}
+        title={entryToDelete?.type === "IN" ? "Supprimer cette recette\u00a0?" : "Supprimer cette dépense\u00a0?"}
         description={
           entryToDelete
             ? `« ${cleanLedgerText(entryToDelete.description)} », ${formatCurrency(entryToDelete.amount)}, le ${formatDate(entryToDelete.date)}. Les totaux seront recalculés et la suppression sera notée au journal d'audit.`

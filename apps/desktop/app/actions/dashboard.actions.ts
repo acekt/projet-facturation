@@ -2,6 +2,7 @@
 
 import db from '@/lib/db';
 import { MetricsRepository } from '@/lib/repositories/MetricsRepository';
+import { LedgerRepository } from '@/lib/repositories/LedgerRepository';
 import { getSession } from '@/lib/api/auth';
 import { resolveActiveTenantId } from '@/lib/api/tenant';
 import { dashboardMetricsQuerySchema } from '@/lib/validations';
@@ -26,9 +27,11 @@ import { DEFAULT_LEDGER_VIEW, ledgerCacheKey, toLedgerFilters } from '@/lib/util
 import type { LedgerFacets } from '@/lib/repositories/LedgerRepository';
 import {
   buildDashboardSeries,
+  fromFirstActivity,
   growthPercent,
   periodSql,
   resolveDashboardPeriod,
+  trailingYearBounds,
   type DashboardSeriesPoint,
   type PeriodBounds,
   type SeriesBucket,
@@ -111,11 +114,19 @@ export async function getDashboardMetrics(
 
     // 1. Indicateurs Livre des Comptes (ledgerSummary)
     const ledgerSummary = MetricsRepository.getLedgerSummary(effectiveUserId, session.role, pDateFilter, activeTenantId);
+    const previousExpenses = period.previous
+      ? MetricsRepository.getLedgerSummary(effectiveUserId, session.role, pPrevDateFilter, activeTenantId).totalOut
+      : null;
 
     // 2. Prévisions Financières & Ratios (forecastMetrics)
     // ADR-0102 : la projection à +30 jours part de la trésorerie ACTUELLE (toutes écritures), pas du solde de la
     // période affichée — sinon la même prévision variait selon le filtre (30 jours, année, 2023–2026).
     const cashPosition = MetricsRepository.getLedgerSummary(effectiveUserId, session.role, '1=1', activeTenantId);
+    // Répartition par mode de règlement : seulement si elle retombe sur la trésorerie affichée (celle-ci se rabat sur
+    // les paiements quand le livre ne contient encore aucune recette).
+    const byMethod = activeTenantId ? LedgerRepository.getSummary({ tenantId: activeTenantId }).byPaymentMethod : {};
+    const methodsTotal = Object.values(byMethod).reduce((sum, amount) => sum + amount, 0);
+    const methodsMatch = Object.keys(byMethod).length > 0 && Math.abs(methodsTotal - cashPosition.netTreasury) < 1;
     const forecastMetrics = MetricsRepository.getForecastMetrics(
       effectiveUserId,
       session.role,
@@ -160,6 +171,11 @@ export async function getDashboardMetrics(
     }
     const revenueData = series.map((p) => ({ date: p.date, revenue: p.revenue, label: p.label, value: p.revenue }));
     const cashflowSeries: Array<CashflowPoint> = series;
+    // Jour par jour, les montants sont trop espacés pour montrer une tendance : douze mois glissants l'accompagnent.
+    const trend = trailingYearBounds(todayIso);
+    const trendSeries: Array<CashflowPoint> | undefined = period.bucket === 'day'
+      ? fromFirstActivity(buildDashboardSeries(trend, 'month', readSeries(trend, 'month'), todayIso))
+      : undefined;
 
     const paymentDistribution = MetricsRepository.getPaymentMethodDistribution(
       effectiveUserId,
@@ -182,13 +198,24 @@ export async function getDashboardMetrics(
       let humanAction = log.action;
       if (log.details) humanAction = formatAuditDetails(log.details).humanText;
       humanAction = cleanDocumentNumbersInText(humanAction);
-      return { id: log.id, action: humanAction, client: formatAuditAuthor(log.userName), time: timeStr };
+      return {
+        id: log.id,
+        action: humanAction,
+        client: formatAuditAuthor(log.userName),
+        time: timeStr,
+        at: log.createdAt,
+        kind: log.action,
+        entity: log.entityType,
+      };
     });
 
     const response: DashboardMetricsResponse = {
       totalRevenue,
       growth,
       growthPercent: period.previous ? growthPercent(currentRevTotal, prevRevTotal) : null,
+      previousRevenue: period.previous ? prevRevTotal : null,
+      previousExpenses,
+      cashPosition: { total: cashPosition.netTreasury, ...(methodsMatch ? { byMethod } : {}) },
       pendingRevenue,
       overdueRevenue,
       ...counts,
@@ -201,6 +228,7 @@ export async function getDashboardMetrics(
       activityTimeline,
       ledgerSummary,
       cashflowSeries,
+      trendSeries,
       forecastMetrics,
       stockMetrics,
       quotesPipelineAmount: quotesPipeline,

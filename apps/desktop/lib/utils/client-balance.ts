@@ -14,11 +14,15 @@ export interface ClientBalance {
   /** Encaissé, remboursements déduits. */
   paid: number;
   remaining: number;
+  /** Part du reste à payer dont l'échéance est dépassée. */
+  overdue: number;
   /** Trop-perçu que l'entreprise doit encore au client : avoir à rembourser ou gardé en crédit. */
   credit: number;
+  /** Date de la dernière facture émise, « AAAA-MM-JJ ». Vide sans facture. */
+  lastInvoiceOn: string;
 }
 
-export const EMPTY_CLIENT_BALANCE: ClientBalance = { invoiceCount: 0, invoiced: 0, paid: 0, remaining: 0, credit: 0 };
+export const EMPTY_CLIENT_BALANCE: ClientBalance = { invoiceCount: 0, invoiced: 0, paid: 0, remaining: 0, overdue: 0, credit: 0, lastInvoiceOn: "" };
 
 export function buildClientBalances(invoices: Invoice[] = [], creditNotes: CreditNote[] = []): Map<string, ClientBalance> {
   const notesByInvoice = new Map<string, CreditNote[]>();
@@ -44,6 +48,9 @@ export function buildClientBalances(invoices: Invoice[] = [], creditNotes: Credi
     current.paid += Math.round(summary.paid) - (overpaid - credit);
     current.credit += credit;
     current.remaining += Math.round(summary.remaining);
+    if (summary.isOverdue) current.overdue += Math.round(summary.remaining);
+    const issuedOn = String(invoice.date || "").slice(0, 10);
+    if (issuedOn > current.lastInvoiceOn) current.lastInvoiceOn = issuedOn;
     balances.set(invoice.clientId, current);
   }
   return balances;

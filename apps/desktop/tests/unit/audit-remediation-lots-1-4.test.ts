@@ -353,7 +353,7 @@ describe('Audit Remediation Lots 1 à 4 — Tests Unitaires & Intégrité', () =
       expect(csv).not.toContain('ce698e36-1b2c');
     });
 
-    it('Toutes les 7 pages utilisent le bouton unifié "Export Excel" relié au Centre d\'Exportation (DataExportModal)', () => {
+    it('Toutes les 7 pages utilisent le bouton unifié "Exporter" relié au Centre d\'Exportation (DataExportModal)', () => {
       const pagesDir = path.resolve(__dirname, '../../components/pages');
       const targetPages = [
         'invoices.tsx',
@@ -367,7 +367,7 @@ describe('Audit Remediation Lots 1 à 4 — Tests Unitaires & Intégrité', () =
 
       for (const pageFile of targetPages) {
         const content = fs.readFileSync(path.join(pagesDir, pageFile), 'utf8');
-        expect(content).toContain('Export Excel');
+        expect(content).toMatch(/<Download \/>\s*Exporter/);
         expect(content).toContain('DataExportModal');
       }
     });
